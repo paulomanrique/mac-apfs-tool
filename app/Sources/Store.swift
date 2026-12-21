@@ -788,7 +788,7 @@ final class Store: ObservableObject {
                 } else if list.skipped > 0 {
                     errors[folder] = String(localized: "Some items in this folder couldn't be read, so repositories may be missing.")
                 }
-                for entry in list.repositories where !found.contains(where: { $0.root == entry.root }) {
+                for entry in list.repositories where !found.contains(where: { Array($0.root.utf8) == Array(entry.root.utf8) }) {
                     found.append((entry.root, entry.common))
                 }
             } catch is ScanCancelled {
@@ -807,7 +807,7 @@ final class Store: ObservableObject {
         // Both paths come canonical from the CLI, so they are compared as given:
         // resolving them again could follow a link to another repository.
         await adding(found.map(\.root), expected: { _, root in
-            found.first { $0.root == root }.map { (common: $0.common, exact: true) }
+            found.first { Array($0.root.utf8) == Array(root.utf8) }.map { (common: $0.common, exact: true) }
         })
     }
 
@@ -849,7 +849,9 @@ final class Store: ObservableObject {
         }
         func expected(_ repo: Repo, _ path: String) throws {
             guard let want = want(repo, path) else { return }
-            let same = want.exact ? repo.common == want.common
+            // Bytes, not String ==: Swift equates composed and decomposed
+            // spellings that a file system may keep as different names.
+            let same = want.exact ? Array(repo.common.utf8) == Array(want.common.utf8)
                 : canonicalPath(repo.common) == canonicalPath(want.common)
             if !same { throw CommonChanged() }
         }

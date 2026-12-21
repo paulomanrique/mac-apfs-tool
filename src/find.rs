@@ -85,14 +85,38 @@ enum Pointer {
     Unusable,
 }
 
-/// Drops trailing `\n` and `\r` bytes and nothing else, as Git does, and ends
-/// the text at a NUL, where Git's C string ends.
-fn strip_line_end(data: &[u8]) -> &[u8] {
-    let mut data = data.split(|&b| b == 0).next().unwrap_or_default();
+/// Reads Git's text as Git does: trailing `\n` and `\r` bytes are dropped from
+/// the end of the file first, then the text ends at a NUL, where Git's C string
+/// ends (so a newline before a NUL stays in the path).
+fn strip_line_end(mut data: &[u8]) -> &[u8] {
     while let [rest @ .., b'\n' | b'\r'] = data {
         data = rest;
     }
-    data
+    data.split(|&b| b == 0).next().unwrap_or_default()
+}
+
+/// A path named by one of Git's text files, resolved against `base`.
+fn resolve(base: &Path, file: &Path) -> Option<PathBuf> {
+    let data = read_small(file)?;
+    let text = strip_line_end(&data);
+    if text.is_empty() {
+        return None;
+    }
+    base.join(OsStr::from_bytes(text)).canonicalize().ok()
+}
+
+/// Git's shared storage: a common directory holds `objects` and `refs`.
+fn is_common_dir(common: &Path) -> bool {
+    common.join("objects").is_dir() && common.join("refs").is_dir()
+}
+
+/// An absorbed submodule's git directory lives in its superproject's store,
+/// `<superproject>/.git/modules/<name>` (nested for nested submodules).
+fn in_submodule_store(gitdir: &Path) -> bool {
+    let parts: Vec<_> = gitdir.components().map(|c| c.as_os_str()).collect();
+    parts
+        .windows(2)
+        .any(|w| w[0] == ".git" && w[1] == "modules")
 }
 
 /// Git accepts a git directory whose `HEAD` is a file or a symlink.
@@ -123,11 +147,11 @@ fn follow_pointer(dir: &Path, pointer: &Path) -> Pointer {
     }
     let commondir = gitdir.join("commondir");
     match fs::symlink_metadata(&commondir) {
-        // Only an absorbed submodule (under a `modules` directory of its
-        // superproject's git directory) is left out silently. Any other git
-        // directory without `commondir` may be a repository: it is counted.
+        // Only an absorbed submodule (in a superproject's `.git/modules` store)
+        // is left out silently. Any other git directory without `commondir`
+        // may be a repository: it is counted.
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            return if gitdir.components().any(|c| c.as_os_str() == "modules") {
+            return if in_submodule_store(&gitdir) {
                 Pointer::Submodule
             } else {
                 Pointer::Unusable
@@ -136,15 +160,16 @@ fn follow_pointer(dir: &Path, pointer: &Path) -> Pointer {
         Err(_) => return Pointer::Unusable,
         Ok(_) => (),
     }
-    let Some(common) = read_small(&commondir) else {
+    // Git registered the administrative directory to one checkout: its
+    // `gitdir` file must lead back to this `.git`, or the pointer is a copy.
+    let Ok(this) = pointer.canonicalize() else {
         return Pointer::Unusable;
     };
-    let common = strip_line_end(&common);
-    if common.is_empty() {
+    if resolve(&gitdir, &gitdir.join("gitdir")).as_deref() != Some(this.as_path()) {
         return Pointer::Unusable;
     }
-    match gitdir.join(OsStr::from_bytes(common)).canonicalize() {
-        Ok(common) if common.is_dir() && has_head(&common) => Pointer::Linked(common),
+    match resolve(&gitdir, &commondir) {
+        Some(common) if common.is_dir() && is_common_dir(&common) => Pointer::Linked(common),
         _ => Pointer::Unusable,
     }
 }

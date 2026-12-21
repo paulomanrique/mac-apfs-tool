@@ -208,13 +208,15 @@ Rules:
 - A directory with a `.git` entry is a root and is never entered. A `.git`
   directory whose `HEAD` is a file or a symlink is a main worktree whose common
   directory is that directory. A `.git` file is read as Git reads it: trailing
-  `\n` and `\r` are dropped, the text ends at a NUL, and the rest must be
-  `gitdir: PATH` (with the space; `PATH` is relative to the directory and may
-  contain a newline). `PATH` must be a git directory with a `HEAD` file or
-  symlink. It is a linked worktree when `PATH/commondir` exists, and the common
-  directory is `commondir` (read the same way) resolved against `PATH`, which
-  must also be a directory with `HEAD`. With no `commondir` and `PATH` inside a
-  `modules` directory it is an absorbed submodule, neither listed nor counted.
+  `\n` and `\r` are dropped from the end of the file, then the text ends at a
+  NUL, and the rest must be `gitdir: PATH` (with the space; `PATH` is relative
+  to the directory and may contain a newline). `PATH` must be a git directory
+  with a `HEAD` file or symlink. It is a linked worktree when `PATH/commondir`
+  exists, `PATH/gitdir` leads back to this `.git` (so a copied pointer does not
+  count), and `commondir` (read the same way, resolved against `PATH`) is a
+  directory holding `objects` and `refs`. With no `commondir` and `PATH` inside
+  a superproject's `.git/modules` store it is an absorbed submodule, neither
+  listed nor counted.
 - Roots are grouped by common directory and each repository appears once:
   its main worktree when it is under `DIR`, otherwise the linked worktree
   with the first path (byte order). Worktrees never appear as separate
@@ -223,9 +225,10 @@ Rules:
 - `skipped` counts what the walk may have missed, so a caller can tell a
   complete result from a partial one: directories it could not read, `.git`
   entries it could not use (a pointer that is not `gitdir: PATH` or whose
-  `PATH` is not a git directory with `HEAD`, a `commondir` that cannot be read
-  or does not resolve to a git directory, a git directory without `commondir`
-  outside a `modules` directory, a symlink or other non-file `.git`, a `.git`
+  `PATH` is not a git directory with `HEAD`, a `gitdir` backlink that leads
+  elsewhere, a `commondir` that cannot be read or does not resolve to shared
+  storage, a git directory without `commondir` outside a `.git/modules` store
+  (such as a `--separate-git-dir` repository), a symlink or other non-file `.git`, a `.git`
   directory whose `HEAD` is not a file or symlink) and roots whose paths are not
   UTF-8. They never fail the command. Absorbed submodules are not counted, and
   neither are

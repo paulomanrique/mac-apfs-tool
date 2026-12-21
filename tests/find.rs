@@ -559,3 +559,49 @@ fn a_pointer_ends_at_a_nul_as_in_git() {
         report(&[json!({"root": wt, "common": main.join(".git")})], 0)
     );
 }
+
+#[test]
+fn a_copied_worktree_pointer_is_counted_and_the_real_checkout_listed() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let real = env.worktree(&main, "parent/b-real");
+    // Git registered the administrative directory to b-real; a copy of its
+    // pointer elsewhere does not stand for the repository.
+    fs::copy(real.join(".git"), env.dir("parent/a-copy").join(".git")).unwrap();
+    assert_eq!(
+        env.json(&env.root.join("parent")),
+        report(&[json!({"root": real, "common": main.join(".git")})], 1)
+    );
+}
+
+#[test]
+fn a_separate_git_dir_under_a_modules_folder_is_counted_not_dropped() {
+    let env = Env::new();
+    let work = env.dir("parent/project");
+    let store = env.dir("data/modules").join("project.git");
+    env.git(
+        &env.root,
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            store.to_str().unwrap(),
+            work.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(env.json(&env.root.join("parent")), report(&[], 1));
+}
+
+#[test]
+fn a_newline_before_a_nul_stays_in_the_path_as_in_git() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let wt = env.worktree(&main, "parent/wt");
+    let pointer = fs::read(wt.join(".git")).unwrap();
+    let mut odd = pointer.strip_suffix(b"\n").unwrap_or(&pointer).to_vec();
+    // Git trims line ends from the end of the file, then reads up to the NUL:
+    // the path keeps the newline and no longer resolves.
+    odd.extend_from_slice(b"\n\0junk");
+    fs::write(wt.join(".git"), odd).unwrap();
+    assert_eq!(env.json(&env.root.join("parent")), report(&[], 1));
+}
