@@ -179,6 +179,49 @@ scans skip nested Git checkouts during traversal and visit registered
 worktrees individually. They compare only within a single device. A separate
 clone is a separate repository.
 
+### Finding repositories in a folder
+
+```sh
+"$tool" repo find ~/Code
+```
+
+`repo find DIR` lists the Git repositories under a parent folder so a whole
+folder can be added in one step. It is read-only, never runs Git and prints one
+JSON line on standard output:
+
+```json
+{"repositories":[{"root":"/Users/me/Code/app","common":"/Users/me/Code/app/.git"}],"skipped":0}
+```
+
+`root` is a repository or worktree root to give to `repo inspect`, which lists
+every worktree of the repository wherever it lives. `common` is the canonical
+Git common directory. Paths are canonical and `repositories` is sorted by
+`root`. An empty list is a valid result (exit 0). A `DIR` that is not a
+directory is an error (exit 1, nothing on standard output).
+
+Rules:
+
+- If `DIR` itself has a `.git` entry, the result is only that root.
+- Otherwise the walk is depth first, up to 8 levels below `DIR`. It does not
+  follow symlinks, stays on the device of `DIR`, and skips directories whose
+  name starts with `.` and directories named `node_modules`.
+- A directory with a `.git` entry is a root and is never entered. A `.git`
+  directory (with a `HEAD`) is a main worktree whose common directory is that
+  directory. A `.git` file `gitdir: PATH` (relative to the directory) is a linked
+  worktree when `PATH/commondir` exists, and the common directory is
+  `commondir` resolved against `PATH`. Without `commondir` it is a submodule or
+  something else.
+- Roots are grouped by common directory and each repository appears once:
+  its main worktree when it is under `DIR`, otherwise the linked worktree
+  with the first path (byte order). Worktrees never appear as separate
+  repositories, and a folder of worktrees whose main repository lives elsewhere
+  still yields that repository.
+- `skipped` counts unreadable directories and `.git` entries that cannot be used
+  (submodules, broken pointers, symlinks, a `.git` directory without `HEAD`,
+  non-UTF-8 paths). They never fail the command. Directories skipped by the
+  rules above (hidden, `node_modules`, other devices, beyond the depth limit)
+  are not counted.
+
 For live repository progress, set `MAC_APFS_TOOL_PROGRESS=1`. During `repo scan` and
 `repo dedup`, standard error then carries `mac-apfs-tool-progress ` followed by a JSON
 object per line at pass boundaries and every 500 ms. Paths may be sensitive.

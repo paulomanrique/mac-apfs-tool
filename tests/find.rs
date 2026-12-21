@@ -1,0 +1,369 @@
+#![cfg(target_os = "macos")]
+//! `repo find DIR`. Every test runs in its own canonical temporary directory
+//! with an isolated home, Git configuration and data directory.
+
+use serde_json::{Value, json};
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const BIN: &str = env!("CARGO_BIN_EXE_mac-apfs-tool");
+
+struct Env {
+    root: PathBuf,
+    path: Option<PathBuf>,
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Env {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "mac-apfs-tool-find-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        let root = dir.canonicalize().unwrap();
+        fs::create_dir(root.join("home")).unwrap();
+        Env { root, path: None }
+    }
+
+    fn cmd(&self, bin: &str, dir: &Path) -> Command {
+        let mut c = Command::new(bin);
+        for (name, _) in std::env::vars_os() {
+            let text = name.to_string_lossy();
+            if text.starts_with("GIT_")
+                || text.starts_with("MAC_APFS_TOOL_")
+                || text == "XDG_CONFIG_HOME"
+            {
+                c.env_remove(name);
+            }
+        }
+        c.current_dir(dir)
+            .env("HOME", self.root.join("home"))
+            .env("XDG_CONFIG_HOME", self.root.join("home/.config"))
+            .env("GIT_CONFIG_GLOBAL", self.root.join("gitconfig"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_AUTHOR_NAME", "fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@localhost")
+            .env("GIT_COMMITTER_NAME", "fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@localhost")
+            .env("MAC_APFS_TOOL_DATA_DIR", self.root.join("data"));
+        if let Some(path) = &self.path {
+            c.env("PATH", path);
+        }
+        c
+    }
+
+    fn git(&self, dir: &Path, args: &[&str]) {
+        let out = self.cmd("git", dir).args(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// A main repository with one commit at `root/rel`.
+    fn repo(&self, rel: &str) -> PathBuf {
+        let path = self.root.join(rel);
+        fs::create_dir_all(&path).unwrap();
+        self.git(&path, &["init", "-q", "-b", "main"]);
+        self.git(&path, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        path
+    }
+
+    /// A linked worktree of `main` at `root/rel`.
+    fn worktree(&self, main: &Path, rel: &str) -> PathBuf {
+        let path = self.root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        self.git(
+            main,
+            &["worktree", "add", "-q", "--detach", path.to_str().unwrap()],
+        );
+        path
+    }
+
+    fn dir(&self, rel: &str) -> PathBuf {
+        let path = self.root.join(rel);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn find(&self, dir: &Path) -> Output {
+        self.cmd(BIN, &self.root)
+            .args(["repo", "find"])
+            .arg(dir)
+            .output()
+            .unwrap()
+    }
+
+    fn json(&self, dir: &Path) -> Value {
+        let out = self.find(dir);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.stderr.is_empty());
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(text.matches('\n').count(), 1, "one JSON line: {text:?}");
+        serde_json::from_str(&text).unwrap()
+    }
+}
+
+fn entry(root: &Path) -> Value {
+    json!({"root": root, "common": root.join(".git")})
+}
+
+fn report(entries: &[Value], skipped: usize) -> Value {
+    json!({"repositories": entries, "skipped": skipped})
+}
+
+#[test]
+fn finds_repositories_at_any_depth_sorted_by_root() {
+    let env = Env::new();
+    let parent = env.dir("parent");
+    let zed = env.repo("parent/zed");
+    let nested = env.repo("parent/org/repo");
+    let alpha = env.repo("parent/alpha");
+    env.dir("parent/empty/dir");
+    assert_eq!(
+        env.json(&parent),
+        report(&[entry(&alpha), entry(&nested), entry(&zed)], 0)
+    );
+}
+
+#[test]
+fn an_empty_folder_is_a_valid_result() {
+    let env = Env::new();
+    let parent = env.dir("parent/inner");
+    assert_eq!(env.json(&parent), report(&[], 0));
+}
+
+#[test]
+fn a_repository_with_worktrees_inside_and_outside_is_one_entry_with_the_main_root() {
+    let env = Env::new();
+    let parent = env.dir("parent");
+    let main = env.repo("parent/main");
+    // Sorts before the main root, so order cannot be what picks it.
+    env.worktree(&main, "parent/aaa-inside");
+    env.worktree(&main, "elsewhere/outside");
+    assert_eq!(env.json(&parent), report(&[entry(&main)], 0));
+}
+
+#[test]
+fn a_folder_with_only_a_linked_worktree_reports_that_worktree() {
+    let env = Env::new();
+    let main = env.repo("home-of-main/main");
+    let wt = env.worktree(&main, "only-worktrees/wt");
+    assert_eq!(
+        env.json(&env.root.join("only-worktrees")),
+        report(&[json!({"root": wt, "common": main.join(".git")})], 0)
+    );
+}
+
+#[test]
+fn several_linked_worktrees_of_a_missing_main_yield_the_first_by_path() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let b = env.worktree(&main, "only/b");
+    let a = env.worktree(&main, "only/nested/a");
+    let found = env.json(&env.root.join("only"));
+    // "b" < "nested/a" byte for byte.
+    assert_eq!(
+        found,
+        report(&[json!({"root": b, "common": main.join(".git")})], 0)
+    );
+    assert!(a.exists());
+}
+
+#[test]
+fn hidden_node_modules_and_the_inside_of_a_repository_are_not_walked() {
+    let env = Env::new();
+    let parent = env.dir("parent");
+    let app = env.repo("parent/app");
+    // Repositories under node_modules, hidden folders and another repository.
+    env.repo("parent/app/node_modules/x");
+    env.repo("parent/app/.cache/y");
+    env.repo("parent/app/vendor/inner");
+    env.repo("parent/plain/node_modules/z");
+    env.repo("parent/.hidden/h");
+    assert_eq!(env.json(&parent), report(&[entry(&app)], 0));
+}
+
+#[test]
+fn a_submodule_is_not_listed() {
+    let env = Env::new();
+    let lib = env.repo("src/lib");
+    let app = env.repo("parent/app");
+    let out = env
+        .cmd("git", &app)
+        .args(["-c", "protocol.file.allow=always", "submodule", "add", "-q"])
+        .arg(&lib)
+        .arg("sub")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The walk never enters the repository, so it never sees the submodule.
+    assert_eq!(
+        env.json(&env.root.join("parent")),
+        report(&[entry(&app)], 0)
+    );
+    // Asked directly, a submodule checkout is skipped and counted.
+    assert_eq!(env.json(&app.join("sub")), report(&[], 1));
+    // A submodule checkout found by the walk is skipped and counted too.
+    let gitdir = app.join(".git/modules/sub");
+    assert!(gitdir.is_dir());
+    let loose = env.dir("loose/sub");
+    fs::write(
+        loose.join(".git"),
+        format!("gitdir: {}\n", gitdir.display()),
+    )
+    .unwrap();
+    assert_eq!(env.json(&env.root.join("loose")), report(&[], 1));
+}
+
+#[test]
+fn symlinks_are_not_followed() {
+    let env = Env::new();
+    let parent = env.dir("parent");
+    let real = env.repo("parent/real");
+    let target = env.repo("elsewhere/target");
+    symlink(&target, parent.join("link-to-repo")).unwrap();
+    symlink(env.root.join("elsewhere"), parent.join("link-to-folder")).unwrap();
+    // A symlinked .git entry is not a root either.
+    let odd = env.dir("parent/odd");
+    symlink(real.join(".git"), odd.join(".git")).unwrap();
+    assert_eq!(env.json(&parent), report(&[entry(&real)], 1));
+    // A symlink as DIR itself resolves to the canonical target.
+    assert_eq!(
+        env.json(&parent.join("link-to-repo")),
+        report(&[entry(&target)], 0)
+    );
+}
+
+#[test]
+fn a_repository_or_worktree_root_returns_itself() {
+    let env = Env::new();
+    let main = env.repo("main");
+    env.repo("main/vendor/inner");
+    assert_eq!(env.json(&main), report(&[entry(&main)], 0));
+    let wt = env.worktree(&main, "wt");
+    assert_eq!(
+        env.json(&wt),
+        report(&[json!({"root": wt, "common": main.join(".git")})], 0)
+    );
+}
+
+#[test]
+fn something_that_is_not_a_directory_is_an_error() {
+    let env = Env::new();
+    let file = env.root.join("file");
+    fs::write(&file, "x").unwrap();
+    for target in [file, env.root.join("missing")] {
+        let out = env.find(&target);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(!out.stderr.is_empty());
+    }
+}
+
+#[test]
+fn unparseable_git_entries_and_unreadable_folders_are_counted() {
+    let env = Env::new();
+    let parent = env.dir("parent");
+    let good = env.repo("parent/good");
+    fs::write(env.dir("parent/garbage").join(".git"), "not a pointer").unwrap();
+    fs::write(
+        env.dir("parent/dangling").join(".git"),
+        "gitdir: ../nowhere\n",
+    )
+    .unwrap();
+    fs::create_dir(env.dir("parent/headless").join(".git")).unwrap();
+    let locked = env.dir("parent/locked");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let found = env.json(&parent);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(found, report(&[entry(&good)], 4));
+}
+
+#[test]
+fn a_relative_git_pointer_resolves_against_its_directory() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let wt = env.worktree(&main, "only/wt");
+    let gitdir = fs::read_to_string(wt.join(".git")).unwrap();
+    let gitdir = Path::new(gitdir.trim().strip_prefix("gitdir: ").unwrap());
+    let relative = gitdir.strip_prefix(&env.root).unwrap();
+    fs::write(
+        wt.join(".git"),
+        format!("gitdir: ../../{}\n", relative.display()),
+    )
+    .unwrap();
+    assert_eq!(
+        env.json(&env.root.join("only")),
+        report(&[json!({"root": wt, "common": main.join(".git")})], 0)
+    );
+}
+
+#[test]
+fn the_walk_stops_eight_levels_below_the_folder() {
+    let env = Env::new();
+    let parent = env.dir("parent");
+    let deep = env.repo("parent/1/2/3/4/5/6/7/8");
+    env.repo("parent/1/2/3/4/5/6/7/8/9");
+    env.repo("parent/a/b/c/d/e/f/g/h/i");
+    assert_eq!(env.json(&parent), report(&[entry(&deep)], 0));
+}
+
+#[test]
+fn it_never_runs_git() {
+    let mut env = Env::new();
+    let parent = env.dir("parent");
+    let main = env.repo("parent/main");
+    env.worktree(&main, "parent/wt");
+    env.path = Some(env.dir("empty-path"));
+    assert_eq!(env.json(&parent), report(&[entry(&main)], 0));
+}
+
+#[test]
+fn the_command_writes_nothing() {
+    let env = Env::new();
+    let parent = env.dir("parent");
+    env.repo("parent/main");
+    let before = snapshot(&env.root);
+    env.json(&parent);
+    assert_eq!(snapshot(&env.root), before);
+}
+
+fn snapshot(dir: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
+    use std::os::unix::fs::MetadataExt;
+    let mut out = vec![];
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let meta = entry.metadata().unwrap();
+            if meta.is_dir() {
+                stack.push(entry.path());
+            }
+            out.push((entry.path(), meta.ino(), meta.modified().unwrap()));
+        }
+    }
+    out.sort();
+    out
+}

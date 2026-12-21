@@ -2,6 +2,8 @@
 #[cfg(target_os = "macos")]
 mod apfs;
 #[cfg(target_os = "macos")]
+mod find;
+#[cfg(target_os = "macos")]
 mod global;
 #[cfg(target_os = "macos")]
 mod repo;
@@ -15,6 +17,7 @@ const USAGE: &str = "Usage on macOS:
   mac-apfs-tool watch DIR
   mac-apfs-tool dedup --offline DIR
   mac-apfs-tool repo inspect|scan REPO
+  mac-apfs-tool repo find DIR
   mac-apfs-tool repo dedup --offline REPO SCOPE
   mac-apfs-tool hooks status|install|remove REPO
   mac-apfs-tool hooks global status
@@ -31,6 +34,7 @@ Hooks notify mac-apfs-tool of checkouts and merges without touching working file
 The global hook is opt-in. Install and remove take the destination and target from hooks global status.
 Hook runs globally only with MAC_APFS_TOOL_HOOK=global, which Git's hook command sets.
 Scan reports progress on stderr unless --quiet is set.
+Repo find lists the repositories under DIR without running Git.
 Scan and watch are read-only. Watch checks once a minute.
 Dedup replaces files. Only use it on a backed-up, inactive directory with all writers stopped.
 Worktrees default to detached HEAD. Use -b to create a branch.";

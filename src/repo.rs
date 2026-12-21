@@ -326,6 +326,9 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
         [cmd, op, path] if cmd == "repo" && (op == "inspect" || op == "scan") => {
             (path, "status", op == "scan", None, true)
         }
+        [cmd, op, dir] if cmd == "repo" && op == "find" => {
+            return crate::find::run(Path::new(dir));
+        }
         [cmd, op, flag, path, scope] if cmd == "repo" && op == "dedup" && flag == "--offline" => {
             (path, "status", true, Some(scope), false)
         }
