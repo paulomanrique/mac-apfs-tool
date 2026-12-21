@@ -77,6 +77,20 @@ struct Repo: Decodable, Identifiable {
     // The exclusion the user can undo with "Incluir". An older CLI only says
     // `excluded` through the coverage.
     var excludedByApp: Bool { excludedReported ?? (global == .excluded) }
+    // Whether the effective coverage lets the app register the repository
+    // (`hooks track`) when its marker is missing: not when it is excluded,
+    // disabled in its own configuration or outside the hook. `excludedByApp` is
+    // only for the Incluir/Excluir buttons: a partly excluded repository still
+    // has worktrees the hook covers, and those need the marker.
+    var needsMarker: Bool {
+        if let global {
+            switch global {
+            case .covered, .partial, .stale, .unknown: break
+            case .excluded, .userDisabled, .off: return false
+            }
+        }
+        return !FileManager.default.fileExists(atPath: signal)
+    }
     var path: String { trees[0].path }
     var name: String { (path as NSString).lastPathComponent }
     var measured: Bool { trees.first?.totals != nil }
@@ -198,6 +212,63 @@ struct WorktreeOffer: Identifiable, Equatable {
     var paths: [String]
     var id: String { repo }
     var names: String { paths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") }
+}
+
+// Which directory a path was when the app saw it: the device and the file
+// system number. A worktree deleted and created again at the same path is a
+// different directory.
+struct DirectoryStamp: Equatable {
+    let device: UInt64
+    let node: UInt64
+
+    init(device: UInt64, node: UInt64) {
+        self.device = device
+        self.node = node
+    }
+
+    // Nil when the path cannot be read (a fixture, or a worktree that vanished).
+    init?(path: String) {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let node = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value,
+              let device = (attributes[.systemNumber] as? NSNumber)?.uint64Value else { return nil }
+        self.init(device: device, node: node)
+    }
+}
+
+// A worktree path the app has seen, and the directory it was then. An unknown
+// stamp comes from preferences written before stamps existed: the path alone
+// counts, and the stamp is filled in on the next save.
+struct KnownTree: Equatable {
+    let path: String
+    var stamp: DirectoryStamp?
+
+    // The same directory, as far as can be told: a missing stamp on either side
+    // cannot contradict the other.
+    func matches(_ now: DirectoryStamp?) -> Bool {
+        stamp == nil || now == nil || stamp == now
+    }
+
+    // Preferences hold either the old plain path or a dictionary.
+    init?(stored: Any) {
+        if let path = stored as? String {
+            self.init(path: path, stamp: nil)
+        } else if let fields = stored as? [String: String], let path = fields["path"] {
+            let stamp = fields["device"].flatMap(UInt64.init).flatMap { device in
+                fields["node"].flatMap(UInt64.init).map { DirectoryStamp(device: device, node: $0) }
+            }
+            self.init(path: path, stamp: stamp)
+        } else { return nil }
+    }
+
+    init(path: String, stamp: DirectoryStamp?) {
+        self.path = path
+        self.stamp = stamp
+    }
+
+    var stored: [String: String] {
+        guard let stamp else { return ["path": path] }
+        return ["path": path, "device": String(stamp.device), "node": String(stamp.node)]
+    }
 }
 
 // Path identity for comparing what the CLI, Git and the app each reported.
@@ -571,10 +642,24 @@ final class Store: ObservableObject {
         get { defaults.stringArray(forKey: "repositories") ?? [] }
         set { defaults.set(newValue, forKey: "repositories") }
     }
-    // Worktree paths already seen for each repository (by common directory).
-    private var knownTrees: [String: [String]] {
-        get { defaults.dictionary(forKey: "knownWorktrees") as? [String: [String]] ?? [:] }
-        set { defaults.set(newValue, forKey: "knownWorktrees") }
+    // Every operation on the discovery queue (list, drop, clear) waits for the
+    // one before it, so a list cannot read before a clear commits and then
+    // publish over it.
+    private var discoveryTail: Task<Void, Never>?
+    // Worktrees already seen for each repository (by common directory), by path.
+    // Entries are plain paths (older preferences) or path + directory stamp.
+    private var knownTrees: [String: [String: KnownTree]] {
+        get {
+            let stored = defaults.dictionary(forKey: "knownWorktrees") ?? [:]
+            return stored.mapValues { value in
+                let trees = (value as? [Any] ?? []).compactMap(KnownTree.init(stored:))
+                return Dictionary(trees.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+            }
+        }
+        set {
+            defaults.set(newValue.mapValues { $0.values.map(\.stored).sorted { $0["path"]! < $1["path"]! } },
+                         forKey: "knownWorktrees")
+        }
     }
 
     init(native: Native, defaults: UserDefaults = .standard) {
@@ -642,30 +727,51 @@ final class Store: ObservableObject {
     // `expectingCommon` is for a repository found by the global hook: the folder
     // must still belong to the repository that was recorded, or nothing is added
     // (and nothing is tracked).
-    func add(_ candidates: [String], expectingCommon: String? = nil) async {
-        guard busy == nil else { return }
+    enum AddResult: Equatable {
+        case added
+        // The folder belongs to another repository than the one expected.
+        case mismatch
+        // The folder could not be inspected. `folderGone`: it no longer exists.
+        case failed(String, folderGone: Bool)
+        case busy
+    }
+
+    private struct CommonChanged: LocalizedError {
+        var errorDescription: String? { "o repositório da pasta mudou desde que o Git o registrou." }
+    }
+
+    // One result per candidate, in order.
+    @discardableResult
+    func add(_ candidates: [String], expectingCommon: String? = nil) async -> [AddResult] {
+        guard busy == nil else { return candidates.map { _ in .busy } }
         defer { busy = nil }
         // Tracking depends on the status: never decide without it.
         if globalHook == nil {
             busy = "Verificando o hook global do Git…"
             await loadGlobal()
         }
+        func expected(_ repo: Repo) throws {
+            if let expectingCommon, canonicalPath(repo.common) != canonicalPath(expectingCommon) {
+                throw CommonChanged()
+            }
+        }
+        var results: [AddResult] = []
         for path in candidates {
             busy = "Localizando worktrees de \((path as NSString).lastPathComponent)…"
             do {
                 var repo = try await native.run(["repo", "inspect", path])
                 errors[path] = nil
-                if let expected = expectingCommon, canonicalPath(repo.common) != canonicalPath(expected) {
-                    throw Failure(text: "o repositório da pasta mudou desde que o Git o registrou.")
-                }
-                // A forget of this repository may still be untracking it.
+                try expected(repo)
+                // A forget of this repository may still be untracking it. What is
+                // tracked and added is the answer after it, so that one is checked.
                 if let pending = pendingUntrack.removeValue(forKey: canonicalPath(repo.common)) {
                     await pending.value
                     repo = try await native.run(["repo", "inspect", path])
+                    try expected(repo)
                 }
-                // With the global hook in place, a new repository gets its marker
-                // (an excluded or user-disabled one must not get it back).
-                if globalHook?.tracks == true, !repo.excludedByApp, repo.global != .userDisabled {
+                // With the global hook in place, a repository without its marker
+                // gets one, unless its effective coverage keeps it out.
+                if globalHook?.tracks == true, repo.needsMarker {
                     busy = "Registrando \(repo.name) no hook global…"
                     do { repo = try await tracked(repo) }
                     catch { errors[repo.path] = error.localizedDescription }
@@ -676,9 +782,16 @@ final class Store: ObservableObject {
                 reconcileWorktrees(repo)
                 if path != repo.path { paths.removeAll { $0 == path } }
                 if !paths.contains(repo.path) { paths.append(repo.path) }
-            } catch { errors[path] = error.localizedDescription }
+                results.append(.added)
+            } catch {
+                errors[path] = error.localizedDescription
+                results.append(error is CommonChanged
+                               ? .mismatch
+                               : .failed(error.localizedDescription, folderGone: !FileManager.default.fileExists(atPath: path)))
+            }
         }
         selected = nil
+        return results
     }
 
     // `hooks track` answers with the repository, now with its coverage.
@@ -702,12 +815,11 @@ final class Store: ObservableObject {
     // Whenever the status says the hook tracks, a repository the app holds but
     // that has no marker is registered (it may have been added before the status
     // was known, or while another window installed the hook). Excluded and
-    // user-disabled repositories are left alone.
+    // user-disabled repositories are left alone (by effective coverage, not by
+    // the app's exclusion: a partly excluded repository still needs its marker).
     private func reconcileTracking() async {
         guard globalHook?.tracks == true else { return }
-        let pending = repos.filter {
-            !$0.excludedByApp && $0.global != .userDisabled && !FileManager.default.fileExists(atPath: $0.signal)
-        }
+        let pending = repos.filter(\.needsMarker)
         guard !pending.isEmpty else { return }
         let owner = busy == nil
         defer { if owner { busy = nil } }
@@ -767,14 +879,39 @@ final class Store: ObservableObject {
         await reconcileTracking()
     }
 
-    // One request against the discovery queue. Only the newest one publishes,
-    // and a failure is reported, never swallowed. After a failed drop or clear
-    // the list is read again, keeping the message.
-    private func queue(_ arguments: [String], failure: String, reload: Bool = false) async {
+    // One request against the discovery queue. Requests run one after the other,
+    // in the order they were made, so what the last one read is what the queue
+    // holds. Only the newest one publishes, and a failure is reported, never
+    // swallowed. After a failed drop or clear the list is read again, keeping
+    // the message. `fallback` is the same request for an older CLI, used when
+    // this one is refused as a usage error.
+    private func queue(_ arguments: [String], fallback: [String]? = nil, failure: String,
+                       reload: Bool = false) async {
+        let previous = discoveryTail
+        let turn = Task { @MainActor in
+            await previous?.value
+            await self.request(arguments, fallback: fallback, failure: failure, reload: reload)
+        }
+        discoveryTail = turn
+        await turn.value
+    }
+
+    private static func isUsageError(_ error: Error) -> Bool {
+        error.localizedDescription.contains("Usage on macOS")
+    }
+
+    // The request itself, inside its turn in the queue.
+    private func request(_ arguments: [String], fallback: [String]?, failure: String, reload: Bool) async {
         discoveryGeneration += 1
         let generation = discoveryGeneration
         do {
-            let list = try await native.request(["hooks", "discovered"] + arguments, as: DiscoveryList.self)
+            let list: DiscoveryList
+            do {
+                list = try await native.request(["hooks", "discovered"] + arguments, as: DiscoveryList.self)
+            } catch {
+                guard let fallback, Self.isUsageError(error) else { throw error }
+                list = try await native.request(["hooks", "discovered"] + fallback, as: DiscoveryList.self)
+            }
             guard generation == discoveryGeneration else { return }
             discovered = list.items
             discoveryError = nil
@@ -783,7 +920,7 @@ final class Store: ObservableObject {
             let message = "\(failure): \(error.localizedDescription)"
             discoveryError = message
             guard reload else { return }
-            await queue(["list"], failure: "Falha ao ler repositórios encontrados")
+            await request(["list"], fallback: nil, failure: "Falha ao ler repositórios encontrados", reload: false)
             if discoveryError == nil { discoveryError = message }
         }
     }
@@ -898,30 +1035,38 @@ final class Store: ObservableObject {
         defaults.removeObject(forKey: "ignoredDiscoveries")
     }
 
+    // Drops exactly this record (common directory and root). A CLI that only
+    // takes the common directory refuses the root as a usage error; then the
+    // record goes by its common directory.
     private func drop(_ item: Discovery) async {
-        await queue(["drop", item.common],
+        await queue(["drop", item.common, item.root], fallback: ["drop", item.common],
                     failure: "Falha ao remover \((item.root as NSString).lastPathComponent) dos encontrados", reload: true)
     }
 
-    // The record is spent either way: added, or no longer the repository the hook
-    // saw (the folder changed or is gone), in which case nothing is tracked and
-    // the user is told.
+    // The record is spent when the folder was added, or is no longer the
+    // repository the hook saw or is gone: then nothing is tracked and the user
+    // is told. Any other failure (the folder exists, it just could not be
+    // inspected) keeps the record and shows the error.
     func adopt(_ item: Discovery) async {
         guard busy == nil else { return }
-        await add([item.root], expectingCommon: item.common)
+        let result = await add([item.root], expectingCommon: item.common).first ?? .busy
         let name = (item.root as NSString).lastPathComponent
-        let added = errors[item.root] == nil
-            && repos.contains(where: { canonicalPath($0.common) == canonicalPath(item.common) })
-        if !added {
-            let reason = errors[item.root] ?? "a pasta não está disponível."
+        func spent(_ reason: String) async {
             errors[item.root] = nil
             await drop(item)
             // After the drop, so a failed drop keeps its own message in front.
             if discoveryError == nil {
                 discoveryError = "\(name) não foi adicionado e saiu da lista: \(reason)"
             }
-        } else {
-            await drop(item)
+        }
+        switch result {
+        case .busy: return
+        case .added: await drop(item)
+        case .mismatch: await spent(CommonChanged().errorDescription ?? "")
+        case .failed(_, folderGone: true): await spent("a pasta não está disponível.")
+        case .failed(let message, folderGone: false):
+            errors[item.root] = nil
+            discoveryError = "\(name) não foi adicionado: \(message)"
         }
     }
 
@@ -941,37 +1086,50 @@ final class Store: ObservableObject {
     // duplicate bytes becomes an offer; the new paths stay unseen until the
     // offer is dismissed or consolidation leaves nothing to share.
     //
-    // Known paths follow the current inventory: a path that vanished drops out,
-    // so a worktree recreated there is new again. After a consolidation that ran,
-    // every current path counts as seen and the offer is gone.
+    // Known trees follow the current inventory: a path that vanished drops out,
+    // so a worktree recreated there is new again, and so is one whose path is
+    // known but whose directory is another one now (deleted and created again
+    // between two looks). Preferences from before directories were stamped keep
+    // their paths as known, and get the stamps on the next save. After a
+    // consolidation that ran, every current tree counts as seen and the offer
+    // is gone.
     func reconcileWorktrees(_ repo: Repo, consolidated: Bool = false) {
-        let current = Set(repo.trees.map(\.path))
-        guard let stored = knownTrees[repo.id].map(Set.init) else {
-            knownTrees[repo.id] = current.sorted()
+        var current: [String: KnownTree] = [:]
+        for tree in repo.trees where current[tree.path] == nil {
+            current[tree.path] = KnownTree(path: tree.path, stamp: DirectoryStamp(path: tree.path))
+        }
+        guard let stored = knownTrees[repo.id] else {
+            knownTrees[repo.id] = current
             return
         }
-        var known = stored.intersection(current)
-        defer { if known != stored { knownTrees[repo.id] = known.sorted() } }
+        var known: [String: KnownTree] = [:]
+        for (path, now) in current {
+            guard let old = stored[path], old.matches(now.stamp) else { continue }
+            known[path] = KnownTree(path: path, stamp: now.stamp ?? old.stamp)
+        }
+        defer { if known != stored { knownTrees[repo.id] = known } }
         if consolidated {
             known = current
             offers.removeAll { $0.repo == repo.id }
             return
         }
         guard repo.measured else { return }
-        let fresh = current.subtracting(known)
+        let fresh = Set(current.keys).subtracting(known.keys)
         if fresh.isEmpty {
             offers.removeAll { $0.repo == repo.id }
         } else if repo.totals.potential > 0 {
             let offer = WorktreeOffer(repo: repo.id, paths: fresh.sorted())
             if let i = offers.firstIndex(where: { $0.repo == repo.id }) { offers[i] = offer } else { offers.append(offer) }
         } else {
-            known.formUnion(fresh)
+            for path in fresh { known[path] = current[path] }
             offers.removeAll { $0.repo == repo.id }
         }
     }
 
     func dismissOffer(_ offer: WorktreeOffer) {
-        knownTrees[offer.repo] = Set(knownTrees[offer.repo] ?? []).union(offer.paths).sorted()
+        var known = knownTrees[offer.repo] ?? [:]
+        for path in offer.paths { known[path] = KnownTree(path: path, stamp: DirectoryStamp(path: path)) }
+        knownTrees[offer.repo] = known
         offers.removeAll { $0.repo == offer.repo }
     }
 

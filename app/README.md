@@ -123,7 +123,11 @@ pass `--target`: the status's `destination_target`, or the destination when the
 status has none. Removing does not untrack. The app reads the status before it
 adds the first folder (at launch and in the wizard), and whenever a status says
 the hook is installed it registers every repository that has no marker yet,
-except one that is excluded or disabled in its own configuration. Forgetting a
+decided by its effective coverage (covered, partial, stale, unknown or not
+reported): one that is excluded, disabled in its own configuration or outside
+the hook is left alone, while a partly excluded one (`excluded_by_app` with
+partial coverage) still gets its marker. The same rule applies when a folder is
+added. Forgetting a
 repository untracks it in the background; adding the same folder again waits for
 that, so the new marker is never removed afterwards.
 
@@ -143,10 +147,16 @@ nor ignored: **Adicionar** adds the folder (and removes it from the queue),
 **Ignorar** remembers its common directory in the app preferences
 (`ignoredDiscoveries`) and removes it from the queue, **Limpar** empties the
 queue. Before adding, the app runs `repo inspect` on the folder and requires
-the same common directory the record names; otherwise nothing is added or
-tracked, the record is dropped and a message says so. Only the newest read of
-the queue is shown (an older answer never brings back rows a clear removed),
-and a failed read, drop or clear is reported under the card. **Mostrar ignorados novamente** clears the ignored list. Forgetting a
+the same common directory the record names, checking the answer it actually
+adds (the one after waiting for a pending forget); otherwise nothing is added or
+tracked, that exact record is dropped and a message says so. The same happens
+when the folder cannot be inspected and no longer exists. Any other inspection
+failure keeps the record and shows the error. Drops name the record's common
+directory and root (`hooks discovered drop COMMON_DIR ROOT`); a CLI that
+refuses the root as a usage error gets the drop again without it. Requests to
+the queue (list, drop, clear) run one after the other in the order they were
+made, and only the newest answer is shown, so an older read never brings back
+rows a clear removed. A failed read, drop or clear is reported under the card. **Mostrar ignorados novamente** clears the ignored list. Forgetting a
 repository also ignores it, and asks the CLI to untrack it (best effort).
 Repositories with non-UTF-8 paths are not listed. The queue is kept only on
 this Mac.
@@ -159,8 +169,12 @@ offer). **Dispensar** marks the new worktrees as seen, and so does a
 consolidation of that repository that runs. The offer is shown only while the
 repository's latest refresh succeeded with measurements. The worktrees seen so
 far are kept per repository in `knownWorktrees` and follow the current
-inventory after each successful inspect or scan: a path that vanished is
-forgotten, so a worktree recreated there is offered again. The first time a
+inventory after each successful inspect or scan, each with the identity of its
+directory (device and file system number): a path that vanished is forgotten,
+and a path whose directory is another one now counts as new, so a worktree
+recreated there is offered again. Preferences that hold only paths (written by
+earlier versions) are still read, as known without an identity, and get one on
+the next save. The first time a
 repository is seen, nothing is offered. A new worktree without duplicates is
 marked as seen quietly.
 
@@ -174,7 +188,10 @@ cancelling stops the child process, launches no further repository and keeps
 the previous totals. It also drives the global hook through the built CLI
 (status, install, stale and repair, track, exclude and include, discovery by a
 real checkout, ignore and adopt, forget, remove), checks discovery filtering
-and the new-worktree offers, and then renders the native views to
+and the new-worktree offers (including recreated directories and the older
+path-only preferences). A fake CLI covers the discovery queue's ordering and the
+drop with and without the root, which repositories get a marker by coverage, and
+what adopting a record does when the folder changed or cannot be inspected. Then it renders the native views to
 `target/mac-apfs-tool-*.png`, including the `global-*` screens.
 
 Every Git and CLI call in the smoke test (fixture setup in `test.sh` and in

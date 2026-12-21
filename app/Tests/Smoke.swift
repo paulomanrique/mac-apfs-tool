@@ -258,6 +258,7 @@ struct Smoke {
         try await cancelChecks(root: root)
         try await globalChecks(tool: tool)
         try await discoveryChecks()
+        try await adoptionChecks()
         try logicChecks(tool: tool)
         try globalRenders(tool: tool)
         print("mac-apfs-tool smoke test passed")
@@ -631,6 +632,59 @@ struct Smoke {
         again.reconcileWorktrees(try atlasTrees([main]))
         again.reconcileWorktrees(try atlasTrees([main, extra]))
         precondition(again.offers.map(\.paths) == [[extra]], "a dismissed path that came back was not offered")
+
+        // The same path with another directory behind it (deleted and created
+        // again between two looks, so it never left the inventory) is new.
+        let base = try tempDir("mac-apfs-tool-identity-")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let manager = FileManager.default
+        let home = base.appendingPathComponent("main").path, tree = base.appendingPathComponent("tree").path
+        for path in [home, tree] { try manager.createDirectory(atPath: path, withIntermediateDirectories: true) }
+        let identitySuite = suite + "-identity"
+        let identityDefaults = UserDefaults(suiteName: identitySuite)!
+        defer { identityDefaults.removePersistentDomain(forName: identitySuite) }
+        let both = try atlasTrees([home, tree])
+        let tracker = Store(native: Native(tool: tool), defaults: identityDefaults)
+        tracker.repos = [atlas]
+        tracker.reconcileWorktrees(both)
+        tracker.reconcileWorktrees(both)
+        precondition(tracker.offers.isEmpty, "the same directory was offered")
+        let saved = identityDefaults.dictionary(forKey: "knownWorktrees")?[atlas.id] as? [[String: String]]
+        precondition(saved?.count == 2 && saved?.allSatisfy { $0["device"] != nil && $0["node"] != nil } == true,
+                     "identities were not saved: \(String(describing: saved))")
+        try manager.removeItem(atPath: tree)
+        try manager.createDirectory(atPath: tree, withIntermediateDirectories: true)
+        tracker.reconcileWorktrees(both)
+        precondition(tracker.offers.map(\.paths) == [[tree]], "a recreated directory at a known path was not offered")
+        // Dismissing records the directory that is there now.
+        tracker.dismissOffer(tracker.offers[0])
+        tracker.reconcileWorktrees(both)
+        precondition(tracker.offers.isEmpty)
+        let reopened = Store(native: Native(tool: tool), defaults: identityDefaults)
+        reopened.reconcileWorktrees(both)
+        precondition(reopened.offers.isEmpty)
+
+        // Preferences from before identities held plain paths: they stay known,
+        // whatever is behind them, and are upgraded on the next save.
+        let oldSuite = suite + "-paths"
+        let oldDefaults = UserDefaults(suiteName: oldSuite)!
+        defer { oldDefaults.removePersistentDomain(forName: oldSuite) }
+        oldDefaults.set([atlas.id: [home, tree]], forKey: "knownWorktrees")
+        let upgraded = Store(native: Native(tool: tool), defaults: oldDefaults)
+        upgraded.repos = [atlas]
+        upgraded.reconcileWorktrees(both)
+        precondition(upgraded.offers.isEmpty, "a path from the old format was offered")
+        let migrated = oldDefaults.dictionary(forKey: "knownWorktrees")?[atlas.id] as? [[String: String]]
+        precondition(migrated?.count == 2 && migrated?.allSatisfy { $0["node"] != nil } == true, "the old format was not upgraded")
+        try manager.removeItem(atPath: tree)
+        try manager.createDirectory(atPath: tree, withIntermediateDirectories: true)
+        upgraded.reconcileWorktrees(both)
+        precondition(upgraded.offers.map(\.paths) == [[tree]], "the upgraded entry did not notice a recreated directory")
+        // A path that left the inventory and came back is new, as before.
+        let vanished = Store(native: Native(tool: tool), defaults: oldDefaults)
+        vanished.reconcileWorktrees(try atlasTrees([home]))
+        vanished.reconcileWorktrees(both)
+        precondition(vanished.offers.map(\.paths) == [[tree]])
     }
 
     // Discovery reads against a fake CLI: an older list never overwrites a newer
@@ -639,17 +693,31 @@ struct Smoke {
         let dir = try tempDir("mac-apfs-tool-queue-")
         defer { try? FileManager.default.removeItem(at: dir) }
         let slow = dir.appendingPathComponent("slow"), broken = dir.appendingPathComponent("broken")
+        let slowClear = dir.appendingPathComponent("slow-clear"), cleared = dir.appendingPathComponent("cleared")
+        let locked = dir.appendingPathComponent("locked"), legacy = dir.appendingPathComponent("legacy")
+        let drops = dir.appendingPathComponent("drops.log")
         let tool = dir.appendingPathComponent("fake-tool")
+        // `clear` with slow-clear present commits (creates `cleared`) only after a
+        // second; `list` then reports an empty queue. `drop` logs what it got and
+        // refuses the root like the CLI that predates it when `legacy` exists.
         try script(tool, """
         case "$3" in
         list)
             if [ -f '\(broken.path)' ]; then echo "error: queue unreadable" >&2; exit 1; fi
             if [ -f '\(slow.path)' ]; then sleep 1; fi
+            if [ -f '\(cleared.path)' ]; then echo '{"discovered":[]}'; exit 0; fi
             echo '{"discovered":[{"root":"/projects/one","common":"/projects/one/.git","at":1}]}' ;;
-        clear) echo '{"discovered":[]}' ;;
-        drop) echo "error: queue is locked" >&2; exit 1 ;;
+        clear)
+            if [ -f '\(slowClear.path)' ]; then sleep 1; touch '\(cleared.path)'; fi
+            echo '{"discovered":[]}' ;;
+        drop)
+            echo "$@" >> '\(drops.path)'
+            if [ -f '\(locked.path)' ]; then echo "error: queue is locked" >&2; exit 1; fi
+            if [ -f '\(legacy.path)' ] && [ $# -gt 4 ]; then echo "mac-apfs-tool: Usage on macOS:" >&2; echo "  mac-apfs-tool hooks discovered drop COMMON_DIR" >&2; exit 1; fi
+            echo '{"discovered":[]}' ;;
         esac
         """)
+        try Data().write(to: locked)
         let suite = "mac-apfs-tool-queue-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -683,6 +751,184 @@ struct Smoke {
         precondition(store.discoveryError == "Falha ao remover one dos encontrados: error: queue is locked",
                      store.discoveryError ?? "no message")
         precondition(store.discovered == [one] && store.visibleDiscoveries.isEmpty)
+        let named = try String(contentsOf: drops, encoding: .utf8)
+        precondition(named == "hooks discovered drop /projects/one/.git /projects/one\n",
+                     "the drop must name the record's common directory and root")
+        try FileManager.default.removeItem(at: locked)
+        try FileManager.default.removeItem(at: drops)
+
+        // A CLI that refuses the root as a usage error gets the same drop without it.
+        try Data().write(to: legacy)
+        store.discoveryError = nil
+        await store.ignore(one)
+        precondition(store.discoveryError == nil && store.discovered.isEmpty, store.discoveryError ?? "rows kept")
+        let retried = try String(contentsOf: drops, encoding: .utf8)
+        precondition(retried == "hooks discovered drop /projects/one/.git /projects/one\nhooks discovered drop /projects/one/.git\n",
+                     "the retry without the root is missing")
+        try FileManager.default.removeItem(at: legacy)
+        try FileManager.default.removeItem(at: drops)
+        // A current CLI takes it at once, in a single call.
+        store.discovered = [one]
+        await store.ignore(one)
+        precondition(store.discoveryError == nil && store.discovered.isEmpty)
+        let once = try invocations(drops)
+        precondition(once == 1)
+
+        // A list issued while a clear is still running waits for it: it reads the
+        // queue after the clear committed, so the cleared rows do not come back.
+        try Data().write(to: slowClear)
+        let clearing = Task { @MainActor in await store.clearDiscovered() }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let listing = Task { @MainActor in await store.loadDiscovered() }
+        await listing.value
+        precondition(FileManager.default.fileExists(atPath: cleared.path), "the list ran before the clear committed")
+        precondition(store.discovered.isEmpty && store.discoveryError == nil, "the list brought the cleared rows back")
+        await clearing.value
+        precondition(store.discovered.isEmpty && store.discoveryError == nil)
+    }
+
+    // MARK: Adoption and tracking against a fake CLI
+
+    // Which repositories get a marker follows their effective coverage, and an
+    // adopted record is only spent when it is really spent.
+    @MainActor static func adoptionChecks() async throws {
+        let dir = try tempDir("mac-apfs-tool-adopt-")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let callsLog = dir.appendingPathComponent("calls.log"), count = dir.appendingPathComponent("count")
+        let fail = dir.appendingPathComponent("fail")
+        let tool = dir.appendingPathComponent("fake-tool")
+        func file(_ name: String) -> URL { dir.appendingPathComponent(name) }
+        // `repo inspect` answers with inspect.json (inspect2.json from the second
+        // call on, when present), or fails; `hooks track` with track-<folder>.json.
+        try script(tool, """
+        echo "$@" >> '\(callsLog.path)'
+        case "$1 $2" in
+        "repo inspect")
+            n=$(cat '\(count.path)' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '\(count.path)'
+            if [ -f '\(fail.path)' ]; then echo "error: could not inspect" >&2; exit 1; fi
+            if [ $n -ge 2 ] && [ -f '\(file("inspect2.json").path)' ]; then cat '\(file("inspect2.json").path)'; exit 0; fi
+            cat '\(file("inspect.json").path)' ;;
+        "hooks track") cat "\(dir.path)/track-$(basename "$3").json" ;;
+        "hooks untrack") sleep 1; echo '{}' ;;
+        "hooks global") cat '\(file("status.json").path)' ;;
+        "hooks discovered") echo '{"discovered":[]}' ;;
+        esac
+        """)
+        try hookJSON("installed").write(to: file("status.json"), atomically: true, encoding: .utf8)
+        func calls() -> [String] {
+            ((try? String(contentsOf: callsLog, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        }
+        func reset() {
+            for name in ["count", "fail", "inspect2.json", "calls.log"] { try? FileManager.default.removeItem(at: file(name)) }
+        }
+        let decoder = JSONDecoder.tool
+        func installedStore(_ defaults: UserDefaults) throws -> Store {
+            let store = Store(native: Native(tool: tool), defaults: defaults)
+            store.autoloadSetup = false
+            store.globalHook = try decoder.decode(GlobalHook.self, from: Data(hookJSON("installed").utf8))
+            return store
+        }
+        let suite = "mac-apfs-tool-adopt-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // Marker by coverage, whatever the app's own exclusion says: only
+        // excluded, user-disabled and off repositories stay without one. This
+        // reaches reconcileTracking through the status.
+        let kinds: [(name: String, global: String?, excluded: Bool?, tracked: Bool)] = [
+            ("part", "partial", true, true),      // partly excluded: its other worktrees still need it
+            ("cov", "covered", false, true),
+            ("stale", "stale", nil, true),
+            ("unk", "unknown", nil, true),
+            ("none", nil, nil, true),
+            ("excl", "excluded", true, false),
+            ("dis", "user-disabled", false, false),
+            ("off", "off", false, false),
+            ("marked", "covered", false, false), // has its marker already
+        ]
+        let reconciled = try installedStore(defaults)
+        reconciled.globalHook = nil
+        reconciled.repos = try kinds.map { kind in
+            let signal = file(kind.name + ".signal")
+            if kind.name == "marked" { try Data().write(to: signal) }
+            try repoJSON(kind.name, signal: signal.path, global: kind.global, excluded: kind.excluded)
+                .write(to: file("track-\(kind.name).json"), atomically: true, encoding: .utf8)
+            return try decoder.decode(Repo.self, from: Data(
+                repoJSON(kind.name, signal: signal.path, global: kind.global, excluded: kind.excluded).utf8))
+        }
+        reset()
+        await reconciled.loadGlobal()
+        let tracked = Set(calls().filter { $0.hasPrefix("hooks track ") }.map { String($0.dropFirst("hooks track ".count)) })
+        precondition(tracked == Set(kinds.filter(\.tracked).map { "/projects/" + $0.name }),
+                     "tracked \(tracked.sorted())")
+        precondition(reconciled.errors.isEmpty && reconciled.busy == nil)
+
+        // The same decision when a folder is added (add() inspects it first).
+        func adding(_ global: String?, excluded: Bool?) async throws -> (store: Store, tracks: Bool) {
+            reset()
+            try repoJSON("added", signal: file("added.signal").path, global: global, excluded: excluded)
+                .write(to: file("inspect.json"), atomically: true, encoding: .utf8)
+            try repoJSON("added", signal: file("added.signal").path, global: "covered", excluded: excluded)
+                .write(to: file("track-added.json"), atomically: true, encoding: .utf8)
+            let store = try installedStore(defaults)
+            let results = await store.add(["/projects/added"])
+            precondition(results == [.added] && store.repos.count == 1, "\(results)")
+            return (store, calls().contains("hooks track /projects/added"))
+        }
+        func expect(_ global: String, excluded: Bool?, tracks: Bool) async throws {
+            let outcome = try await adding(global, excluded: excluded)
+            precondition(outcome.tracks == tracks, "\(global) excluded=\(String(describing: excluded)) tracked=\(outcome.tracks)")
+            if tracks { precondition(outcome.store.repos[0].global == .covered) }
+        }
+        try await expect("partial", excluded: true, tracks: true)   // partly excluded still needs its marker
+        try await expect("covered", excluded: false, tracks: true)
+        try await expect("excluded", excluded: true, tracks: false)
+        try await expect("user-disabled", excluded: false, tracks: false)
+        try await expect("off", excluded: nil, tracks: false)
+
+        // Adopting a record whose folder changed while a forget was untracking it:
+        // the answer after the wait is the one that is checked. Nothing is
+        // tracked, the exact record (common directory and root) is dropped.
+        let item = Discovery(root: "/projects/x", common: "/projects/x/.git")
+        reset()
+        try repoJSON("x", global: "covered").write(to: file("inspect.json"), atomically: true, encoding: .utf8)
+        try repoJSON("y", global: "covered", trees: ["/projects/x"]).write(to: file("inspect2.json"), atomically: true, encoding: .utf8)
+        try repoJSON("x", global: "covered").write(to: file("track-x.json"), atomically: true, encoding: .utf8)
+        let forgetting = try installedStore(defaults)
+        forgetting.repos = [try decoder.decode(Repo.self, from: Data(repoJSON("x", global: "covered").utf8))]
+        forgetting.discovered = [item]
+        let untracking = forgetting.forget("/projects/x")
+        precondition(untracking != nil && forgetting.repos.isEmpty)
+        await forgetting.adopt(item)
+        await untracking?.value
+        precondition(forgetting.repos.isEmpty, "the changed folder was added")
+        precondition(!calls().contains { $0.hasPrefix("hooks track") }, "an unrelated repository was tracked")
+        precondition(calls().contains("hooks discovered drop /projects/x/.git /projects/x"), "\(calls())")
+        precondition(forgetting.discoveryError?.contains("não foi adicionado e saiu da lista") == true)
+        precondition(forgetting.errors[item.root] == nil)
+
+        // The folder cannot be inspected and no longer exists: the record is spent.
+        reset()
+        try Data().write(to: fail)
+        let gone = Discovery(root: dir.path + "/vanished", common: dir.path + "/vanished/.git")
+        let missing = try installedStore(defaults)
+        missing.discovered = [gone]
+        await missing.adopt(gone)
+        precondition(calls().contains("hooks discovered drop \(gone.common) \(gone.root)"), "\(calls())")
+        precondition(missing.discoveryError?.contains("saiu da lista") == true && missing.repos.isEmpty)
+
+        // The folder exists but could not be inspected this time: keep the record
+        // and show the error (nothing is dropped).
+        reset()
+        try Data().write(to: fail)
+        let there = Discovery(root: dir.path, common: dir.path + "/.git")
+        let kept = try installedStore(defaults)
+        kept.discovered = [there]
+        await kept.adopt(there)
+        precondition(!calls().contains { $0.hasPrefix("hooks discovered") }, "the record was dropped: \(calls())")
+        precondition(kept.discovered == [there] && kept.repos.isEmpty && kept.errors[there.root] == nil)
+        precondition(kept.discoveryError == "\((dir.path as NSString).lastPathComponent) não foi adicionado: error: could not inspect",
+                     kept.discoveryError ?? "no message")
     }
 
     // MARK: Renders
