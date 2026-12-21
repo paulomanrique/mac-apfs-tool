@@ -287,8 +287,9 @@ They live in `~/Library/Application Support/mac-apfs-tool/` (mode 0700), or in
 - `discovered.jsonl` and `discovered.lock` are the discovery queue.
 
 Install appends one block, at the end of the global Git configuration (a
-newline is added first when the file does not end with one), and the fragment
-is never copied into it:
+newline is added first when the file does not end with one, and an empty line
+when its last line ends in a backslash, because Git would otherwise join the
+block to that line's value), and the fragment is never copied into it:
 
 ```ini
 [include]
@@ -303,7 +304,10 @@ A file at the fragment path is replaced only when it carries the header, or is
 the registered fragment and is a regular single-link file inside the data
 directory. A symlink, a hard-linked file or a file without the header is a
 `conflict` and is left alone. `remove` rewrites the fragment only when it
-removed our registration in that call.
+removed our registration in that call and the file carries the header; a file
+without it may hold the user's own settings that another config still
+includes, so it stays byte for byte and the status reports "O arquivo do hook
+não é do app e foi mantido." in `reasons`.
 
 ### The hook command
 
@@ -372,9 +376,11 @@ as base64 of its raw bytes in `root_b64` or `common_b64` instead.
   while holding the lock, which also removes torn and invalid lines, and print
   the remaining records. `drop` matches the stored common directory bytes, or
   the canonical form of its argument. With `ROOT` it drops only a record whose
-  common directory and root both match (the root's stored bytes, or the
-  canonical form of its argument): a record the hook replaced since, because
-  the queued root was gone, names another root and stays. Without `ROOT`, every
+  common directory matches and whose stored root equals `ROOT` byte for byte
+  (no canonicalization: the app passes the stored value, and a stale root that
+  became a link to a live replacement must not match it): a record the hook
+  replaced since, because the queued root was gone, names another root and
+  stays. Without `ROOT`, every
   record of that common directory goes.
 - A repository with the marker is tracked and is not queued. Remembering
   ignored repositories is up to the app.
@@ -402,9 +408,15 @@ itself, never through `git config` and never through the destination path:
    operação está em andamento" and leaves that lock alone.
 3. It reads the target by name without following a symlink and requires the
    device and inode that were approved.
-4. It writes the new content to the lock file with the target's mode and fsyncs
+4. Git must read the old and the new content (`git config --file COPY
+   --no-includes --list -z` on two private temporary copies, without
+   `GIT_CONFIG_GLOBAL`), and every entry that existed must still have the same
+   value: the new list is the old one plus the one `include.path` that was
+   added, or minus the `include.path` entries that were removed, nothing else.
+   Otherwise the lock file is removed and nothing changes.
+5. It writes the new content to the lock file with the target's mode and fsyncs
    it.
-5. It checks again that the destination still resolves to the target and that
+6. It checks again that the destination still resolves to the target and that
    the target still has the approved identity, renames the lock file over the
    target inside the pinned directory, and fsyncs the directory.
 
@@ -412,8 +424,10 @@ Any failure removes the lock file and leaves the target as it was, so a
 destination that is retargeted at any moment can never lead the write to a file
 nobody approved, and nothing has to be undone through a path that moved. The
 same writer edits the repository's own `config` for `hooks exclude` and
-`hooks include`. If `install` fails after its write, it removes its block
-through the same pinned directory.
+`hooks include`. The directory descriptor of the first edit is kept: if
+`install` fails after its write, or `hooks exclude` has to take its block out
+again, the undo runs through that same descriptor, never through a path that
+may lead elsewhere by then.
 
 Before any write, `install`, `remove` and `repair` refuse (the state is a
 `conflict` whose reason says so) when the destination or its resolved target is
@@ -481,18 +495,27 @@ fragment.
   local configuration, as a section of its own, the block
   `[include]`, `# mac-apfs-tool hook exclusion`, `path = "<data dir>/exclude-<name>.gitconfig"`
   (once), so that it follows the user's own settings in that file. Right after,
-  it reads the coverage: if the hook is still `covered` (or `stale`) in every
-  worktree, because something with a higher priority such as a worktree-scoped
-  setting keeps it on, it removes the block again and fails with "Uma
-  configuração local mantém o hook ativo neste repositório. Nenhuma alteração.".
+  it reads the coverage, and only a clear answer is a success: if the hook is
+  still `covered` (or `stale`) in every worktree, because something with a
+  higher priority such as a worktree-scoped setting keeps it on, it removes the
+  block again (through the descriptor of the first edit) and fails with "Uma
+  configuração local mantém o hook ativo neste repositório. Nenhuma alteração.";
+  if the include cannot be read back, or the coverage is `unknown` (Git could
+  not be asked), it also removes the block and fails with "Não foi possível
+  confirmar que a exclusão vale neste repositório. Nenhuma alteração.". When
+  the include was already there, `exclude` runs the same check and fails the
+  same way, but leaves the include in place: this call did not add it.
   It then removes the marker (`untrack`) only when the resulting coverage is
   `excluded`, `user-disabled` or `off`, that is, when no worktree still runs the
   hook; with one still enabled (`partial`) the marker stays, so refreshes are
   not lost and `include` remains reachable.
-- `hooks include REPO` removes every copy of that include: the exact block, and
-  then any plain `include.path` with that value
-  (`--local --fixed-value --unset-all`, as an older version or a duplicate left
-  it). It checks that none remains and fails otherwise, before it tracks. It
+- `hooks include REPO` removes every copy of that include, in one pinned edit
+  of the local configuration and no write through Git: the exact block, and any
+  plain `path = VALUE` line in an `[include]` section whose value is exactly
+  that path, quoted or not, as an older version or a duplicate left it. A
+  concurrent `config.lock` makes it fail with nothing changed, and without
+  tracking. It checks with a read that none remains and fails otherwise, before
+  it tracks. It
   removes nothing else, never deletes the exclusion file, and tracks when the
   hook is installed. A user-written
   `enabled` value, true or false, is never read, changed or deleted, and other

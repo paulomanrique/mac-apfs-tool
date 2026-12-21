@@ -1698,7 +1698,8 @@ fn a_malformed_fragment_is_stale_and_can_be_repaired_or_removed() {
     assert_eq!(e.json(&["hooks", "global", "repair"])["state"], "installed");
     assert_eq!(fs::read(e.fragment()).unwrap(), good);
 
-    fs::write(e.fragment(), garbage).unwrap();
+    // Ours (it has the header) and malformed: removal makes it inert.
+    fs::write(e.fragment(), format!("{HEADER}{garbage}")).unwrap();
     let removed: Value = serde_json::from_str(&ok(e.remove())).unwrap();
     assert_eq!(removed["state"], "missing");
     assert_inert(&e);
@@ -1716,7 +1717,7 @@ fn repair_and_remove_work_when_git_lacks_named_hooks() {
     let repaired = e.json(&["hooks", "global", "repair"]);
     assert_eq!(repaired["state"], "unsupported");
     assert_eq!(fs::read(e.fragment()).unwrap(), good);
-    fs::write(e.fragment(), "[[[\n").unwrap();
+    fs::write(e.fragment(), format!("{HEADER}[[[\n")).unwrap();
     ok(e.remove());
     assert_inert(&e);
     assert!(!fs::read_to_string(&e.gc).unwrap().contains("include"));
@@ -2508,4 +2509,238 @@ fn a_dead_queued_worktree_is_replaced_by_the_current_one() {
     assert_eq!(queue[1]["root"], other.to_str().unwrap());
     let text = fs::read_to_string(e.data.join("discovered.jsonl")).unwrap();
     assert!(text.ends_with('\n') && text.len() < CAP);
+}
+
+// A last line that ends in a backslash is continued by whatever follows it: an
+// appended block must not become part of that value.
+#[test]
+fn a_continued_last_line_is_never_joined_to_an_appended_block() {
+    let e = Env::new();
+    let old = "[core]\n\trepositoryformatversion = 0\\\n";
+    fs::write(&e.gc, old).unwrap();
+    e.install();
+    let config = fs::read_to_string(&e.gc).unwrap();
+    assert_eq!(config, format!("{old}\n{}", global_block(&e)));
+    let version = |dir: &Path, scope: &str| {
+        e.git(
+            dir,
+            &["config", scope, "--get", "core.repositoryformatversion"],
+        )
+    };
+    assert_eq!(version(&e.root, "--global"), "0\n");
+    assert_eq!(e.status()["state"], "installed");
+    // Removal takes the block and leaves the user's lines as they were.
+    ok(e.remove());
+    assert_eq!(fs::read_to_string(&e.gc).unwrap(), format!("{old}\n"));
+    assert_eq!(version(&e.root, "--global"), "0\n");
+
+    // The same in a repository's own configuration.
+    e.install();
+    let repo = e.repo("repo");
+    fs::write(local_config(&repo), old).unwrap();
+    let out = e.json_in(&repo, &["hooks", "exclude", "."]);
+    assert_eq!(out["global"], "excluded", "{out}");
+    let file = e.data.join(format!("exclude-{}.gitconfig", e.name()));
+    let config = fs::read_to_string(local_config(&repo)).unwrap();
+    assert_eq!(
+        config,
+        format!(
+            "{old}\n[include]\n\t# mac-apfs-tool hook exclusion\n\tpath = \"{}\"\n",
+            file.display()
+        )
+    );
+    assert_eq!(version(&repo, "--local"), "0\n");
+    assert_eq!(local_includes(&e, &repo), [file.to_str().unwrap()]);
+    e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(
+        fs::read_to_string(local_config(&repo)).unwrap(),
+        format!("{old}\n")
+    );
+    assert_eq!(version(&repo, "--local"), "0\n");
+}
+
+#[test]
+fn removal_keeps_a_fragment_without_our_header_and_says_so() {
+    let e = Env::new();
+    e.install();
+    // The user replaced the fragment with real settings, and another config
+    // still includes it.
+    let mine = "[user]\n\tname = keep\n";
+    fs::write(e.fragment(), mine).unwrap();
+    let other = e.root.join("other.cfg");
+    fs::write(
+        &other,
+        format!("[include]\n\tpath = {}\n", e.fragment().display()),
+    )
+    .unwrap();
+    let mut config = fs::OpenOptions::new().append(true).open(&e.gc).unwrap();
+    writeln!(config, "[include]\n\tpath = {}", other.display()).unwrap();
+    drop(config);
+    let removed: Value = serde_json::from_str(&ok(e.remove())).unwrap();
+    assert_eq!(fs::read_to_string(e.fragment()).unwrap(), mine);
+    assert!(
+        removed["reasons"]
+            .to_string()
+            .contains("O arquivo do hook não é do app e foi mantido."),
+        "{removed}"
+    );
+    let config = fs::read_to_string(&e.gc).unwrap();
+    assert!(!config.contains(&global_block(&e)), "{config}");
+    assert!(config.contains("other.cfg"));
+    assert_eq!(
+        e.git(
+            &e.root,
+            &["config", "--global", "--includes", "--get", "user.name"]
+        ),
+        "keep\n"
+    );
+
+    // With our header the same fragment is made inert, as before.
+    fs::write(e.fragment(), format!("{HEADER}{mine}")).unwrap();
+    fs::write(&e.gc, global_block(&e)).unwrap();
+    ok(e.remove());
+    assert_inert(&e);
+}
+
+fn logged_writes(log: &Path) -> String {
+    fs::read_to_string(log).unwrap_or_default()
+}
+
+#[test]
+fn include_removes_both_forms_of_every_copy_in_one_pinned_write() {
+    let mut e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    e.json_in(&repo, &["hooks", "track", "."]);
+    e.json_in(&repo, &["hooks", "exclude", "."]);
+    let file = e.data.join(format!("exclude-{}.gitconfig", e.name()));
+    let file = file.to_str().unwrap();
+    let before = fs::read_to_string(local_config(&repo)).unwrap();
+    // Duplicates by hand, quoted and plain, with other includes between.
+    let mut config = fs::OpenOptions::new()
+        .append(true)
+        .open(local_config(&repo))
+        .unwrap();
+    write!(
+        config,
+        "[include]\n\tpath = {file}\n[include]\n\tpath = /else.cfg\n\tpath = \"{file}\"\n[user]\n\tname = keep\n"
+    )
+    .unwrap();
+    drop(config);
+    assert_eq!(local_includes(&e, &repo).len(), 4);
+    // Git itself must not be asked to write anything.
+    let log = e.root.join("git.log");
+    e.wrapper("log", &format!("echo \"$@\" >> '{}'", log.display()));
+    let out = e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(out["excluded_by_app"], false);
+    assert_eq!(out["global"], "covered", "{out}");
+    assert_eq!(local_includes(&e, &repo), ["/else.cfg"]);
+    let config = fs::read_to_string(local_config(&repo)).unwrap();
+    assert!(config.contains("name = keep"), "{config}");
+    assert!(
+        config.starts_with(before.split("[include]").next().unwrap()),
+        "{config}"
+    );
+    let log = logged_writes(&log);
+    for write in ["--unset", "--add", "--replace", "--set", "--remove-section"] {
+        assert!(!log.contains(write), "{log}");
+    }
+    assert!(marker(&repo).is_file());
+}
+
+#[test]
+fn include_fails_on_a_lock_and_changes_neither_the_config_nor_the_marker() {
+    let e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    e.json_in(&repo, &["hooks", "track", "."]);
+    e.json_in(&repo, &["hooks", "exclude", "."]);
+    assert!(!marker(&repo).exists(), "excluded, so untracked");
+    let file = e.data.join(format!("exclude-{}.gitconfig", e.name()));
+    let mut config = fs::OpenOptions::new()
+        .append(true)
+        .open(local_config(&repo))
+        .unwrap();
+    writeln!(config, "[include]\n\tpath = {}", file.display()).unwrap();
+    drop(config);
+    let before = fs::read(local_config(&repo)).unwrap();
+    let lock = repo.join(".git/config.lock");
+    fs::write(&lock, "git is editing").unwrap();
+    fails(
+        &e.cli_in(&repo, &["hooks", "include", "."]),
+        "Outra operação está em andamento",
+    );
+    assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
+    assert_eq!(fs::read(&lock).unwrap(), b"git is editing");
+    assert!(!marker(&repo).exists(), "not tracked by the failed call");
+    fs::remove_file(&lock).unwrap();
+    e.json_in(&repo, &["hooks", "include", "."]);
+    assert!(local_includes(&e, &repo).is_empty());
+    assert!(marker(&repo).is_file());
+}
+
+#[test]
+fn an_exclusion_that_is_already_present_must_still_win() {
+    let e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    e.json_in(&repo, &["hooks", "track", "."]);
+    let out = e.json_in(&repo, &["hooks", "exclude", "."]);
+    assert_eq!(out["global"], "excluded");
+    // Something with a higher priority turns the hook on after the fact.
+    e.git(&repo, &["config", "extensions.worktreeConfig", "true"]);
+    e.git(&repo, &["config", "--worktree", &e.key("enabled"), "true"]);
+    let before = fs::read(local_config(&repo)).unwrap();
+    let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
+    fails(
+        &out,
+        "Uma configuração local mantém o hook ativo neste repositório. Nenhuma alteração.",
+    );
+    // The include was not added by this call: it stays.
+    assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
+    assert_eq!(local_includes(&e, &repo).len(), 1);
+    assert!(!local_config(&repo).with_extension("lock").exists());
+}
+
+#[test]
+fn an_exclusion_that_cannot_be_confirmed_is_undone_and_fails() {
+    let mut e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let before = fs::read(local_config(&repo)).unwrap();
+    // Git can no longer list hooks: the coverage is unknown, not a success.
+    e.wrapper(
+        "nolist",
+        "if [ \"$1\" = hook ] && [ \"$2\" = list ]; then exit 2; fi",
+    );
+    let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
+    fails(&out, "Não foi possível confirmar que a exclusão vale");
+    assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
+    assert!(local_includes(&e, &repo).is_empty());
+    assert!(!local_config(&repo).with_extension("lock").exists());
+}
+
+#[test]
+fn dropping_a_root_matches_its_stored_bytes_and_not_a_link_to_a_replacement() {
+    let e = Env::new();
+    e.install();
+    let main = e.repo("main");
+    e.git(&main, &["worktree", "add", "-q", "-b", "one", "../one"]);
+    e.git(&main, &["worktree", "add", "-q", "-b", "two", "../two"]);
+    let (one, two) = (e.root.join("one"), e.root.join("two"));
+    let common = main.join(".git");
+    let common = common.to_str().unwrap();
+    hook_in(&e, &one);
+    fs::remove_dir_all(&one).unwrap();
+    hook_in(&e, &two);
+    assert_eq!(e.queue()[0]["root"], two.to_str().unwrap());
+    // The stale root is now a link to the live replacement: its canonical form
+    // is the replacement's root, which is not what the app stored for it.
+    symlink(&two, &one).unwrap();
+    let out = e.json(&["hooks", "discovered", "drop", common, one.to_str().unwrap()]);
+    assert_eq!(out["discovered"].as_array().unwrap().len(), 1, "{out}");
+    assert_eq!(e.queue()[0]["root"], two.to_str().unwrap());
+    // The stored bytes still drop it.
+    let out = e.json(&["hooks", "discovered", "drop", common, two.to_str().unwrap()]);
+    assert_eq!(out["discovered"].as_array().unwrap().len(), 0);
 }
