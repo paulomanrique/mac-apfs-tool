@@ -529,6 +529,8 @@ struct Pin {
     // undo of that edit goes through the same descriptor, never through a path
     // that may point somewhere else by then.
     dir: Option<File>,
+    // What the last edit wrote and what it replaced, for `undo`.
+    written: Option<Written>,
 }
 
 impl Pin {
@@ -551,6 +553,7 @@ impl Pin {
             dest: current,
             id,
             dir: None,
+            written: None,
         })
     }
 
@@ -587,7 +590,7 @@ impl Pin {
             Some(dir) => dir,
             None => open_dir(&self.dest.target)?,
         };
-        let result = edit_in(
+        let result = edit_with(
             &dir,
             &self.dest.target,
             self.id,
@@ -598,29 +601,25 @@ impl Pin {
         );
         self.dir = Some(dir);
         let written = result?;
-        if let Some(id) = written {
-            self.id = Some(id);
+        if let Some(written) = written {
+            self.id = Some(written.id);
+            self.written = Some(written);
+            return Ok(true);
         }
-        Ok(written.is_some())
+        Ok(false)
     }
 
-    // Undoes an edit of the approved file. The destination may have moved
-    // meanwhile; the file that was written is still the one to fix, and the
-    // directory held since the edit keeps it from landing anywhere else.
-    fn undo(&mut self, check: &Check, edit: &mut Edit) {
-        if let Some(dir) = &self.dir
-            && let Ok(Some(id)) = edit_in(
-                dir,
-                &self.dest.target,
-                self.id,
-                &|| Ok(()),
-                &|| {},
-                check,
-                edit,
-            )
-        {
-            self.id = Some(id);
-        }
+    // Puts back the exact bytes the last edit replaced, through the directory
+    // held since that edit (the destination may have moved meanwhile, and the
+    // file that was written is still the one to fix). Git is not asked: known
+    // good prior content needs no validation. Refused, and reported, when the
+    // file is no longer the one that was written, with the content written.
+    fn undo(&mut self) -> io::Result<()> {
+        let (Some(dir), Some(written)) = (&self.dir, self.written.take()) else {
+            return Ok(());
+        };
+        self.id = restore_in(dir, &self.dest.target, &written)?;
+        Ok(())
     }
 }
 
@@ -776,7 +775,8 @@ fn validate(old: &[u8], new: &[u8], check: &Check) -> io::Result<()> {
     if check(&list_items(&old_file)?, &list_items(&new_file)?) {
         Ok(())
     } else {
-        Err(err(
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
             "A nova configuração do Git não preserva as chaves existentes. Nenhuma alteração.",
         ))
     }
@@ -813,6 +813,42 @@ fn removes(path: &Path) -> impl Fn(&[Item], &[Item]) -> bool + use<> {
     }
 }
 
+// The entries an edit removes, all of them: no `include.path` with this value is
+// left and everything else is the same, in the same order. An edit that cannot
+// get there is refused before anything is written.
+fn removes_all(path: &Path) -> impl Fn(&[Item], &[Item]) -> bool + use<> {
+    let gone: Item = (
+        b"include.path".to_vec(),
+        Some(path.as_os_str().as_bytes().to_vec()),
+    );
+    move |old, new| new.iter().eq(old.iter().filter(|item| **item != gone))
+}
+
+// The identity of the file that was written, for the unit tests.
+#[cfg(test)]
+fn edit_in(
+    dir: &File,
+    file: &Path,
+    id: Id,
+    valid: &dyn Fn() -> io::Result<()>,
+    between: &dyn Fn(),
+    check: &Check,
+    edit: &mut Edit,
+) -> io::Result<Id> {
+    Ok(edit_with(dir, file, id, valid, between, check, edit)?.map(|w| w.id))
+}
+
+// What one write left behind: enough to put the file back exactly as it was,
+// without asking Git anything.
+struct Written {
+    // The identity of the file that was written.
+    id: (u64, u64),
+    // What it held before (None: the file did not exist) and its mode.
+    original: Option<(Vec<u8>, u32)>,
+    // What was written.
+    content: Vec<u8>,
+}
+
 // Edits one approved file without ever writing through a path that can be
 // retargeted. The parent directory is opened once by the caller (no symlink at
 // its end, see `open_dir`) and every later step is relative to that descriptor: Git's lock
@@ -823,12 +859,12 @@ fn removes(path: &Path) -> impl Fn(&[Item], &[Item]) -> bool + use<> {
 // content goes to the lock file. Only after `valid` (the destination still leads
 // here) and a last identity check does the lock file replace the file in the
 // same directory. Any failure removes the lock file and leaves the file as it
-// was. Returns the identity of the written file. `between` runs after the new
-// content is on disk, before the last checks; tests use it to move things at the
-// worst moment.
+// was. Returns what was written (its identity and the bytes before and after),
+// None when nothing had to change. `between` runs after the new content is on
+// disk, before the last checks; tests use it to move things at the worst moment.
 // `dir` is the descriptor `open_dir` returned and the caller keeps, so that an
 // undo reaches the directory that was edited, whatever the path leads to now.
-fn edit_in(
+fn edit_with(
     dir: &File,
     file: &Path,
     id: Id,
@@ -836,7 +872,7 @@ fn edit_in(
     between: &dyn Fn(),
     check: &Check,
     edit: &mut Edit,
-) -> io::Result<Id> {
+) -> io::Result<Option<Written>> {
     let Some(base) = file.file_name() else {
         return Err(err(format!("Caminho de configuração inválido: {file:?}")));
     };
@@ -895,6 +931,7 @@ fn edit_in(
         return Ok(None);
     };
     validate(&old, &new, check)?;
+    let original = mode.map(|mode| (old, mode));
     if let Some(mode) = mode {
         lock.set_permissions(fs::Permissions::from_mode(mode))?;
     }
@@ -904,6 +941,99 @@ fn edit_in(
     between();
     valid()?;
     if stat_at(dir, &name)? != id {
+        return Err(err(SWAPPED));
+    }
+    // SAFETY: valid descriptor and NUL terminated names, both in the directory.
+    let renamed = unsafe {
+        libc::renameat(
+            dir.as_raw_fd(),
+            lock_name.as_ptr(),
+            dir.as_raw_fd(),
+            name.as_ptr(),
+        )
+    };
+    if renamed != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    guard.armed = false;
+    let _ = dir.sync_all();
+    let id = stat_at(dir, &name)?.ok_or_else(|| err(SWAPPED))?;
+    Ok(Some(Written {
+        id,
+        original,
+        content: new,
+    }))
+}
+
+// Undoes a write by putting back the bytes it replaced, through the directory
+// descriptor kept since then. The lock is taken like for any edit, and the file
+// must still be the one that was written, holding what was written: a file that
+// changed since (a user, Git, another tool) is refused and left alone. The
+// prior content was in the file before and needs no validation, so this works
+// when Git does not. A file that did not exist is removed again. Returns the
+// identity of the restored file.
+fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
+    let Some(base) = file.file_name() else {
+        return Err(err(format!("Caminho de configuração inválido: {file:?}")));
+    };
+    let name = cstring(base.as_bytes())?;
+    let mut lock_bytes = base.as_bytes().to_vec();
+    lock_bytes.extend_from_slice(b".lock");
+    let lock_name = cstring(&lock_bytes)?;
+    let mut lock = open_at(
+        dir,
+        &lock_name,
+        libc::O_CREAT | libc::O_EXCL | libc::O_WRONLY | libc::O_NOFOLLOW,
+        0o600,
+    )
+    .map_err(|e| {
+        if e.kind() == io::ErrorKind::AlreadyExists {
+            err(format!(
+                "Outra operação está em andamento: {} existe, o Git pode estar editando {file:?}.",
+                String::from_utf8_lossy(lock_name.as_bytes())
+            ))
+        } else {
+            e
+        }
+    })?;
+    let mut guard = LockFile {
+        dir,
+        name: &lock_name,
+        armed: true,
+    };
+    let current = open_at(
+        dir,
+        &name,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        0,
+    )
+    .map_err(|_| err(SWAPPED))?;
+    let meta = current.metadata()?;
+    if !meta.is_file() || written.id != (meta.dev(), meta.ino()) {
+        return Err(err(SWAPPED));
+    }
+    let mut data = Vec::new();
+    current
+        .take(written.content.len() as u64 + 1)
+        .read_to_end(&mut data)?;
+    if data != written.content {
+        return Err(err(format!(
+            "O arquivo {file:?} mudou depois da nossa alteração e foi deixado como está."
+        )));
+    }
+    let Some((original, mode)) = &written.original else {
+        // SAFETY: valid descriptor and NUL terminated name, in the directory.
+        if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let _ = dir.sync_all();
+        return Ok(None);
+    };
+    lock.set_permissions(fs::Permissions::from_mode(*mode))?;
+    lock.write_all(original)?;
+    lock.sync_all()?;
+    drop(lock);
+    if stat_at(dir, &name)? != Some(written.id) {
         return Err(err(SWAPPED));
     }
     // SAFETY: valid descriptor and NUL terminated names, both in the directory.
@@ -1551,21 +1681,24 @@ fn install(expected: &OsStr, expected_target: &OsStr) -> io::Result<()> {
     match after {
         Ok(after) if matches!(after.state, "installed" | "disabled") => print(&after),
         other => {
-            if added {
-                pin.undo(&removes(&fragment), &mut |old| {
-                    let (rest, found) = strip_blocks(old, &block);
-                    Ok((found > 0).then_some(rest))
-                });
-            }
+            // The exact bytes the edit replaced go back, without asking Git.
+            let undone = if added { pin.undo() } else { Ok(()) };
             restore_fragment(&dir, previous);
-            Err(match other {
-                Ok(after) => err(format!(
+            let failure = match other {
+                Ok(after) => format!(
                     "O hook global está {} após a instalação: {}",
                     after.state,
                     after.reasons.join("; ")
-                )),
-                Err(e) => e,
-            })
+                ),
+                Err(e) => e.to_string(),
+            };
+            Err(err(match undone {
+                Ok(()) => failure,
+                Err(e) => format!(
+                    "{failure} Não foi possível desfazer a alteração em {}: {e}",
+                    pin.dest.target.display()
+                ),
+            }))
         }
     }
 }
@@ -1707,6 +1840,7 @@ struct Local {
     config: PathBuf,
     id: Id,
     dir: Option<File>,
+    written: Option<Written>,
 }
 
 impl Local {
@@ -1716,6 +1850,7 @@ impl Local {
             config,
             id,
             dir: None,
+            written: None,
         })
     }
 
@@ -1725,7 +1860,7 @@ impl Local {
             None => open_dir(&self.config)?,
         };
         let config = &self.config;
-        let result = edit_in(
+        let result = edit_with(
             &dir,
             config,
             self.id,
@@ -1744,10 +1879,22 @@ impl Local {
         );
         self.dir = Some(dir);
         let written = result?;
+        let id = written.as_ref().map(|w| w.id);
         if written.is_some() {
-            self.id = written;
+            self.id = id;
+            self.written = written;
         }
-        Ok(written)
+        Ok(id)
+    }
+
+    // Puts back the exact bytes the last edit replaced, through the held
+    // directory and without asking Git. Refused when the file changed since.
+    fn undo(&mut self) -> io::Result<()> {
+        let (Some(dir), Some(written)) = (&self.dir, self.written.take()) else {
+            return Ok(());
+        };
+        self.id = restore_in(dir, &self.config, &written)?;
+        Ok(())
     }
 }
 
@@ -1791,12 +1938,9 @@ fn exclude(repo: &repo::Repository, dir: &Path, name: &str, roots: &[PathBuf]) -
         Ok(Some(append_block(old, &block)))
     })?;
     if let Err(message) = verify(repo, &path, roots) {
-        let undone = local.edit(&removes(&path), &mut |old| {
-            let (rest, found) = strip_blocks(old, &block);
-            Ok((found > 0).then_some(rest))
-        });
+        let undone = local.undo();
         return Err(match undone {
-            Ok(_) => err(message),
+            Ok(()) => err(message),
             Err(e) => err(format!(
                 "{message} Não foi possível desfazer o include: {e}"
             )),
@@ -1812,15 +1956,33 @@ fn include(repo: &repo::Repository, dir: &Path, name: &str) -> io::Result<()> {
     let root = &repo.trees[0].path;
     let path = exclusion_path(dir, name);
     let block = include_block(EXCLUDE_COMMENT, &path);
-    Local::new(local_config(repo))?.edit(&removes(&path), &mut |old| {
-        let (rest, blocks) = strip_blocks(old, &block);
-        let (rest, plain) = strip_plain_includes(&rest, &path);
-        Ok((blocks + plain > 0).then_some(rest))
-    })?;
+    let config = local_config(repo);
+    // Whatever the line-based edit cannot reach (a key on the section header's
+    // own line, a continued value, a file Git reads differently) makes the new
+    // content still list the include: that is refused before the write, so the
+    // file is never half fixed.
+    let manual = || {
+        err(format!(
+            "O include de exclusão não pôde ser removido por inteiro. Remova manualmente o include de {} em {}. Nenhuma alteração.",
+            path.display(),
+            config.display()
+        ))
+    };
+    Local::new(config.clone())?
+        .edit(&removes_all(&path), &mut |old| {
+            let (rest, blocks) = strip_blocks(old, &block);
+            let (rest, plain) = strip_plain_includes(&rest, &path);
+            Ok((blocks + plain > 0).then_some(rest))
+        })
+        .map_err(|e| {
+            if e.kind() == io::ErrorKind::InvalidData {
+                manual()
+            } else {
+                e
+            }
+        })?;
     if local_includes(root, &path)? {
-        return Err(err(
-            "O include de exclusão ainda está na configuração local do repositório",
-        ));
+        return Err(manual());
     }
     Ok(())
 }
@@ -2963,5 +3125,104 @@ mod tests {
         assert_eq!(config_value(b"a \"b \" # c"), Some(b"a b ".to_vec()));
         assert_eq!(config_value(b"\"open"), None);
         assert_eq!(config_value(b"x\\q"), None);
+    }
+
+    #[test]
+    fn removes_all_accepts_only_a_listing_with_no_copy_left() {
+        let item = |key: &str, value: &str| -> Item {
+            (key.as_bytes().to_vec(), Some(value.as_bytes().to_vec()))
+        };
+        let (a, p, q) = (
+            item("a.k", "v"),
+            item("include.path", "/p"),
+            item("include.path", "/q"),
+        );
+        let all = removes_all(Path::new("/p"));
+        assert!(all(
+            &[a.clone(), p.clone(), q.clone(), p.clone()],
+            &[a.clone(), q.clone()]
+        ));
+        assert!(all(std::slice::from_ref(&a), std::slice::from_ref(&a)));
+        // One copy that the edit could not reach is not a partial success.
+        assert!(!all(
+            &[p.clone(), a.clone(), p.clone()],
+            &[a.clone(), p.clone()]
+        ));
+        assert!(!all(&[a.clone(), p.clone()], &[a.clone(), p.clone()]));
+        // Nothing else may go or move.
+        assert!(!all(
+            &[a.clone(), q.clone(), p.clone()],
+            std::slice::from_ref(&a)
+        ));
+        assert!(!all(&[a.clone(), q.clone()], &[q.clone(), a.clone()]));
+    }
+
+    // The undo puts back the exact bytes, needs no Git, and leaves a file that
+    // changed since the write, or was swapped, alone.
+    #[test]
+    fn restoring_puts_back_the_original_bytes_and_refuses_a_changed_file() {
+        let scratch = Scratch::new("restore");
+        let file = scratch.0.join("c.cfg");
+        let original: &[u8] = b"\xef\xbb\xbf[a]\r\n\tk = one\\\n";
+        fs::write(&file, original).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        let held = open_dir(&file).unwrap();
+        let write = |held: &File| {
+            edit_with(
+                held,
+                &file,
+                identity(&file).unwrap(),
+                &|| Ok(()),
+                &|| {},
+                &|_, _| true,
+                &mut append("[x]\n"),
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let written = write(&held);
+        assert_ne!(fs::read(&file).unwrap(), original);
+        let id = restore_in(&held, &file, &written).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), original);
+        assert_eq!(fs::metadata(&file).unwrap().mode() & 0o7777, 0o640);
+        assert_eq!(id, identity(&file).unwrap());
+        assert!(!scratch.0.join("c.cfg.lock").exists());
+
+        // Changed since the write: refused, left as it is.
+        let written = write(&held);
+        let mut changed = fs::read(&file).unwrap();
+        changed.extend_from_slice(b"[theirs]\n");
+        fs::write(&file, &changed).unwrap();
+        let e = restore_in(&held, &file, &written).unwrap_err();
+        assert!(e.to_string().contains("mudou depois"), "{e}");
+        assert_eq!(fs::read(&file).unwrap(), changed);
+        assert!(!scratch.0.join("c.cfg.lock").exists());
+
+        // Swapped for another file with the same content: refused too.
+        fs::write(&file, original).unwrap();
+        let written = write(&held);
+        let content = fs::read(&file).unwrap();
+        fs::remove_file(&file).unwrap();
+        fs::write(&file, &content).unwrap();
+        let e = restore_in(&held, &file, &written).unwrap_err();
+        assert!(e.to_string().contains("substituído"), "{e}");
+        assert_eq!(fs::read(&file).unwrap(), content);
+
+        // A file the write created is removed again.
+        let fresh = scratch.0.join("new.cfg");
+        let written = edit_with(
+            &held,
+            &fresh,
+            None,
+            &|| Ok(()),
+            &|| {},
+            &|_, _| true,
+            &mut append("[x]\n"),
+        )
+        .unwrap()
+        .unwrap();
+        assert!(fresh.exists());
+        assert_eq!(restore_in(&held, &fresh, &written).unwrap(), None);
+        assert!(!fresh.exists());
     }
 }

@@ -2744,3 +2744,180 @@ fn dropping_a_root_matches_its_stored_bytes_and_not_a_link_to_a_replacement() {
     let out = e.json(&["hooks", "discovered", "drop", common, two.to_str().unwrap()]);
     assert_eq!(out["discovered"].as_array().unwrap().len(), 0);
 }
+
+// An `include` that cannot be taken out by whole lines (the path sits on the
+// section header's own line) next to our block: the block alone is never
+// removed, the file stays byte for byte and the marker state does not change.
+#[test]
+fn include_never_writes_a_partial_fix() {
+    let e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    e.json_in(&repo, &["hooks", "track", "."]);
+    e.json_in(&repo, &["hooks", "exclude", "."]);
+    let name = e.name();
+    let file = e.data.join(format!("exclude-{name}.gitconfig"));
+    let config = repo.join(".git/config");
+    assert!(!marker(&repo).exists());
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str(&format!("[include] path = \"{}\"\n", file.display()));
+    fs::write(&config, &text).unwrap();
+    let before = fs::read(&config).unwrap();
+    assert_eq!(local_includes(&e, &repo).len(), 2);
+
+    let out = e.cli_in(&repo, &["hooks", "include", "."]);
+    assert!(!out.status.success(), "{out:?}");
+    let message = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        message.contains("Remova manualmente o include"),
+        "{message}"
+    );
+    assert!(message.contains(file.to_str().unwrap()), "{message}");
+    assert!(message.contains("Nenhuma alteração"), "{message}");
+    assert_eq!(fs::read(&config).unwrap(), before, "byte for byte");
+    assert!(!repo.join(".git/config.lock").exists());
+    assert!(!marker(&repo).exists(), "the marker state is unchanged");
+    assert_eq!(local_includes(&e, &repo).len(), 2);
+
+    // Once the user removes that line by hand, the rest goes.
+    fs::write(
+        &config,
+        String::from_utf8(before)
+            .unwrap()
+            .replace(&format!("[include] path = \"{}\"\n", file.display()), ""),
+    )
+    .unwrap();
+    let out = e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(out["excluded_by_app"], false);
+    assert!(local_includes(&e, &repo).is_empty());
+}
+
+// A git that works until the file it is told to watch holds `needle`, then
+// (once) appends `extra` to it if given, and fails every call from then on.
+fn dying_git(e: &mut Env, label: &str, file: &Path, needle: &str, extra: Option<&str>) {
+    let append = extra.map_or(String::new(), |x| {
+        format!(
+            "[ -e '{dir}/tampered' ] || {{ printf '%s\\n' '{x}' >> '{f}'; touch '{dir}/tampered'; }}; ",
+            dir = e.root.display(),
+            f = file.display()
+        )
+    });
+    let case = format!(
+        "if grep -q '{needle}' '{f}' 2>/dev/null; then {append}echo 'git is gone' >&2; exit 127; fi",
+        f = file.display()
+    );
+    e.wrapper(label, &case);
+}
+
+#[test]
+fn exclude_restores_the_original_bytes_when_git_is_gone_after_the_write() {
+    let mut e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let config = repo.join(".git/config");
+    let before = fs::read(&config).unwrap();
+    dying_git(&mut e, "dead-exclude", &config, "hook exclusion", None);
+    let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
+    assert!(!out.status.success(), "{out:?}");
+    let message = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(message.contains("Não foi possível confirmar"), "{message}");
+    assert!(!message.contains("desfazer"), "the undo worked: {message}");
+    assert_eq!(fs::read(&config).unwrap(), before, "exact original bytes");
+    assert!(!repo.join(".git/config.lock").exists());
+}
+
+#[test]
+fn a_failed_undo_of_exclude_is_reported_and_the_changed_file_is_left_alone() {
+    let mut e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let config = repo.join(".git/config");
+    dying_git(
+        &mut e,
+        "tamper-exclude",
+        &config,
+        "hook exclusion",
+        Some("[theirs]"),
+    );
+    let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
+    assert!(!out.status.success(), "{out:?}");
+    let message = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(message.contains("Não foi possível desfazer"), "{message}");
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("[theirs]"), "their change stays: {text}");
+    assert!(
+        text.contains("hook exclusion"),
+        "nothing was guessed: {text}"
+    );
+    assert!(!repo.join(".git/config.lock").exists());
+}
+
+#[test]
+fn install_restores_the_original_bytes_when_git_is_gone_after_the_write() {
+    let mut e = Env::new();
+    let original = "\u{feff}[user]\r\n\tname = keep";
+    fs::write(&e.gc, original).unwrap();
+    fs::set_permissions(&e.gc, fs::Permissions::from_mode(0o640)).unwrap();
+    let before = e.status();
+    let (dest, target) = (
+        before["destination"].as_str().unwrap().to_string(),
+        before["destination_target"].as_str().unwrap().to_string(),
+    );
+    let gc = e.gc.clone();
+    dying_git(&mut e, "dead-install", &gc, "global hook", None);
+    let out = e.cli(&[
+        "hooks",
+        "global",
+        "install",
+        "--destination",
+        &dest,
+        "--target",
+        &target,
+    ]);
+    assert!(!out.status.success(), "{out:?}");
+    let message = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(message.contains("git is gone"), "{message}");
+    assert!(!message.contains("desfazer"), "the undo worked: {message}");
+    assert_eq!(fs::read(&e.gc).unwrap(), original.as_bytes());
+    assert_eq!(mode(&e.gc), 0o640);
+    assert!(!e.root.join("gitconfig.lock").exists());
+    assert!(!e.fragment().exists(), "the fragment is restored too");
+}
+
+#[test]
+fn a_failed_undo_of_install_is_part_of_its_error() {
+    let mut e = Env::new();
+    fs::write(&e.gc, "[user]\n\tname = keep\n").unwrap();
+    let before = e.status();
+    let (dest, target) = (
+        before["destination"].as_str().unwrap().to_string(),
+        before["destination_target"].as_str().unwrap().to_string(),
+    );
+    let gc = e.gc.clone();
+    dying_git(
+        &mut e,
+        "tamper-install",
+        &gc,
+        "global hook",
+        Some("[theirs]"),
+    );
+    let out = e.cli(&[
+        "hooks",
+        "global",
+        "install",
+        "--destination",
+        &dest,
+        "--target",
+        &target,
+    ]);
+    assert!(!out.status.success(), "{out:?}");
+    let message = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(message.contains("Não foi possível desfazer"), "{message}");
+    assert!(message.contains(&target), "{message}");
+    let text = fs::read_to_string(&e.gc).unwrap();
+    assert!(
+        text.contains("[theirs]") && text.contains("global hook"),
+        "{text}"
+    );
+    assert!(!e.root.join("gitconfig.lock").exists());
+}

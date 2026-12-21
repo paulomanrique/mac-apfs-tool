@@ -412,8 +412,9 @@ itself, never through `git config` and never through the destination path:
    --no-includes --list -z` on two private temporary copies, without
    `GIT_CONFIG_GLOBAL`), and every entry that existed must still have the same
    value: the new list is the old one plus the one `include.path` that was
-   added, or minus the `include.path` entries that were removed, nothing else.
-   Otherwise the lock file is removed and nothing changes.
+   added, or minus the `include.path` entries that were removed, nothing else
+   (`hooks include` demands all of them gone). Otherwise the lock file is
+   removed and nothing changes.
 5. It writes the new content to the lock file with the target's mode and fsyncs
    it.
 6. It checks again that the destination still resolves to the target and that
@@ -427,7 +428,14 @@ same writer edits the repository's own `config` for `hooks exclude` and
 `hooks include`. The directory descriptor of the first edit is kept: if
 `install` fails after its write, or `hooks exclude` has to take its block out
 again, the undo runs through that same descriptor, never through a path that
-may lead elsewhere by then.
+may lead elsewhere by then. The undo does not depend on Git: the writer records
+the exact bytes it replaced (and the mode) and the bytes it wrote. The undo
+takes the lock, requires that the file still has the identity and the content
+that were written, and writes the original bytes back without asking Git
+anything, since known good prior content needs no validation. A file that
+changed since (or was replaced) is left alone and the failure is reported:
+`install` appends "Não foi possível desfazer a alteração em <file>" to its
+error, `hooks exclude` "Não foi possível desfazer o include".
 
 Before any write, `install`, `remove` and `repair` refuse (the state is a
 `conflict` whose reason says so) when the destination or its resolved target is
@@ -512,8 +520,12 @@ fragment.
 - `hooks include REPO` removes every copy of that include, in one pinned edit
   of the local configuration and no write through Git: the exact block, and any
   plain `path = VALUE` line in an `[include]` section whose value is exactly
-  that path, quoted or not, as an older version or a duplicate left it. A
-  concurrent `config.lock` makes it fail with nothing changed, and without
+  that path, quoted or not, as an older version or a duplicate left it. The new
+  content must list no `include.path` equal to that path, and every other entry
+  unchanged; when a copy is out of reach of a line-based edit (the path on the
+  `[include]` header's own line, a continued value) nothing is written, the
+  file and the marker stay as they were, and it fails with "Remova manualmente
+  o include de <path> em <config>. Nenhuma alteração.". A concurrent `config.lock` makes it fail with nothing changed, and without
   tracking. It checks with a read that none remains and fails otherwise, before
   it tracks. It
   removes nothing else, never deletes the exclusion file, and tracks when the
