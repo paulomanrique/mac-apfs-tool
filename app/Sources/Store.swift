@@ -210,7 +210,13 @@ struct DiscoveryList: Decodable, Sendable {
 struct WorktreeOffer: Identifiable, Equatable {
     let repo: String
     var paths: [String]
+    // The directories the offer described, by path, when they could be read.
+    // Dispensar marks these as seen, not whatever is at the path by then.
+    var stamps: [String: DirectoryStamp] = [:]
     var id: String { repo }
+
+    // The same offer for the same paths; the stamps only matter to Dispensar.
+    static func == (a: WorktreeOffer, b: WorktreeOffer) -> Bool { a.repo == b.repo && a.paths == b.paths }
     var names: String { paths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") }
 }
 
@@ -883,35 +889,23 @@ final class Store: ObservableObject {
     // in the order they were made, so what the last one read is what the queue
     // holds. Only the newest one publishes, and a failure is reported, never
     // swallowed. After a failed drop or clear the list is read again, keeping
-    // the message. `fallback` is the same request for an older CLI, used when
-    // this one is refused as a usage error.
-    private func queue(_ arguments: [String], fallback: [String]? = nil, failure: String,
-                       reload: Bool = false) async {
+    // the message.
+    private func queue(_ arguments: [String], failure: String, reload: Bool = false) async {
         let previous = discoveryTail
         let turn = Task { @MainActor in
             await previous?.value
-            await self.request(arguments, fallback: fallback, failure: failure, reload: reload)
+            await self.request(arguments, failure: failure, reload: reload)
         }
         discoveryTail = turn
         await turn.value
     }
 
-    private static func isUsageError(_ error: Error) -> Bool {
-        error.localizedDescription.contains("Usage on macOS")
-    }
-
     // The request itself, inside its turn in the queue.
-    private func request(_ arguments: [String], fallback: [String]?, failure: String, reload: Bool) async {
+    private func request(_ arguments: [String], failure: String, reload: Bool) async {
         discoveryGeneration += 1
         let generation = discoveryGeneration
         do {
-            let list: DiscoveryList
-            do {
-                list = try await native.request(["hooks", "discovered"] + arguments, as: DiscoveryList.self)
-            } catch {
-                guard let fallback, Self.isUsageError(error) else { throw error }
-                list = try await native.request(["hooks", "discovered"] + fallback, as: DiscoveryList.self)
-            }
+            let list = try await native.request(["hooks", "discovered"] + arguments, as: DiscoveryList.self)
             guard generation == discoveryGeneration else { return }
             discovered = list.items
             discoveryError = nil
@@ -920,7 +914,7 @@ final class Store: ObservableObject {
             let message = "\(failure): \(error.localizedDescription)"
             discoveryError = message
             guard reload else { return }
-            await request(["list"], fallback: nil, failure: "Falha ao ler repositórios encontrados", reload: false)
+            await request(["list"], failure: "Falha ao ler repositórios encontrados", reload: false)
             if discoveryError == nil { discoveryError = message }
         }
     }
@@ -973,10 +967,15 @@ final class Store: ObservableObject {
                 do {
                     switch action {
                     case .install:
-                        guard !repo.excludedByApp, repo.global != .userDisabled else { continue }
+                        // The coverage held now predates the hook (off, or stale
+                        // after a removal): read it again, then track by it, so a
+                        // partly excluded repository is registered too.
+                        busy = "Verificando \(repo.name)…"
+                        try apply(try await native.run(["hooks", "status", repo.path]), to: repos[i])
+                        guard let j = repos.firstIndex(where: { $0.id == repo.id }), repos[j].needsMarker else { break }
                         busy = "Registrando \(repo.name) no hook global…"
-                        let updated = try await tracked(repos[i])
-                        if let j = repos.firstIndex(where: { $0.id == repo.id }) { repos[j].adoptCoverage(from: updated) }
+                        let updated = try await tracked(repos[j])
+                        if let k = repos.firstIndex(where: { $0.id == repo.id }) { repos[k].adoptCoverage(from: updated) }
                     case .remove, .repair:
                         // Removal leaves the markers. Read the coverage again.
                         busy = "Verificando \(repo.name)…"
@@ -1035,11 +1034,10 @@ final class Store: ObservableObject {
         defaults.removeObject(forKey: "ignoredDiscoveries")
     }
 
-    // Drops exactly this record (common directory and root). A CLI that only
-    // takes the common directory refuses the root as a usage error; then the
-    // record goes by its common directory.
+    // Drops exactly this record (common directory and root, as the queue holds
+    // them). The app always runs the CLI it ships with, which takes both.
     private func drop(_ item: Discovery) async {
-        await queue(["drop", item.common, item.root], fallback: ["drop", item.common],
+        await queue(["drop", item.common, item.root],
                     failure: "Falha ao remover \((item.root as NSString).lastPathComponent) dos encontrados", reload: true)
     }
 
@@ -1118,7 +1116,8 @@ final class Store: ObservableObject {
         if fresh.isEmpty {
             offers.removeAll { $0.repo == repo.id }
         } else if repo.totals.potential > 0 {
-            let offer = WorktreeOffer(repo: repo.id, paths: fresh.sorted())
+            let stamps = current.filter { fresh.contains($0.key) }.compactMapValues(\.stamp)
+            let offer = WorktreeOffer(repo: repo.id, paths: fresh.sorted(), stamps: stamps)
             if let i = offers.firstIndex(where: { $0.repo == repo.id }) { offers[i] = offer } else { offers.append(offer) }
         } else {
             for path in fresh { known[path] = current[path] }
@@ -1126,9 +1125,11 @@ final class Store: ObservableObject {
         }
     }
 
+    // Marks the directories the offer described as seen. One replaced while the
+    // offer was on screen keeps its old stamp, so the next look offers it again.
     func dismissOffer(_ offer: WorktreeOffer) {
         var known = knownTrees[offer.repo] ?? [:]
-        for path in offer.paths { known[path] = KnownTree(path: path, stamp: DirectoryStamp(path: path)) }
+        for path in offer.paths { known[path] = KnownTree(path: path, stamp: offer.stamps[path] ?? DirectoryStamp(path: path)) }
         knownTrees[offer.repo] = known
         offers.removeAll { $0.repo == offer.repo }
     }

@@ -446,6 +446,17 @@ struct Smoke {
         precondition(store.repos.count == 2 && !FileManager.default.fileExists(atPath: marker))
         precondition(store.ignored == [common] && store.visibleDiscoveries.isEmpty)
 
+        // Alpha partly excluded: the app's exclusion, and one worktree that turns
+        // the hook back on in its own configuration. It keeps its marker.
+        let alphaTree = base.appendingPathComponent("alpha-tree").path
+        let hookName = store.globalHook!.name!
+        try git(alpha, ["worktree", "add", "-q", "-b", "side", alphaTree], environment: environment)
+        try git(alpha, ["config", "extensions.worktreeConfig", "true"], environment: environment)
+        try git(alphaTree, ["config", "--worktree", "hook.\(hookName).enabled", "true"], environment: environment)
+        await store.exclude(store.repos[0])
+        precondition(store.errors.isEmpty && store.repos[0].excludedByApp && store.repos[0].global == .partial,
+                     "\(String(describing: store.repos[0].global)) \(store.errors)")
+
         // Remove leaves the repositories, and their coverage is read again.
         await store.removeGlobal()
         precondition(store.globalError == nil && store.errors.isEmpty && store.busy == nil)
@@ -453,6 +464,17 @@ struct Smoke {
         precondition(store.repos.allSatisfy { $0.global == .off })
         precondition(!((try? String(contentsOfFile: config, encoding: .utf8))?.contains("mac-apfs-tool") ?? false))
         await store.loadGlobal()
+        precondition(store.globalHook?.state == .missing)
+
+        // Installing again reads the coverage before tracking: the partly
+        // excluded repository gets its marker back although the coverage held
+        // since the removal said off.
+        try FileManager.default.removeItem(atPath: store.repos[0].signal)
+        await store.installGlobal()
+        precondition(store.globalError == nil && store.errors.isEmpty, "\(store.errors)")
+        precondition(store.repos[0].global == .partial && FileManager.default.fileExists(atPath: store.repos[0].signal),
+                     "the partly excluded repository was not tracked on install")
+        await store.removeGlobal()
         precondition(store.globalHook?.state == .missing)
 
         // A failed status is an error, not "missing".
@@ -663,6 +685,19 @@ struct Smoke {
         let reopened = Store(native: Native(tool: tool), defaults: identityDefaults)
         reopened.reconcileWorktrees(both)
         precondition(reopened.offers.isEmpty)
+        // A directory replaced while its offer is on screen: Dispensar marks the
+        // one the offer described, so the replacement is offered next time.
+        try manager.removeItem(atPath: tree)
+        try manager.createDirectory(atPath: tree, withIntermediateDirectories: true)
+        tracker.reconcileWorktrees(both)
+        precondition(tracker.offers.map(\.paths) == [[tree]])
+        let shown = tracker.offers[0]
+        try manager.removeItem(atPath: tree)
+        try manager.createDirectory(atPath: tree, withIntermediateDirectories: true)
+        tracker.dismissOffer(shown)
+        precondition(tracker.offers.isEmpty)
+        tracker.reconcileWorktrees(both)
+        precondition(tracker.offers.map(\.paths) == [[tree]], "Dispensar marked the replacement as seen")
 
         // Preferences from before identities held plain paths: they stay known,
         // whatever is behind them, and are upgraded on the next save.
@@ -694,12 +729,11 @@ struct Smoke {
         defer { try? FileManager.default.removeItem(at: dir) }
         let slow = dir.appendingPathComponent("slow"), broken = dir.appendingPathComponent("broken")
         let slowClear = dir.appendingPathComponent("slow-clear"), cleared = dir.appendingPathComponent("cleared")
-        let locked = dir.appendingPathComponent("locked"), legacy = dir.appendingPathComponent("legacy")
+        let locked = dir.appendingPathComponent("locked")
         let drops = dir.appendingPathComponent("drops.log")
         let tool = dir.appendingPathComponent("fake-tool")
         // `clear` with slow-clear present commits (creates `cleared`) only after a
-        // second; `list` then reports an empty queue. `drop` logs what it got and
-        // refuses the root like the CLI that predates it when `legacy` exists.
+        // second; `list` then reports an empty queue. `drop` logs what it got.
         try script(tool, """
         case "$3" in
         list)
@@ -713,7 +747,6 @@ struct Smoke {
         drop)
             echo "$@" >> '\(drops.path)'
             if [ -f '\(locked.path)' ]; then echo "error: queue is locked" >&2; exit 1; fi
-            if [ -f '\(legacy.path)' ] && [ $# -gt 4 ]; then echo "mac-apfs-tool: Usage on macOS:" >&2; echo "  mac-apfs-tool hooks discovered drop COMMON_DIR" >&2; exit 1; fi
             echo '{"discovered":[]}' ;;
         esac
         """)
@@ -757,18 +790,9 @@ struct Smoke {
         try FileManager.default.removeItem(at: locked)
         try FileManager.default.removeItem(at: drops)
 
-        // A CLI that refuses the root as a usage error gets the same drop without it.
-        try Data().write(to: legacy)
-        store.discoveryError = nil
-        await store.ignore(one)
-        precondition(store.discoveryError == nil && store.discovered.isEmpty, store.discoveryError ?? "rows kept")
-        let retried = try String(contentsOf: drops, encoding: .utf8)
-        precondition(retried == "hooks discovered drop /projects/one/.git /projects/one\nhooks discovered drop /projects/one/.git\n",
-                     "the retry without the root is missing")
-        try FileManager.default.removeItem(at: legacy)
-        try FileManager.default.removeItem(at: drops)
-        // A current CLI takes it at once, in a single call.
+        // Once the queue is free the drop goes through in a single call.
         store.discovered = [one]
+        store.discoveryError = nil
         await store.ignore(one)
         precondition(store.discoveryError == nil && store.discovered.isEmpty)
         let once = try invocations(drops)
