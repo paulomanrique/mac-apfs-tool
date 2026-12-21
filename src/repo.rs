@@ -8,26 +8,28 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-const HOOKS: [&str; 2] = ["post-checkout", "post-merge"];
-const SIGNAL: &str = "mac-apfs-tool-worktrees-changed";
+pub(crate) const HOOKS: [&str; 2] = ["post-checkout", "post-merge"];
+pub(crate) const SIGNAL: &str = "mac-apfs-tool-worktrees-changed";
 
 #[derive(Serialize)]
-struct Tree {
-    path: PathBuf,
+pub(crate) struct Tree {
+    pub(crate) path: PathBuf,
     branch: String,
     totals: Option<scan::Totals>,
 }
 
 #[derive(Serialize)]
-struct Repository {
-    common: PathBuf,
+pub(crate) struct Repository {
+    pub(crate) common: PathBuf,
     signal: PathBuf,
     scope: String,
-    hooks: &'static str,
-    trees: Vec<Tree>,
+    pub(crate) hooks: &'static str,
+    pub(crate) trees: Vec<Tree>,
     missing: Vec<PathBuf>,
     replaced: usize,
     omitted: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    global: Option<&'static str>,
 }
 
 fn git_path(root: &Path, arg: &str) -> io::Result<PathBuf> {
@@ -36,7 +38,7 @@ fn git_path(root: &Path, arg: &str) -> io::Result<PathBuf> {
     Path::new(path.strip_suffix('\n').unwrap_or(path)).canonicalize()
 }
 
-fn discover(root: &Path) -> io::Result<Repository> {
+pub(crate) fn discover(root: &Path) -> io::Result<Repository> {
     let root = root.canonicalize()?;
     if git_path(&root, "--show-toplevel")? != root {
         return Err(io::Error::other(
@@ -53,6 +55,7 @@ fn discover(root: &Path) -> io::Result<Repository> {
         missing: vec![],
         replaced: 0,
         omitted: 0,
+        global: None,
     };
     let listing = read(&root, &["worktree", "list", "--porcelain", "-z"])?;
     let listing = std::str::from_utf8(&listing).map_err(io::Error::other)?;
@@ -246,11 +249,12 @@ fn hooks(repo: &mut Repository, action: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn notify() -> io::Result<()> {
-    let marker = git_path(Path::new("."), "--git-common-dir")?.join(SIGNAL);
+// Updates the marker's timestamp. Only `create` may make the file; both modes
+// refuse symlinks, hard links and anything that is not an empty regular file.
+pub(crate) fn touch(marker: &Path, create: bool) -> io::Result<()> {
     let file = OpenOptions::new()
         .write(true)
-        .create(true)
+        .create(create)
         .truncate(false)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW_ANY | libc::O_NONBLOCK)
@@ -262,20 +266,72 @@ fn notify() -> io::Result<()> {
     file.set_modified(std::time::SystemTime::now())
 }
 
+fn notify() -> io::Result<()> {
+    touch(
+        &git_path(Path::new("."), "--git-common-dir")?.join(SIGNAL),
+        true,
+    )
+}
+
+/// Creates the marker so the global hook updates it instead of discovering.
+pub(crate) fn track(repo: &Repository) -> io::Result<()> {
+    touch(&repo.common.join(SIGNAL), true)
+}
+
+/// Removes the marker when it is an empty regular file and no managed local
+/// scripts, custom hook paths or foreign scripts may still rely on it.
+pub(crate) fn untrack(repo: &Repository) -> io::Result<()> {
+    if repo.hooks != "missing" {
+        return Ok(());
+    }
+    let marker = repo.common.join(SIGNAL);
+    match fs::symlink_metadata(&marker) {
+        Ok(m) if m.is_file() && m.nlink() == 1 && m.len() == 0 => fs::remove_file(&marker),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn set_coverage(repo: &mut Repository) {
+    let roots: Vec<_> = repo.trees.iter().map(|t| t.path.clone()).collect();
+    repo.global = Some(crate::global::coverage(&roots));
+}
+
+/// Repository state with local hook status, optionally with global coverage.
+pub(crate) fn load(path: &Path, coverage: bool) -> io::Result<Repository> {
+    let mut repo = discover(path)?;
+    hooks(&mut repo, "status")?;
+    if coverage {
+        set_coverage(&mut repo);
+    }
+    Ok(repo)
+}
+
+pub(crate) fn emit(repo: &Repository) -> io::Result<()> {
+    println!("{}", serde_json::to_string(repo)?);
+    Ok(())
+}
+
 pub fn run(args: &[OsString]) -> io::Result<()> {
-    let (path, action, scan, expected) = match args {
+    let (path, action, scan, expected, coverage) = match args {
         [cmd] if cmd == "hook" => return notify(),
-        [cmd, op, path] if cmd == "hooks" => (path, op.to_str().unwrap_or(""), false, None),
+        [cmd, op, path] if cmd == "hooks" => {
+            (path, op.to_str().unwrap_or(""), false, None, op == "status")
+        }
         [cmd, op, path] if cmd == "repo" && (op == "inspect" || op == "scan") => {
-            (path, "status", op == "scan", None)
+            (path, "status", op == "scan", None, true)
         }
         [cmd, op, flag, path, scope] if cmd == "repo" && op == "dedup" && flag == "--offline" => {
-            (path, "status", true, Some(scope))
+            (path, "status", true, Some(scope), false)
         }
         _ => return Err(io::Error::other(crate::USAGE)),
     };
     let mut repo = discover(Path::new(path))?;
     hooks(&mut repo, action)?;
+    if coverage {
+        set_coverage(&mut repo);
+    }
     if scan {
         let roots: Vec<_> = repo.trees.iter().map(|t| t.path.clone()).collect();
         if let Some(scope) = expected {
@@ -297,6 +353,5 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
             tree.totals = Some(total);
         }
     }
-    println!("{}", serde_json::to_string(&repo)?);
-    Ok(())
+    emit(&repo)
 }

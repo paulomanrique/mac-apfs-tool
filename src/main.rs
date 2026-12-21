@@ -2,6 +2,8 @@
 #[cfg(target_os = "macos")]
 mod apfs;
 #[cfg(target_os = "macos")]
+mod global;
+#[cfg(target_os = "macos")]
 mod repo;
 #[cfg(target_os = "macos")]
 mod scan;
@@ -15,11 +17,19 @@ const USAGE: &str = "Usage on macOS:
   mac-apfs-tool repo inspect|scan REPO
   mac-apfs-tool repo dedup --offline REPO SCOPE
   mac-apfs-tool hooks status|install|remove REPO
-  mac-apfs-tool hook
+  mac-apfs-tool hooks global status
+  mac-apfs-tool hooks global install|remove --destination PATH
+  mac-apfs-tool hooks global repair
+  mac-apfs-tool hooks exclude|include|track|untrack REPO
+  mac-apfs-tool hooks discovered list|clear
+  mac-apfs-tool hooks discovered drop COMMON_DIR
+  mac-apfs-tool hook [ARGS]
   mac-apfs-tool worktree REPO NEW_PATH [REVISION] [-b NEW_BRANCH]
 
-Repository commands return JSON. Use the scope from repo scan for offline dedup.
+Repository and hooks commands return JSON. Use the scope from repo scan for offline dedup.
 Hooks notify mac-apfs-tool of checkouts and merges without touching working files.
+The global hook is opt-in. Install and remove take the destination from hooks global status.
+Hook runs globally only with MAC_APFS_TOOL_HOOK=global, which Git's hook command sets.
 Scan reports progress on stderr unless --quiet is set.
 Scan and watch are read-only. Watch checks once a minute.
 Dedup replaces files. Only use it on a backed-up, inactive directory with all writers stopped.
@@ -39,6 +49,21 @@ fn main() -> std::process::ExitCode {
         }
         Some("watch") if args.len() == 2 => scan::run(args[1].as_ref(), scan::Mode::Watch),
         Some("dedup") if args.len() == 3 && args[1] == "--offline" => scan::dedup(args[2].as_ref()),
+        // Global mode never prints and never fails, so it cannot disturb Git.
+        Some("hook") if std::env::var_os("MAC_APFS_TOOL_HOOK").is_some_and(|v| v == "global") => {
+            global::hook();
+            Ok(())
+        }
+        Some("hooks")
+            if args.get(1).and_then(|a| a.to_str()).is_some_and(|a| {
+                matches!(
+                    a,
+                    "global" | "exclude" | "include" | "track" | "untrack" | "discovered"
+                )
+            }) =>
+        {
+            global::run(&args)
+        }
         Some("repo" | "hooks" | "hook") => repo::run(&args),
         Some("worktree") if args.len() >= 3 => worktree::run(&args[1..]),
         _ => Err(std::io::Error::other(USAGE)),
