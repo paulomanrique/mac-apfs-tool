@@ -988,13 +988,15 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
     {
         return Err(io::Error::other("clone content or metadata changed"));
     }
-    candidate.sync_all()?;
+    apfs::barrier(&candidate)?;
     // Record the affected name before exchange. A stopped run never reuses
     // this directory, so an operator can identify either version of the file.
     let marker = stage.join("target");
     let mut record = File::create_new(&marker)?;
     record.write_all(victim.path.as_os_str().as_bytes())?;
-    record.sync_all()?;
+    apfs::barrier(&record)?;
+    // The names `exchange` and `target` must be findable after a crash too.
+    apfs::barrier_dir(stage)?;
     victim.validate(&original)?;
     if Stamp::from(&fs::symlink_metadata(victim.path)?) != victim.stamp {
         return Err(io::Error::other("target changed before exchange"));
@@ -1096,6 +1098,10 @@ fn apply(
             let stage = &stages[victim.tree];
             if !created[victim.tree] {
                 fs::DirBuilder::new().mode(0o700).create(stage)?;
+                apfs::barrier_dir(stage)?;
+                if let Some(parent) = stage.parent() {
+                    apfs::barrier_dir(parent)?;
+                }
                 created[victim.tree] = true;
             }
             let changed = replace(group[0], victim, stage).map_err(|e| {

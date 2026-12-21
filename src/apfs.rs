@@ -178,6 +178,36 @@ pub fn has_acl(file: &File) -> io::Result<bool> {
     Ok(true)
 }
 
+// Order this descriptor's writes before any later write. An exchange needs
+// the clone, its marker and the staging directory entries on disk before the
+// swap that follows, not a flush of the drive cache for every file:
+// F_FULLFSYNC (what `sync_all` issues on macOS) made consolidation about eight
+// times slower. A device that rejects barriers gets the full flush instead.
+pub fn barrier(file: &File) -> io::Result<()> {
+    // SAFETY: the descriptor is borrowed and valid for the call.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_BARRIERFSYNC) } != -1 {
+        return Ok(());
+    }
+    let e = io::Error::last_os_error();
+    if !matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL)) {
+        return Err(e);
+    }
+    // SAFETY: as above.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+// The same ordering for a directory's entries (names created or removed in it).
+pub fn barrier_dir(dir: &Path) -> io::Result<()> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)?;
+    barrier(&file)
+}
+
 pub fn swap(src: &Path, dst: &Path) -> io::Result<()> {
     const RENAME_NOFOLLOW_ANY: u32 = 0x10;
     let from = CString::new(src.as_os_str().as_bytes())?;

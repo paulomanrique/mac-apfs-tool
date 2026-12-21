@@ -125,14 +125,27 @@ macOS provenance. The candidate must match owner, group, permissions,
 modification time and contents before installation. File identity, birth
 time and change time can change. Directory timestamps can change too.
 
-Each candidate is cloned under a private `.mac-apfs-tool-exchange` directory and
-synced before an atomic name swap. The displaced file stays there until
-the command checks both identities, metadata and bytes again. A successful
-exchange removes the old copy. The batch has no global rollback. A stopped
-run can leave this directory behind. Inspect `target` (the raw destination
-path, when present), `exchange` and the named destination against the backup.
-The exchange file may be either version. Preserve both on uncertainty.
-A subsequent run refuses to reuse that directory and stops if a legacy
+Each candidate is cloned under a private `.mac-apfs-tool-exchange` directory.
+A write barrier (`F_BARRIERFSYNC`) orders the clone, the `target` marker and
+the directory entries before an atomic name swap. A device that rejects
+barriers gets a full flush instead. The displaced file stays there until the
+command checks both identities, metadata and bytes again. A successful
+exchange removes the old copy. The batch has no global rollback.
+
+A stopped run can leave this directory behind in one of these states:
+
+- `target` alone, possibly partial: stopped before the swap. The destination
+  is the untouched original.
+- `exchange` and `target`: stopped around the swap or during its
+  verification. `exchange` may be either version.
+- `target` alone after a completed exchange, or an empty directory: stopped
+  during cleanup.
+
+Inspect `target` (the raw destination path, when present), `exchange` and the
+named destination against the backup. Preserve both on uncertainty. After a
+power loss the last exchanges may be rolled back to their original files,
+which is safe; the reported count is not durable until the next scan. A
+subsequent run refuses to reuse that directory and stops if a legacy
 `.vdisk-exchange` directory is present.
 
 ## Verification
