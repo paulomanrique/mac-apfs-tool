@@ -130,6 +130,12 @@ struct GroupView: View {
                         .buttonStyle(ActionStyle()).disabled(store.busy != nil || repo.totals.potential == 0 || store.lastScan[repo.id] == nil)
                 }
             }.padding(.horizontal, 10).frame(height: 56)
+            if repo.omitted > 0 {
+                Text("Análise parcial · \(omittedPhrase(repo.omitted))")
+                    .foregroundStyle(Color.muted).font(.caption)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 65).padding(.bottom, 4)
+            }
             if expanded {
                 ForEach(repo.trees) { tree in
                     TreeRow(tree: tree, unavailable: store.errors[repo.path] != nil, main: tree.id == repo.path, last: tree.id == repo.trees.last?.id)
@@ -147,6 +153,7 @@ struct Dashboard: View {
     @ObservedObject var store: Store
     private var ready: [Repo] { store.visible.filter { store.lastScan[$0.id] != nil } }
     private var pending: [Repo] { ready.filter { $0.totals.potential > 0 } }
+    private var omitted: Int { ready.map(\.omitted).reduce(0, +) }
     var body: some View {
         HStack(spacing: 0) {
             Sidebar(store: store)
@@ -169,9 +176,15 @@ struct Dashboard: View {
                         OutcomeBanner(result: result) { store.result = nil }
                     }
                     if let last = store.lastActivity {
-                        Label(last, systemImage: store.errors.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
-                            .foregroundStyle(store.errors.isEmpty ? Color.muted : Color.amber)
-                            .font(.callout).lineLimit(1).truncationMode(.middle)
+                        if store.lastActivityCancelled {
+                            Label(last, systemImage: "stop.circle")
+                                .foregroundStyle(Color.muted)
+                                .font(.callout).lineLimit(1).truncationMode(.middle)
+                        } else {
+                            Label(last, systemImage: store.errors.isEmpty ? "checkmark.circle" : "exclamationmark.triangle")
+                                .foregroundStyle(store.errors.isEmpty ? Color.muted : Color.amber)
+                                .font(.callout).lineLimit(1).truncationMode(.middle)
+                        }
                     }
                 }
                 ScrollView {
@@ -182,6 +195,10 @@ struct Dashboard: View {
                                 Hero(totals: ready.map(\.totals).reduce(Totals(), +)).padding(.vertical, 9)
                                 if ready.count != store.visible.count {
                                     Text("Totais parciais · \(ready.count) de \(store.visible.count) repositórios com análise disponível")
+                                        .foregroundStyle(Color.muted).font(.caption)
+                                }
+                                if omitted > 0 {
+                                    Text("Totais parciais · \(omittedPhrase(omitted))")
                                         .foregroundStyle(Color.muted).font(.caption)
                                 }
                             }

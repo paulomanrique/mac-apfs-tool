@@ -1,16 +1,31 @@
 use std::ffi::CString;
+use std::fmt;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::macos::fs::MetadataExt as MacMetadataExt;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn dataless(meta: &Metadata) -> bool {
     const SF_DATALESS: u32 = 0x40000000;
     meta.st_flags() & SF_DATALESS != 0
 }
+
+/// The path no longer names a local regular file. Callers recognize it by
+/// downcasting the `io::Error`, so a read-only scan can tell it apart from
+/// other failures.
+#[derive(Debug)]
+pub struct NotLocalFile(pub PathBuf);
+
+impl fmt::Display for NotLocalFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "not a local regular file: {:?}", self.0)
+    }
+}
+
+impl std::error::Error for NotLocalFile {}
 
 pub fn open(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
@@ -19,9 +34,7 @@ pub fn open(path: &Path) -> io::Result<File> {
         .open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() || dataless(&meta) {
-        return Err(io::Error::other(format!(
-            "not a local regular file: {path:?}"
-        )));
+        return Err(io::Error::other(NotLocalFile(path.to_owned())));
     }
     Ok(file)
 }

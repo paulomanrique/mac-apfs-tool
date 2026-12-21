@@ -11,6 +11,11 @@ struct ActivityBanner: View {
                 Spacer(minLength: 4)
                 Text(store.started, style: .timer).monospacedDigit()
                     .foregroundStyle(Color.aqua).fixedSize()
+                if store.canCancel {
+                    Button(store.cancelling ? "Cancelando…" : "Cancelar") { store.cancelRefresh() }
+                        .buttonStyle(ActionStyle()).disabled(store.cancelling)
+                        .help("Interromper a análise. Os resultados anteriores são mantidos.")
+                }
             }
             if let progress = store.progress {
                 HStack {
@@ -18,15 +23,14 @@ struct ActivityBanner: View {
                     Spacer(minLength: 6)
                     Text(progress.detail).monospacedDigit()
                 }.font(.callout).lineLimit(1).minimumScaleFactor(0.82)
-                if progress.replacing && progress.targets > 0 {
-                    let fraction = Double(progress.reviewed) / Double(progress.targets)
+                if let fraction = progress.fraction {
                     GeometryReader { geo in
                         Capsule().fill(Color.white.opacity(0.13))
                             .overlay(alignment: .leading) {
                                 Capsule().fill(Color.aqua).frame(width: geo.size.width * fraction)
                             }
                     }.frame(height: 5)
-                        .accessibilityLabel("Candidatos avaliados")
+                        .accessibilityLabel(progress.replacing ? "Candidatos avaliados" : "Progresso da etapa")
                         .accessibilityValue(fraction.formatted(.percent))
                 }
                 Text(progress.path.isEmpty ? "Preparando substituições…" : progress.path)

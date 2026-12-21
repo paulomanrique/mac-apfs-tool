@@ -102,7 +102,8 @@ struct Confirmation: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(repos) { repo in
-                        Text(repo.name + " · " + bytes(repo.totals.potential) + " em duplicatas").bold()
+                        Text(repo.name + " · " + bytes(repo.totals.potential) + " em duplicatas"
+                             + (repo.omitted > 0 ? " · análise parcial" : "")).bold()
                         ForEach(repo.trees) { tree in
                             Text(tree.path).font(.system(size: 12,design: .monospaced))
                                 .foregroundStyle(Color.muted).textSelection(.enabled)
@@ -110,6 +111,10 @@ struct Confirmation: View {
                     }
                 }.frame(maxWidth: .infinity,alignment: .leading)
             }.frame(height: 140)
+            if repos.contains(where: { $0.omitted > 0 }) {
+                Text("A análise anterior foi parcial. A deduplicação relê todas as pastas e é interrompida se algum item continuar ilegível ou mudar.")
+                    .foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
+            }
             Text("Feche editores, builds, bancos de dados e sincronizadores. Gravações concorrentes podem ser perdidas.")
                 .foregroundStyle(Color.amber).fixedSize(horizontal:false,vertical:true)
             Toggle("Tenho backup e todas as pastas acima estão inativas.", isOn: $accepted)

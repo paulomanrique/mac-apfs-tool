@@ -27,6 +27,7 @@ struct Repository {
     trees: Vec<Tree>,
     missing: Vec<PathBuf>,
     replaced: usize,
+    omitted: usize,
 }
 
 fn git_path(root: &Path, arg: &str) -> io::Result<PathBuf> {
@@ -51,6 +52,7 @@ fn discover(root: &Path) -> io::Result<Repository> {
         trees: vec![],
         missing: vec![],
         replaced: 0,
+        omitted: 0,
     };
     let listing = read(&root, &["worktree", "list", "--porcelain", "-z"])?;
     let listing = std::str::from_utf8(&listing).map_err(io::Error::other)?;
@@ -282,15 +284,16 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
                     "As worktrees mudaram. Atualize a análise antes de confirmar.",
                 ));
             }
-            repo.replaced = scan::repository(&roots, scan::Pass::Prepare)?.1;
+            repo.replaced = scan::repository(&roots, scan::Pass::Prepare)?.replaced;
         }
         let pass = if expected.is_some() {
             scan::Pass::Verify
         } else {
             scan::Pass::Scan
         };
-        let (totals, _) = scan::repository(&roots, pass)?;
-        for (tree, total) in repo.trees.iter_mut().zip(totals) {
+        let scanned = scan::repository(&roots, pass)?;
+        repo.omitted = scanned.omitted;
+        for (tree, total) in repo.trees.iter_mut().zip(scanned.totals) {
             tree.totals = Some(total);
         }
     }

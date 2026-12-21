@@ -485,3 +485,246 @@ fn legacy_exchange_and_hooks_require_explicit_recovery() {
     assert_eq!(json(&src, &["hooks", "install", "."])["hooks"], "installed");
     assert!(fs::read_to_string(old).unwrap().contains("# mac-apfs-tool"));
 }
+
+struct Unlock(PathBuf);
+impl Drop for Unlock {
+    fn drop(&mut self) {
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[test]
+fn unreadable_directory_is_omitted_by_scans_and_stops_strict_passes() {
+    let t = Temp::new();
+    let src = repo(&t.0);
+    for name in ["dup1", "dup2"] {
+        fs::write(src.join(name), [5u8; 6000]).unwrap();
+    }
+    let locked = src.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(locked.join("hidden"), [9u8; 3000]).unwrap();
+    let plain = t.0.join("plain");
+    fs::create_dir_all(plain.join("locked")).unwrap();
+    for name in ["x", "y"] {
+        fs::write(plain.join(name), [3u8; 5000]).unwrap();
+    }
+    fs::write(plain.join("locked/hidden"), [3u8; 5000]).unwrap();
+
+    let initial = json(&src, &["repo", "scan", "."]);
+    assert_eq!(initial["omitted"], 0);
+    assert_eq!(initial["trees"][0]["totals"]["size"], 23203);
+    let scope = initial["scope"].as_str().unwrap();
+    let pairs = [
+        src.join("dup1"),
+        src.join("dup2"),
+        plain.join("x"),
+        plain.join("y"),
+    ];
+    let inodes = || pairs.clone().map(|p| p.metadata().unwrap().ino());
+    let saved = inodes();
+
+    // Restored on drop, before the temporary directory is removed.
+    let _unlock = [Unlock(locked.clone()), Unlock(plain.join("locked"))];
+    for dir in [&locked, &plain.join("locked")] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    if fs::read_dir(&locked).is_ok() {
+        return; // running as root: permissions do not apply
+    }
+    let scan = json(&src, &["repo", "scan", "."]);
+    let plain_scan = success(run(&src, BIN, &["scan", "."]));
+    let repo_dedup = run(&src, BIN, &["repo", "dedup", "--offline", ".", scope]);
+    let standalone = run(&plain, BIN, &["dedup", "--offline", "."]);
+    for dir in [&locked, &plain.join("locked")] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    assert_eq!(scan["omitted"], 1);
+    assert_eq!(scan["trees"][0]["totals"]["size"], 20203);
+    assert_eq!(scan["trees"][0]["totals"]["files"], 5);
+    assert_eq!(scan["trees"][0]["totals"]["potential"], 6000);
+    assert!(plain_scan.contains("files=5 "), "{plain_scan}");
+    assert!(plain_scan.contains("duplicate_groups=1 "), "{plain_scan}");
+    assert!(
+        plain_scan.trim_end().ends_with(" omitted=1"),
+        "{plain_scan}"
+    );
+    for failed in [&repo_dedup, &standalone] {
+        assert!(!failed.status.success(), "{failed:?}");
+        let error = String::from_utf8_lossy(&failed.stderr);
+        assert!(error.contains("Permission denied"), "{error}");
+    }
+    assert_eq!(inodes(), saved);
+    assert_eq!(fs::read(src.join("dup2")).unwrap(), [5u8; 6000]);
+    assert_eq!(fs::read(plain.join("y")).unwrap(), [3u8; 5000]);
+    for dir in [&src, &plain] {
+        assert!(!dir.join(".mac-apfs-tool-exchange").exists());
+    }
+}
+
+fn tiny_repo(root: &Path, name: &str, files: &[(&str, &[u8])]) -> PathBuf {
+    git(root, &["init", "-q", "--template=", name]);
+    let dir = root.join(name);
+    for (file, bytes) in files {
+        fs::write(dir.join(file), bytes).unwrap();
+    }
+    git(&dir, &["add", "."]);
+    git(
+        &dir,
+        &[
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@localhost",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+    );
+    dir
+}
+
+fn progress_events(dir: &Path, args: &[&str]) -> Vec<serde_json::Value> {
+    let out = Command::new(BIN)
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("MAC_APFS_TOOL_PROGRESS", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    std::str::from_utf8(&out.stderr)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            serde_json::from_str(line.strip_prefix("mac-apfs-tool-progress ").unwrap()).unwrap()
+        })
+        .collect()
+}
+
+const PHASES: [&str; 4] = [
+    "Checking clones",
+    "Hashing prefixes",
+    "Hashing contents",
+    "Comparing bytes",
+];
+
+// Phases run in order, announce their total, and finish with done == total.
+fn assert_phases(events: &[serde_json::Value], totals: [usize; 4]) {
+    let mut rank = 0;
+    for event in events {
+        if let Some(next) = PHASES.iter().position(|p| event["phase"] == *p) {
+            assert!(next >= rank, "{} after a later phase", event["phase"]);
+            rank = next;
+        }
+    }
+    for (phase, total) in PHASES.iter().zip(totals) {
+        let mut seen = events.iter().filter(|e| e["phase"] == *phase);
+        let first = seen
+            .next()
+            .unwrap_or_else(|| panic!("no event for {phase}"));
+        let last = seen.next_back().unwrap_or(first);
+        assert_eq!(first["total"], total, "{phase} start");
+        assert_eq!(first["done"], 0, "{phase} start");
+        assert_eq!(last["total"], total, "{phase} end");
+        assert_eq!(last["done"], last["total"], "{phase} end");
+    }
+}
+
+#[test]
+fn repository_scan_progress_reports_each_analysis_phase_with_known_totals() {
+    let t = Temp::new();
+    let src = repo(&t.0);
+    git(&src, &["worktree", "add", "--detach", "../wt", "HEAD"]);
+    let events = progress_events(&src, &["repo", "scan", "."]);
+    assert_eq!(events.first().unwrap()["pass"], "scan");
+    // Six same-size files, three equal pairs, one pair above 1 KiB.
+    assert_phases(&events, [6, 6, 2, 3]);
+    let inventory = events.iter().find(|e| e["phase"] == "Grouping by size");
+    assert_eq!(inventory.unwrap()["total"], 0);
+
+    // Small duplicates are covered by their prefix: no content phase work.
+    let small = tiny_repo(&t.0, "small", &[("a", b"same"), ("b", b"same")]);
+    assert_phases(
+        &progress_events(&small, &["repo", "scan", "."]),
+        [2, 2, 0, 1],
+    );
+    // Nothing to compare: every phase is announced with a zero total.
+    let single = tiny_repo(&t.0, "single", &[("only", b"alone")]);
+    assert_phases(
+        &progress_events(&single, &["repo", "scan", "."]),
+        [0, 0, 0, 0],
+    );
+}
+
+fn run_threads(root: &Path, args: &[&str], threads: Option<&str>) -> String {
+    let mut cmd = Command::new(BIN);
+    cmd.current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env_remove("MAC_APFS_TOOL_THREADS")
+        .args(args);
+    if let Some(threads) = threads {
+        cmd.env("MAC_APFS_TOOL_THREADS", threads);
+    }
+    success(cmd.output().unwrap())
+}
+
+#[test]
+fn parallel_and_sequential_analysis_produce_identical_reports() {
+    let t = Temp::new();
+    let src = repo(&t.0);
+    git(&src, &["worktree", "add", "--detach", "../wt", "HEAD"]);
+    let scan = json(&src, &["repo", "scan", "."]);
+    // Existing clones between the two worktrees.
+    success(run(
+        &src,
+        BIN,
+        &[
+            "repo",
+            "dedup",
+            "--offline",
+            ".",
+            scan["scope"].as_str().unwrap(),
+        ],
+    ));
+    // Independent copies of several sizes, a nested worktree, and two large
+    // equal files that take the chunked hashing path.
+    git(&src, &["worktree", "add", "--detach", "nested", "HEAD"]);
+    for n in 0..48usize {
+        let size = [90, 1024, 1025, 4000, 20000, 33000][n % 6];
+        let fill = (n % 8) as u8;
+        fs::write(src.join(format!("copy-{n}")), vec![fill; size]).unwrap();
+        fs::write(t.0.join("wt").join(format!("copy-{n}")), vec![fill; size]).unwrap();
+    }
+    for name in ["big-a", "big-b"] {
+        fs::File::create(src.join(name))
+            .unwrap()
+            .set_len(9 * 1024 * 1024 + 1)
+            .unwrap();
+    }
+    let sequential = run_threads(&src, &["repo", "scan", "."], Some("1"));
+    let parallel = run_threads(&src, &["repo", "scan", "."], None);
+    let eight = run_threads(&src, &["repo", "scan", "."], Some("8"));
+    assert_eq!(sequential, parallel);
+    assert_eq!(sequential, eight);
+    let report: serde_json::Value = serde_json::from_str(&sequential).unwrap();
+    assert_eq!(report["omitted"], 0);
+    let rows = report["trees"].as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| r["totals"]["shared"].as_u64() > Some(0))
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r["totals"]["potential"].as_u64() > Some(0))
+    );
+
+    let plain = run_threads(&src, &["scan", "."], Some("1"));
+    assert_eq!(plain, run_threads(&src, &["scan", "."], None));
+    assert!(plain.contains("duplicate_groups="), "{plain}");
+    assert!(plain.trim_end().ends_with(" omitted=0"), "{plain}");
+}

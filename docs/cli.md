@@ -22,9 +22,38 @@ use `scan --quiet DIR` to suppress progress. Both streams can contain paths.
 
 `watch DIR` stays in the foreground
 and repeats the inventory every 60 seconds. It reruns content analysis only
-when file identities, sizes, timestamps or the skipped count change. An
-active tree can change mid-scan. Watch retries transient changes on its next
-pass. Stop it with Ctrl-C. There is no persistent index.
+when file identities, sizes, timestamps or the skipped count change. Stop it
+with Ctrl-C. There is no persistent index. A report with `omitted=0` is
+complete and stands in for the next pass. A partial report is printed, but
+the next pass analyzes the tree again even when the inventory is unchanged,
+so watch recovers once the transient condition clears.
+
+### Changing trees and `omitted`
+
+Read-only commands (`scan`, `watch`, `repo scan`) tolerate a tree that
+changes while they run. A file that vanishes, is replaced or modified between
+being listed and being read, a symlink swapped in, a file that stops being a
+local regular file, and a directory that cannot be listed (permission denied,
+removed, no longer a directory) are left out of the report instead of
+aborting it. Each one counts once in `omitted`: a file is excluded from
+`size` and `files`, a directory counts once however many files it hides. If
+a byte comparison cannot be completed because either file changed, the whole
+duplicate group is withheld from `potential`. Existing sharing (`shared`)
+is computed at the end from the streams of the files that are still valid.
+Plain `scan` appends ` omitted=N` to the end of its summary line, and
+`repo scan` adds a top-level `omitted` number to its JSON (0 on a static
+tree). Treat any total with `omitted > 0` as partial, including zero.
+
+Everything else still fails the command: I/O errors, missing APFS clone IDs,
+a byte difference behind an equal hash, and the scanned root itself (or Git
+discovery for `repo`) being unreadable.
+
+Anything that precedes a replacement is strict: standalone `dedup --offline`
+and both passes of `repo dedup --offline` (the preparing pass and the
+verifying scan) stop at the first change or unreadable directory they
+detect, and a failure in the inventory changes nothing. Strict mode detects
+changes only when it reads them. It does not make a live tree safe to
+consolidate.
 
 The scanner skips nested volumes, symlinks, multiply linked files, empty
 files, dataless entries, `.git` and names beginning with `.mac-apfs-tool-` or the legacy `.vdisk-` prefix.
@@ -34,7 +63,14 @@ include file paths. Choose a specific local folder and keep the output private.
 1. Group files by size. Within a size group, use APFS stream IDs to collapse
    existing full clones and prefer an already shared source.
 2. Hash up to 1 KiB with BLAKE3. Only matching prefixes need a full hash.
-3. Compare matching files byte for byte and check for changes during reads.
+3. Hash the full contents of matching files larger than 1 KiB.
+4. Compare matching files byte for byte and check for changes during reads.
+
+The inventory walk is sequential. Each of the four analysis phases above runs
+on a pool of worker threads (up to 8, bounded by the number of CPUs) over all
+size groups at once. Decisions that depend on order, such as which file
+represents a stream or seeds a group, are made between the phases, so the
+report is the same for any number of workers.
 
 `already_shared` counts additional names with matching APFS stream IDs
 inside the scan. Each group shows a reference path first. A group with
@@ -123,15 +159,34 @@ tool=target/release/mac-apfs-tool
 `repo inspect` returns JSON with the Git common directory, worktrees in
 Git order, unavailable linked paths, scope, hook status and signal path.
 `repo scan` adds per-tree totals in logical bytes (`size`, `shared`,
-`potential`) and a file count. Repository scans skip nested Git checkouts
-during traversal and visit registered worktrees individually. They compare
-only within a single device. A separate clone is a separate repository.
+`potential`) and a file count, and a top-level `omitted` count of files and
+directories the scan could not read (see Changing trees above). Repository
+scans skip nested Git checkouts during traversal and visit registered
+worktrees individually. They compare only within a single device. A separate
+clone is a separate repository.
 
 For live repository progress, set `MAC_APFS_TOOL_PROGRESS=1`. During `repo scan` and
 `repo dedup`, standard error then carries `mac-apfs-tool-progress ` followed by a JSON
 object per line at pass boundaries and every 500 ms. Paths may be sensitive.
 The final JSON report stays on standard output. During replacement, `reviewed`
 includes skipped files and `replaced` counts completed exchanges.
+
+Every event also carries `done` and `total` for the current phase. `phase` is
+one of the inventory phases (`Reading directory`, `Reading metadata`,
+`Grouping by size`), then `Checking clones`, `Hashing prefixes`,
+`Hashing contents`, `Comparing bytes`, `Replacing` (offline only) and
+`Summarizing`. `done` counts resolved tasks, omitted ones included. `total` is
+set when the phase starts, so a phase with nothing to do is announced with
+`total` 0 and `done` 0. `Replacing` reports `reviewed` as `done` and
+`targets` as `total`. Inventory, grouping and summarizing also have `total` 0:
+show counters, not a bar. The older counters (`checked`, `candidates`,
+`hashes`, `comparisons`, `groups`, `reviewed`, `targets`, `replaced`) keep their
+meaning. While several workers run, `path` is the latest path any of them
+started. `hash_bytes` appears only while exactly one worker is hashing a file
+of 8 MiB or more and is empty otherwise. Events are written in order by a
+single writer that never holds the progress state, so a slow reader of
+standard error can delay the scan's own phase changes but never stalls the
+workers.
 
 After reviewing every path and meeting the offline requirements above,
 `mac-apfs-tool repo dedup --offline REPO SCOPE` accepts the `scope` string

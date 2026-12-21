@@ -44,12 +44,39 @@ file. Edited or third-party hooks are left untouched.
 
 The fixed status area shows the repository, elapsed time, current file and
 counters during scans and offline consolidation. The three consolidation
-steps are analysis, APFS replacement and verification. The bar measures
-candidates reviewed during replacement. The other steps have no fixed total.
+steps are analysis, APFS replacement and verification. The bar is
+determinate whenever the CLI reports a known total for the current phase:
+clone check (files), prefix and content hashing (reads), byte comparison
+(comparisons) and replacement (candidates reviewed). Counting files, grouping
+by size and summarizing have no known total, so they show counters only. A CLI
+that predates the `done` and `total` progress fields still works: only the
+replacement bar is shown.
 The final message lists substitutions and skipped candidates or reports
 an interruption. It stays available after automatic scans until dismissed,
 another consolidation starts or the app quits. A failed scan is excluded
 from the displayed totals.
+
+**Cancelar** is offered for read-only refreshes (launch, hook events, the
+refresh button, the first scan after setup), from the moment they start. It
+sends SIGTERM to the running scan, which writes nothing, and the button reads
+**Cancelando…** until the process has exited. No further repository is
+launched and a result that finishes after the request is discarded. Cancelling
+is not a failure: the repository being scanned and those not yet scanned keep
+their previous totals and last scan time, and no error is recorded. Hook events
+seen before the batch started do not restart the cancelled repositories; a
+newer event still does. A muted line, **Análise cancelada**, stays until the
+next refresh. Consolidation, hook changes and adding folders cannot be
+cancelled.
+
+## Partial results
+
+A read-only scan skips files and folders that change, vanish or cannot be read
+while it runs (for example a build writing in a worktree). The CLI reports how
+many in `omitted`, and the totals exclude them. A repository with `omitted > 0`
+shows **Análise parcial** under its header, the overview adds **Totais
+parciais** (also when the totals are zero), and the consolidation
+confirmation marks the repository as partial. Consolidation rescans every
+folder strictly and stops if an item is still unreadable or changes.
 
 ## Reading the numbers
 
@@ -72,5 +99,7 @@ for hook conflicts and integration with custom hook managers.
 
 After building, run `./test.sh`. This compiles a Swift smoke test,
 creates disposable repositories and worktrees, checks saved selections, a
-real checkout event, scoped deduplication and hook removal, then renders the
-native views to `target/mac-apfs-tool-*.png`. Run `cargo test --release --locked` on APFS for the CLI integration tests.
+real checkout event, scoped deduplication and hook removal. It decodes old
+and new progress and report schemas, and uses a fake tool to prove that
+cancelling stops the child process, launches no further repository and keeps
+the previous totals. It then renders the native views to `target/mac-apfs-tool-*.png`. Run `cargo test --release --locked` on APFS for the CLI integration tests.

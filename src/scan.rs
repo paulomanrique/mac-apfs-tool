@@ -1,5 +1,6 @@
 use crate::apfs;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Write};
 use std::os::macos::fs::MetadataExt as MacMetadataExt;
@@ -7,10 +8,67 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 const MIB: u64 = 1 << 20;
+const MAX_WORKERS: usize = 8;
+
+/// What a pass does when a file or directory changes or vanishes while it
+/// runs. Strict aborts on any change it detects (and says nothing about a
+/// change it cannot detect). Tolerant leaves the affected item out of the
+/// report and counts it in `omitted`. Every entry point chooses explicitly:
+/// read-only scans are tolerant, anything that precedes a mutation is strict.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Policy {
+    Strict,
+    Tolerant,
+}
+
+/// The tool's own stamp check failed: the file is no longer what the
+/// inventory recorded. It is recognized by downcast, never by `ErrorKind`.
+#[derive(Debug)]
+struct Changed(PathBuf);
+
+impl fmt::Display for Changed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "file changed during scan: {:?}", self.0)
+    }
+}
+
+impl std::error::Error for Changed {}
+
+/// Outcomes a changing tree can explain. Everything else (EIO, missing clone
+/// IDs, a byte mismatch behind an equal hash) is a real failure in both
+/// policies.
+fn omittable(e: &io::Error) -> bool {
+    if let Some(inner) = e.get_ref()
+        && (inner.is::<Changed>() || inner.is::<apfs::NotLocalFile>())
+    {
+        return true;
+    }
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::PermissionDenied
+    ) || e.raw_os_error() == Some(libc::ELOOP)
+}
+
+fn tolerated(policy: Policy, e: &io::Error) -> bool {
+    policy == Policy::Tolerant && omittable(e)
+}
+
+// While comparing, a file truncated under the reader surfaces as a short read.
+fn tolerated_read(policy: Policy, e: &io::Error) -> bool {
+    tolerated(policy, e) || (policy == Policy::Tolerant && e.kind() == io::ErrorKind::UnexpectedEof)
+}
+
+fn tolerate<T>(policy: Policy, result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if tolerated(policy, &e) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
 
 #[derive(Clone, Default, serde::Serialize)]
 struct Progress {
@@ -30,13 +88,59 @@ struct Progress {
     hash_bytes: Option<(u64, u64)>,
     comparisons: usize,
     groups: usize,
+    // Tasks resolved in the current phase (omissions included) and the number
+    // the phase will resolve. A zero total means there is no determinate bar.
+    done: usize,
+    total: usize,
+    // Workers currently hashing a file of 8 MiB or more.
+    #[serde(skip)]
+    large: usize,
+    // The most recently started file, shown again once no byte counter is.
+    #[serde(skip)]
+    latest: PathBuf,
 }
 
 fn display_path<S: serde::Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&path.to_string_lossy())
 }
 
-type Updates<'a> = Option<&'a Mutex<Progress>>;
+/// Shared progress. `state` is only ever held for short field updates.
+/// `output` orders the writers: a writer takes it first, snapshots the state,
+/// releases the state, then writes. Later lines therefore always carry later
+/// snapshots, and a reader that stops draining stderr can only block the
+/// writer that holds `output`, never a worker.
+struct Tracker {
+    state: Mutex<Progress>,
+    output: Mutex<()>,
+}
+
+impl Tracker {
+    fn new(state: Progress) -> Self {
+        Self {
+            state: Mutex::new(state),
+            output: Mutex::new(()),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Progress> {
+        self.state.lock().unwrap()
+    }
+
+    // Progress is optional. Losing the UI must not interrupt an offline exchange.
+    fn emit(&self) {
+        let _turn = self.output.lock().unwrap();
+        let line = {
+            let p = self.lock();
+            if p.pass.is_empty() {
+                return;
+            }
+            serde_json::to_string(&*p).unwrap()
+        };
+        let _ = writeln!(io::stderr(), "mac-apfs-tool-progress {line}");
+    }
+}
+
+type Updates<'a> = Option<&'a Tracker>;
 
 // Keep filesystem calls and terminal output outside the lock. A separate
 // reporter can still identify the current path when a read stalls.
@@ -46,30 +150,57 @@ fn update(
     path: &Path,
     count: impl FnOnce(&mut Progress),
 ) {
-    if let Some(state) = progress {
-        let mut p = state.lock().unwrap();
+    if let Some(tracker) = progress {
+        let mut p = tracker.lock();
         p.phase = phase;
-        p.hash_bytes = None;
-        path.clone_into(&mut p.path);
+        // While one large file shows its byte counter, the path stays on it.
+        path.clone_into(&mut p.latest);
+        if p.hash_bytes.is_none() {
+            path.clone_into(&mut p.path);
+        }
         count(&mut p);
     }
 }
 
-// Progress is optional. Losing the UI must not interrupt an offline exchange.
 fn emit(progress: Updates<'_>) {
-    if let Some(state) = progress {
-        let p = state.lock().unwrap();
-        if !p.pass.is_empty() {
-            let _ = writeln!(
-                io::stderr(),
-                "mac-apfs-tool-progress {}",
-                serde_json::to_string(&*p).unwrap()
-            );
+    if let Some(tracker) = progress {
+        tracker.emit();
+    }
+}
+
+// A phase announces its total up front, including when there is no work.
+fn begin(progress: Updates<'_>, phase: &'static str, total: usize) {
+    if let Some(tracker) = progress {
+        {
+            let mut p = tracker.lock();
+            p.phase = phase;
+            p.done = 0;
+            p.total = total;
+            p.hash_bytes = None;
         }
+        tracker.emit();
+    }
+}
+
+fn resolved(progress: Updates<'_>) {
+    if let Some(tracker) = progress {
+        tracker.lock().done += 1;
     }
 }
 
 impl Progress {
+    // A byte counter is always published with its owner's path. When the
+    // counter goes away the path returns to the most recently started file.
+    fn show_bytes(&mut self, bytes: Option<(u64, u64)>, owner: &Path) {
+        let shown = self.hash_bytes.is_some();
+        self.hash_bytes = bytes;
+        if bytes.is_some() {
+            owner.clone_into(&mut self.path);
+        } else if shown {
+            self.path.clone_from(&self.latest);
+        }
+    }
+
     fn show(&self, elapsed: Duration) {
         let secs = elapsed.as_secs();
         if self.candidates == 0 {
@@ -121,11 +252,14 @@ impl From<&Metadata> for Stamp {
 struct Inventory {
     files: BTreeMap<PathBuf, (Stamp, usize)>,
     skipped: usize,
+    // Entries and directories a tolerant walk could not read. A directory
+    // counts once however many files it hides.
+    omitted: usize,
 }
 
-fn inventory(root: &Path, progress: Updates<'_>) -> io::Result<Inventory> {
+fn inventory(root: &Path, progress: Updates<'_>, policy: Policy) -> io::Result<Inventory> {
     let mut result = Inventory::default();
-    collect(root, progress, &mut result, None)?;
+    collect(root, progress, &mut result, None, policy)?;
     Ok(result)
 }
 
@@ -145,19 +279,44 @@ fn collect(
     progress: Updates<'_>,
     result: &mut Inventory,
     tree: Option<usize>,
+    policy: Policy,
 ) -> io::Result<()> {
+    // The root failing is always an error, in both policies.
     let dev = root.metadata()?.dev();
     let mut dirs = vec![root.to_owned()];
     while let Some(dir) = dirs.pop() {
         update(progress, "Reading directory", &dir, |p| p.dirs += 1);
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
+        let nested = dir != root;
+        let listing = match fs::read_dir(&dir) {
+            Ok(listing) => listing,
+            Err(e) if nested && tolerated(policy, &e) => {
+                result.omitted += 1;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        for entry in listing {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) if nested && tolerated(policy, &e) => {
+                    result.omitted += 1;
+                    break;
+                }
+                Err(e) => return Err(e),
+            };
             let path = entry.path();
             update(progress, "Reading metadata", &path, |p| {
                 p.files = result.files.len();
                 p.skipped = result.skipped;
             });
-            let m = entry.metadata()?;
+            let m = match entry.metadata() {
+                Ok(m) => m,
+                Err(e) if tolerated(policy, &e) => {
+                    result.omitted += 1;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             if reserved(&entry.file_name())
                 || entry.file_name().as_bytes().eq_ignore_ascii_case(b".git")
                 || m.dev() != dev
@@ -167,7 +326,19 @@ fn collect(
             } else if m.is_dir() {
                 // A nested Git checkout belongs to its own inventory, even when
                 // Git registers it as another worktree of this repository.
-                if tree.is_some() && path.join(".git").try_exists()? {
+                let checkout = if tree.is_some() {
+                    match path.join(".git").try_exists() {
+                        Ok(found) => found,
+                        Err(e) if tolerated(policy, &e) => {
+                            result.omitted += 1;
+                            continue;
+                        }
+                        Err(e) => return Err(e),
+                    }
+                } else {
+                    false
+                };
+                if checkout {
                     result.skipped += 1;
                 } else {
                     dirs.push(path);
@@ -199,7 +370,6 @@ fn collect(
 struct Entry<'a> {
     path: &'a Path,
     stamp: Stamp,
-    shared: bool,
     tree: usize,
 }
 
@@ -212,10 +382,7 @@ impl Entry<'_> {
 
     fn validate(self, f: &File) -> io::Result<()> {
         if Stamp::from(&f.metadata()?) != self.stamp {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                format!("file changed during scan: {:?}", self.path),
-            ));
+            return Err(io::Error::other(Changed(self.path.to_owned())));
         }
         Ok(())
     }
@@ -224,30 +391,87 @@ impl Entry<'_> {
         let f = self.open()?;
         let mut hasher = blake3::Hasher::new();
         let mut reader = (&f).take(limit);
-        if let Some(state) = progress
-            && limit >= 8 * MIB
-        {
-            while reader.limit() > 0 {
-                state.lock().unwrap().hash_bytes = Some((limit - reader.limit(), limit));
-                if io::copy(&mut reader.by_ref().take(8 * MIB), &mut hasher)? == 0 {
-                    break;
+        match progress {
+            Some(tracker) if limit >= 8 * MIB => {
+                // Byte progress is shown only while exactly one worker owns a
+                // large file, so the counter always describes that file.
+                {
+                    let mut p = tracker.lock();
+                    p.large += 1;
+                    p.show_bytes(None, self.path);
                 }
+                let copied = (|| {
+                    while reader.limit() > 0 {
+                        {
+                            let mut p = tracker.lock();
+                            let bytes = (p.large == 1).then(|| (limit - reader.limit(), limit));
+                            p.show_bytes(bytes, self.path);
+                        }
+                        if io::copy(&mut reader.by_ref().take(8 * MIB), &mut hasher)? == 0 {
+                            break;
+                        }
+                    }
+                    Ok::<(), io::Error>(())
+                })();
+                {
+                    let mut p = tracker.lock();
+                    p.large -= 1;
+                    p.show_bytes(None, self.path);
+                }
+                copied?;
             }
-        } else {
-            io::copy(&mut reader, &mut hasher)?;
+            _ => {
+                io::copy(&mut reader, &mut hasher)?;
+            }
         }
         self.validate(&f)?;
         Ok(hasher.finalize())
     }
+}
 
-    fn matches(self, other: Self) -> io::Result<bool> {
-        let left = self.open()?;
-        let right = other.open()?;
-        let same = apfs::equal(&left, &right)?;
-        self.validate(&left)?;
-        other.validate(&right)?;
-        Ok(same)
+enum Cmp {
+    Same,
+    Differs,
+    // One or both files changed under the comparison. Nothing was learned.
+    Stale { left: bool, right: bool },
+}
+
+fn stale(policy: Policy, validated: io::Result<()>) -> io::Result<bool> {
+    match validated {
+        Ok(()) => Ok(false),
+        Err(e) if tolerated(policy, &e) => Ok(true),
+        Err(e) => Err(e),
     }
+}
+
+// Both descriptors are validated even when the byte comparison itself fails:
+// a truncated file shows up as a short read and must count as a change.
+fn compare(left: Entry<'_>, right: Entry<'_>, policy: Policy) -> io::Result<Cmp> {
+    // Open both sides before deciding, so a vanished seed does not hide a
+    // vanished target: each side is judged on its own.
+    let (a, b) = match (left.open(), right.open()) {
+        (Ok(a), Ok(b)) => (a, b),
+        (a, b) => {
+            let left = stale(policy, a.map(drop))?;
+            let right = stale(policy, b.map(drop))?;
+            return Ok(Cmp::Stale { left, right });
+        }
+    };
+    let same = match apfs::equal(&a, &b) {
+        Ok(same) => Ok(same),
+        Err(e) if tolerated_read(policy, &e) => Err(e),
+        Err(e) => return Err(e),
+    };
+    let left_stale = stale(policy, left.validate(&a))?;
+    let right_stale = stale(policy, right.validate(&b))?;
+    if left_stale || right_stale {
+        return Ok(Cmp::Stale {
+            left: left_stale,
+            right: right_stale,
+        });
+    }
+    // A read error with both files unchanged is not explained by the tree.
+    Ok(if same? { Cmp::Same } else { Cmp::Differs })
 }
 
 #[derive(Default)]
@@ -255,115 +479,336 @@ struct Report<'a> {
     shared: usize,
     shared_bytes: HashMap<usize, u64>,
     groups: Vec<Vec<Entry<'a>>>,
+    // Inventory files the analysis had to leave out.
+    invalid: HashSet<&'a Path>,
 }
 
-fn hashed<'a>(
-    files: Vec<Entry<'a>>,
-    limit: u64,
-    progress: Updates<'_>,
-) -> io::Result<Vec<Vec<Entry<'a>>>> {
-    let mut hashes = HashMap::<_, Vec<_>>::new();
-    let phase = if limit == 1024 {
-        "Hashing prefixes"
-    } else {
-        "Hashing contents"
-    };
-    for file in files {
-        update(progress, phase, file.path, |p| p.hashes += 1);
-        hashes
-            .entry(file.hash(limit, progress)?)
-            .or_default()
-            .push(file);
+fn workers() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    match std::env::var("MAC_APFS_TOOL_THREADS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+    {
+        Some(n) if n >= 1 => n.min(MAX_WORKERS),
+        _ => cores.min(MAX_WORKERS),
     }
-    Ok(hashes.into_values().filter(|v| v.len() > 1).collect())
 }
 
-fn analyze<'a>(inventory: &'a Inventory, progress: Updates<'_>) -> io::Result<Report<'a>> {
-    let mut sizes = HashMap::<_, Vec<_>>::new();
-    for (path, &(stamp, tree)) in &inventory.files {
-        sizes
-            .entry((stamp.dev, stamp.size))
-            .or_default()
-            .push(Entry {
-                path,
-                stamp,
-                shared: false,
-                tree,
-            });
+// Run `count` independent tasks on up to `threads` workers and return the
+// results in task order. On the first error nobody takes new work, workers
+// finish the task in hand, and the error of the lowest task index is returned.
+// One worker runs inline, which keeps the sequential path the reference.
+fn parallel<T: Send>(
+    count: usize,
+    threads: usize,
+    task: impl Fn(usize) -> io::Result<T> + Sync,
+) -> io::Result<Vec<T>> {
+    let workers = threads.min(count);
+    if workers <= 1 {
+        return (0..count).map(task).collect();
     }
-    if let Some(state) = progress {
-        let candidates = sizes
-            .values()
-            .filter(|v| v.len() > 1)
-            .map(Vec::len)
-            .sum::<usize>();
-        let mut p = state.lock().unwrap();
-        p.candidates = candidates;
-        if p.pass.is_empty() {
-            eprintln!("Checking APFS clones and comparing contents  same_size_files={candidates}");
-        } else {
-            p.phase = "Checking clones";
-            drop(p);
-            emit(progress);
-        }
-    }
-    let mut report = Report::default();
-    for ((_, size), mut files) in sizes.into_iter().filter(|(_, v)| v.len() > 1) {
-        // Charge an existing shared stream to the primary worktree first.
-        if files.iter().any(|entry| entry.tree != 0) {
-            files.sort_by_key(|entry| entry.tree);
-        }
-        let mut streams = BTreeMap::<u64, Entry>::new();
-        for entry in files {
-            update(progress, "Checking clones", entry.path, |p| {
-                p.checked += 1;
-                p.groups = report.groups.len();
-            });
-            let id = apfs::stream(&entry.open()?)?;
-            if let Some(existing) = streams.get_mut(&id) {
-                existing.shared = true;
-                report.shared += 1;
-                *report.shared_bytes.entry(entry.tree).or_default() += size;
-            } else {
-                streams.insert(id, entry);
-            }
-        }
-        if streams.len() < 2 {
-            continue;
-        }
-        for bucket in hashed(streams.into_values().collect(), 1024, progress)? {
-            let candidates = if size <= 1024 {
-                vec![bucket]
-            } else {
-                hashed(bucket, size, progress)?
-            };
-            for mut group in candidates {
-                // Prefer an already shared seed. Replacing just one member
-                // of a second shared set cannot free that set's data.
-                group.sort_by_key(|e| (!e.shared, e.tree, e.path));
-                let mut first = true;
-                group.retain(|e| {
-                    let keep = first || !e.shared;
-                    first = false;
-                    keep
-                });
-                if group.len() < 2 {
-                    continue;
-                }
-                for other in &group[1..] {
-                    update(progress, "Comparing bytes", other.path, |p| {
-                        p.comparisons += 1;
-                        p.groups = report.groups.len();
-                    });
-                    if !group[0].matches(*other)? {
-                        return Err(io::Error::other("byte comparison disagrees with hash"));
+    // Claiming a task and recording a failure take the same lock, so no task
+    // starts once an error is recorded.
+    let queue = Mutex::new((0usize, None::<(usize, io::Error)>));
+    let parts = std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            handles.push(scope.spawn(|| {
+                let mut done = Vec::new();
+                loop {
+                    let k = {
+                        let mut q = queue.lock().unwrap();
+                        if q.1.is_some() || q.0 >= count {
+                            break;
+                        }
+                        q.0 += 1;
+                        q.0 - 1
+                    };
+                    match task(k) {
+                        Ok(value) => done.push((k, value)),
+                        Err(e) => {
+                            let mut q = queue.lock().unwrap();
+                            if q.1.as_ref().is_none_or(|(first, _)| k < *first) {
+                                q.1 = Some((k, e));
+                            }
+                        }
                     }
                 }
-                report.groups.push(group);
+                done
+            }));
+        }
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    if let Some((_, e)) = queue.into_inner().unwrap().1 {
+        return Err(e);
+    }
+    let mut ordered: Vec<Option<T>> = std::iter::repeat_with(|| None).take(count).collect();
+    for (k, value) in parts.into_iter().flatten() {
+        ordered[k] = Some(value);
+    }
+    Ok(ordered
+        .into_iter()
+        .map(|value| value.expect("every task completed"))
+        .collect())
+}
+
+// One global hashing phase. Each task is an entry and how many bytes to hash.
+fn hash_all(
+    entries: &[Entry<'_>],
+    tasks: &[(usize, u64)],
+    phase: &'static str,
+    threads: usize,
+    policy: Policy,
+    progress: Updates<'_>,
+) -> io::Result<Vec<Option<blake3::Hash>>> {
+    begin(progress, phase, tasks.len());
+    let hashes = parallel(tasks.len(), threads, |k| {
+        let (index, limit) = tasks[k];
+        let entry = entries[index];
+        update(progress, phase, entry.path, |p| p.hashes += 1);
+        let hash = tolerate(policy, entry.hash(limit, progress));
+        resolved(progress);
+        hash
+    })?;
+    emit(progress);
+    Ok(hashes)
+}
+
+// Group members by hash and keep the groups with at least two files. A member
+// with no hash was omitted and is recorded as invalid.
+fn bucket(
+    members: &[usize],
+    hashes: &[Option<blake3::Hash>],
+    invalid: &mut [bool],
+) -> Vec<Vec<usize>> {
+    let mut by_hash = HashMap::<blake3::Hash, Vec<usize>>::new();
+    for (&index, hash) in members.iter().zip(hashes) {
+        match hash {
+            Some(hash) => by_hash.entry(*hash).or_default().push(index),
+            None => invalid[index] = true,
+        }
+    }
+    let mut buckets: Vec<_> = by_hash.into_values().filter(|v| v.len() > 1).collect();
+    buckets.sort_by_key(|v| v[0]);
+    buckets
+}
+
+// Four global phases, each fanned out over a worker pool. Whatever depends on
+// the order of results is decided sequentially between the phases, so a static
+// tree yields the same report for any number of workers.
+fn analyze<'a>(
+    inventory: &'a Inventory,
+    progress: Updates<'_>,
+    policy: Policy,
+) -> io::Result<Report<'a>> {
+    let threads = workers();
+    let entries: Vec<Entry<'a>> = inventory
+        .files
+        .iter()
+        .map(|(path, &(stamp, tree))| Entry { path, stamp, tree })
+        .collect();
+    let mut invalid = vec![false; entries.len()];
+
+    let mut sizes = BTreeMap::<(u64, u64), Vec<usize>>::new();
+    for (index, entry) in entries.iter().enumerate() {
+        sizes
+            .entry((entry.stamp.dev, entry.stamp.size))
+            .or_default()
+            .push(index);
+    }
+    let groups: Vec<(u64, Vec<usize>)> = sizes
+        .into_iter()
+        .filter(|(_, members)| members.len() > 1)
+        .map(|((_, size), mut members)| {
+            // Charge an existing shared stream to the primary worktree first.
+            if members.iter().any(|&i| entries[i].tree != 0) {
+                members.sort_by_key(|&i| entries[i].tree);
             }
+            (size, members)
+        })
+        .collect();
+    let candidates = groups
+        .iter()
+        .map(|(_, members)| members.len())
+        .sum::<usize>();
+    if let Some(tracker) = progress {
+        let plain = {
+            let mut p = tracker.lock();
+            p.candidates = candidates;
+            p.pass.is_empty()
+        };
+        if plain {
+            eprintln!("Checking APFS clones and comparing contents  same_size_files={candidates}");
+        }
+    }
+
+    // 1. Checking clones: stream ID of every file in a same-size group.
+    begin(progress, "Checking clones", candidates);
+    let order: Vec<usize> = groups
+        .iter()
+        .flat_map(|(_, members)| members.iter().copied())
+        .collect();
+    let ids = parallel(order.len(), threads, |k| {
+        let entry = entries[order[k]];
+        update(progress, "Checking clones", entry.path, |p| p.checked += 1);
+        let id = tolerate(policy, entry.open().and_then(|f| apfs::stream(&f)));
+        resolved(progress);
+        id
+    })?;
+    emit(progress);
+    // Collapse equal streams. The first member of a stream is its
+    // representative and is the only one that takes part in later phases.
+    let mut streams: Vec<(u64, Vec<usize>)> = Vec::new();
+    let mut per_size: Vec<(u64, Vec<usize>)> = Vec::new();
+    let mut ids = ids.into_iter();
+    for (size, members) in &groups {
+        let mut by_id = BTreeMap::<u64, usize>::new();
+        for &index in members {
+            let Some(id) = ids.next().expect("one stream ID per file") else {
+                invalid[index] = true;
+                continue;
+            };
+            let stream = *by_id.entry(id).or_insert_with(|| {
+                streams.push((*size, Vec::new()));
+                streams.len() - 1
+            });
+            streams[stream].1.push(index);
+        }
+        if by_id.len() >= 2 {
+            per_size.push((
+                *size,
+                by_id.values().map(|&stream| streams[stream].1[0]).collect(),
+            ));
+        }
+    }
+
+    // 2. Hashing prefixes: 1 KiB of every stream representative.
+    let prefix_tasks: Vec<(usize, u64)> = per_size
+        .iter()
+        .flat_map(|(_, reps)| reps.iter().map(|&i| (i, 1024)))
+        .collect();
+    let prefixes = hash_all(
+        &entries,
+        &prefix_tasks,
+        "Hashing prefixes",
+        threads,
+        policy,
+        progress,
+    )?;
+    let mut buckets: Vec<(u64, Vec<usize>)> = Vec::new();
+    let mut at = 0;
+    for (size, reps) in &per_size {
+        let found = bucket(reps, &prefixes[at..at + reps.len()], &mut invalid);
+        at += reps.len();
+        buckets.extend(found.into_iter().map(|members| (*size, members)));
+    }
+
+    // 3. Hashing contents: a file of at most 1 KiB is fully covered by its prefix.
+    let (large, mut duplicates): (Vec<_>, Vec<_>) =
+        buckets.into_iter().partition(|(size, _)| *size > 1024);
+    let content_tasks: Vec<(usize, u64)> = large
+        .iter()
+        .flat_map(|(size, members)| members.iter().map(|&i| (i, *size)))
+        .collect();
+    let contents = hash_all(
+        &entries,
+        &content_tasks,
+        "Hashing contents",
+        threads,
+        policy,
+        progress,
+    )?;
+    at = 0;
+    for (size, members) in &large {
+        let found = bucket(members, &contents[at..at + members.len()], &mut invalid);
+        at += members.len();
+        duplicates.extend(found.into_iter().map(|group| (*size, group)));
+    }
+    duplicates.sort_by_key(|(_, members)| members[0]);
+
+    // 4. Comparing bytes. A stream counts as shared while two of its members
+    // are still valid, and only its representative can appear in a group.
+    let mut shared = vec![false; entries.len()];
+    for (_, members) in &streams {
+        if members.iter().filter(|&&i| !invalid[i]).count() >= 2 {
+            shared[members[0]] = true;
+        }
+    }
+    let mut finals: Vec<Vec<usize>> = Vec::new();
+    for (_, mut group) in duplicates {
+        // Prefer an already shared seed. Replacing just one member
+        // of a second shared set cannot free that set's data.
+        group.sort_by_key(|&i| (!shared[i], entries[i].tree, entries[i].path));
+        let mut first = true;
+        group.retain(|&i| {
+            let keep = first || !shared[i];
+            first = false;
+            keep
+        });
+        if group.len() >= 2 {
+            finals.push(group);
+        }
+    }
+    let comparisons: Vec<(usize, usize)> = finals
+        .iter()
+        .flat_map(|group| group[1..].iter().map(|&other| (group[0], other)))
+        .collect();
+    if let Some(tracker) = progress {
+        tracker.lock().groups = finals.len();
+    }
+    begin(progress, "Comparing bytes", comparisons.len());
+    let compared = parallel(comparisons.len(), threads, |k| {
+        let (seed, other) = comparisons[k];
+        update(progress, "Comparing bytes", entries[other].path, |p| {
+            p.comparisons += 1
+        });
+        let result = compare(entries[seed], entries[other], policy);
+        resolved(progress);
+        match result? {
+            Cmp::Differs => Err(io::Error::other("byte comparison disagrees with hash")),
+            outcome => Ok(outcome),
+        }
+    })?;
+    emit(progress);
+
+    let mut report = Report::default();
+    let mut at = 0;
+    for group in &finals {
+        let outcomes = &compared[at..at + group.len() - 1];
+        at += group.len() - 1;
+        let mut inconclusive = false;
+        for (&other, outcome) in group[1..].iter().zip(outcomes) {
+            if let Cmp::Stale { left, right } = outcome {
+                inconclusive = true;
+                invalid[group[0]] |= left;
+                invalid[other] |= right;
+            }
+        }
+        // An inconclusive comparison withholds the whole group.
+        if !inconclusive {
+            report
+                .groups
+                .push(group.iter().map(|&i| entries[i]).collect());
         }
     }
     report.groups.sort_by_key(|g| g[0].path);
+    // Credits come from the streams as they stand at the end: for each stream
+    // the valid members minus one, charged to the tree of each later member.
+    for (size, members) in &streams {
+        for &i in members.iter().filter(|&&i| !invalid[i]).skip(1) {
+            report.shared += 1;
+            *report.shared_bytes.entry(entries[i].tree).or_default() += size;
+        }
+    }
+    report.invalid = entries
+        .iter()
+        .zip(&invalid)
+        .filter(|(_, bad)| **bad)
+        .map(|(entry, _)| entry.path)
+        .collect();
     Ok(report)
 }
 
@@ -380,13 +825,14 @@ fn print_report(inventory: &Inventory, report: &Report<'_>) {
         }
     }
     println!(
-        "files={} skipped={} already_shared={} duplicate_groups={} candidates={} candidate_logical_bytes={}",
-        inventory.files.len(),
+        "files={} skipped={} already_shared={} duplicate_groups={} candidates={} candidate_logical_bytes={} omitted={}",
+        inventory.files.len() - report.invalid.len(),
         inventory.skipped,
         report.shared,
         report.groups.len(),
         candidates,
-        bytes
+        bytes,
+        inventory.omitted + report.invalid.len()
     );
 }
 
@@ -404,7 +850,7 @@ pub fn run(root: &Path, mode: Mode) -> io::Result<()> {
     }
     let start = Instant::now();
     eprintln!("Scanning {root:?} (read-only)");
-    let state = Mutex::new(Progress {
+    let state = Tracker::new(Progress {
         phase: "Opening directory",
         path: root.to_owned(),
         ..Progress::default()
@@ -416,7 +862,7 @@ pub fn run(root: &Path, mode: Mode) -> io::Result<()> {
             while let Err(mpsc::RecvTimeoutError::Timeout) =
                 receiver.recv_timeout(Duration::from_secs(2))
             {
-                let snapshot = progress.lock().unwrap().clone();
+                let snapshot = progress.lock().clone();
                 snapshot.show(start.elapsed());
             }
         });
@@ -425,11 +871,22 @@ pub fn run(root: &Path, mode: Mode) -> io::Result<()> {
         result
     })
     .inspect_err(|_| {
-        let last = state.lock().unwrap().clone();
+        let last = state.lock().clone();
         last.show(start.elapsed());
     })?;
     eprintln!("Scan complete in {:.2}s", start.elapsed().as_secs_f64());
     Ok(())
+}
+
+// Errors the watch loop recovers from on its next pass. A tolerant pass turns
+// changes inside the tree into omissions, so these are mostly the root itself
+// disappearing or a signal interrupting a call.
+fn transient(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<Changed>())
+        || matches!(
+            e.kind(),
+            io::ErrorKind::Interrupted | io::ErrorKind::NotFound | io::ErrorKind::UnexpectedEof
+        )
 }
 
 fn audit(root: &Path, watch: bool, progress: Updates<'_>) -> io::Result<()> {
@@ -437,26 +894,23 @@ fn audit(root: &Path, watch: bool, progress: Updates<'_>) -> io::Result<()> {
     let mut previous = None;
     loop {
         let pass = (|| -> io::Result<()> {
-            let current = inventory(&root, progress)?;
+            let current = inventory(&root, progress, Policy::Tolerant)?;
             if previous.as_ref() != Some(&current) {
-                let report = analyze(&current, progress)?;
+                let report = analyze(&current, progress, Policy::Tolerant)?;
                 update(progress, "Writing report", &root, |p| {
-                    p.groups = report.groups.len()
+                    p.groups = report.groups.len();
+                    p.done = 0;
+                    p.total = 0;
                 });
                 print_report(&current, &report);
-                previous = Some(current);
+                // Only a complete report stands in for the next pass. After a
+                // partial one the same inventory is analyzed again.
+                previous = (current.omitted + report.invalid.len() == 0).then_some(current);
             }
             Ok(())
         })();
         if let Err(e) = pass {
-            if !watch
-                || !matches!(
-                    e.kind(),
-                    io::ErrorKind::Interrupted
-                        | io::ErrorKind::NotFound
-                        | io::ErrorKind::UnexpectedEof
-                )
-            {
+            if !watch || !transient(&e) {
                 return Err(e);
             }
             eprintln!("Tree changed during scan, retrying next interval ({e})");
@@ -604,8 +1058,8 @@ fn offline_stage(root: &Path) -> io::Result<PathBuf> {
 
 pub fn dedup(root: &Path) -> io::Result<()> {
     let stage = offline_stage(root)?;
-    let inventory = inventory(&root.canonicalize()?, None)?;
-    let report = analyze(&inventory, None)?;
+    let inventory = inventory(&root.canonicalize()?, None, Policy::Strict)?;
+    let report = analyze(&inventory, None, Policy::Strict)?;
     print_report(&inventory, &report);
     if report.groups.is_empty() {
         return Ok(());
@@ -621,14 +1075,18 @@ fn apply(
     verbose: bool,
     progress: Updates<'_>,
 ) -> io::Result<usize> {
-    if let Some(state) = progress {
-        let mut p = state.lock().unwrap();
-        p.phase = "Replacing";
-        p.hash_bytes = None;
-        p.path.clear();
-        p.targets = report.groups.iter().map(|g| g.len() - 1).sum();
-        drop(p);
-        emit(progress);
+    let targets = report.groups.iter().map(|g| g.len() - 1).sum();
+    if let Some(tracker) = progress {
+        {
+            let mut p = tracker.lock();
+            p.phase = "Replacing";
+            p.hash_bytes = None;
+            p.path.clear();
+            p.targets = targets;
+            p.done = 0;
+            p.total = targets;
+        }
+        tracker.emit();
     }
     let mut created = vec![false; stages.len()];
     let mut replaced = 0;
@@ -652,10 +1110,11 @@ fn apply(
                     println!("shared {:?}", victim.path);
                 }
             }
-            if let Some(state) = progress {
-                let mut p = state.lock().unwrap();
+            if let Some(tracker) = progress {
+                let mut p = tracker.lock();
                 p.reviewed += 1;
                 p.replaced = replaced;
+                p.done = p.reviewed;
             }
         }
     }
@@ -682,12 +1141,17 @@ pub enum Pass {
     Verify,
 }
 
-pub fn repository(roots: &[PathBuf], pass: Pass) -> io::Result<(Vec<Totals>, usize)> {
-    let offline = pass == Pass::Prepare;
+pub struct Scanned {
+    pub totals: Vec<Totals>,
+    pub replaced: usize,
+    pub omitted: usize,
+}
+
+pub fn repository(roots: &[PathBuf], pass: Pass) -> io::Result<Scanned> {
     if std::env::var("MAC_APFS_TOOL_PROGRESS").as_deref() != Ok("1") {
-        return repository_pass(roots, offline, None);
+        return repository_pass(roots, pass, None);
     }
-    let state = Mutex::new(Progress {
+    let state = Tracker::new(Progress {
         pass: match pass {
             Pass::Scan => "scan",
             Pass::Prepare => "prepare",
@@ -701,14 +1165,15 @@ pub fn repository(roots: &[PathBuf], pass: Pass) -> io::Result<(Vec<Totals>, usi
     emit(progress);
     let result = std::thread::scope(|scope| {
         let (stop, receiver) = mpsc::channel::<()>();
+        let timer = &state;
         scope.spawn(move || {
             while let Err(mpsc::RecvTimeoutError::Timeout) =
                 receiver.recv_timeout(Duration::from_millis(500))
             {
-                emit(progress);
+                timer.emit();
             }
         });
-        let result = repository_pass(roots, offline, progress);
+        let result = repository_pass(roots, pass, progress);
         drop(stop);
         result
     });
@@ -716,11 +1181,14 @@ pub fn repository(roots: &[PathBuf], pass: Pass) -> io::Result<(Vec<Totals>, usi
     result
 }
 
-fn repository_pass(
-    roots: &[PathBuf],
-    offline: bool,
-    progress: Updates<'_>,
-) -> io::Result<(Vec<Totals>, usize)> {
+fn repository_pass(roots: &[PathBuf], pass: Pass, progress: Updates<'_>) -> io::Result<Scanned> {
+    // Only the read-only scan tolerates a changing tree. The passes around a
+    // replacement must stop at any change they detect.
+    let (policy, offline) = match pass {
+        Pass::Scan => (Policy::Tolerant, false),
+        Pass::Prepare => (Policy::Strict, true),
+        Pass::Verify => (Policy::Strict, false),
+    };
     let stages = if offline {
         roots
             .iter()
@@ -731,15 +1199,20 @@ fn repository_pass(
     };
     let mut inventory = Inventory::default();
     for (index, root) in roots.iter().enumerate() {
-        collect(root, progress, &mut inventory, Some(index))?;
+        collect(root, progress, &mut inventory, Some(index), policy)?;
     }
     emit(progress);
-    let report = analyze(&inventory, progress)?;
+    let report = analyze(&inventory, progress, policy)?;
     update(progress, "Summarizing", &roots[0], |p| {
-        p.groups = report.groups.len()
+        p.groups = report.groups.len();
+        p.done = 0;
+        p.total = 0;
     });
     let mut totals: Vec<Totals> = roots.iter().map(|_| Totals::default()).collect();
-    for (stamp, index) in inventory.files.values() {
+    for (path, (stamp, index)) in &inventory.files {
+        if report.invalid.contains(path.as_path()) {
+            continue;
+        }
         totals[*index].size += stamp.size;
         totals[*index].files += 1;
     }
@@ -751,10 +1224,123 @@ fn repository_pass(
             totals[entry.tree].potential += entry.stamp.size;
         }
     }
+    let omitted = inventory.omitted + report.invalid.len();
     let replaced = if offline {
         apply(report, &stages, false, progress)?
     } else {
         0
     };
-    Ok((totals, replaced))
+    Ok(Scanned {
+        totals,
+        replaced,
+        omitted,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn only_changes_a_tree_can_explain_are_omittable() {
+        let changed = io::Error::other(Changed(PathBuf::from("x")));
+        assert!(omittable(&changed));
+        assert!(changed.to_string().starts_with("file changed during scan"));
+        assert!(omittable(&io::Error::other(apfs::NotLocalFile(
+            PathBuf::from("x")
+        ))));
+        for kind in [
+            io::ErrorKind::NotFound,
+            io::ErrorKind::NotADirectory,
+            io::ErrorKind::PermissionDenied,
+        ] {
+            assert!(omittable(&io::Error::from(kind)));
+        }
+        assert!(omittable(&io::Error::from_raw_os_error(libc::ELOOP)));
+        // The OS uses Interrupted too; it is not this tool's "changed" signal.
+        assert!(!omittable(&io::Error::from(io::ErrorKind::Interrupted)));
+        assert!(!omittable(&io::Error::from_raw_os_error(libc::EIO)));
+        assert!(!omittable(&io::Error::other("APFS clone IDs unavailable")));
+        let eof = io::Error::from(io::ErrorKind::UnexpectedEof);
+        assert!(!tolerated(Policy::Tolerant, &eof));
+        assert!(tolerated_read(Policy::Tolerant, &eof));
+        assert!(!tolerated_read(Policy::Strict, &eof));
+        assert!(!tolerated(Policy::Strict, &changed));
+    }
+
+    #[test]
+    fn compare_judges_each_side_when_files_vanish() {
+        let dir = std::env::temp_dir().join(format!("mac-apfs-tool-cmp-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // The temp dir sits behind /var -> /private/var; opens refuse symlinks.
+        let dir = dir.canonicalize().unwrap();
+        let (seed, other) = (dir.join("seed"), dir.join("other"));
+        for path in [&seed, &other] {
+            fs::write(path, b"same bytes").unwrap();
+        }
+        let entry = |path: &Path| Stamp::from(&fs::metadata(path).unwrap());
+        let (a, b) = (entry(&seed), entry(&other));
+        let left = Entry {
+            path: &seed,
+            stamp: a,
+            tree: 0,
+        };
+        let right = Entry {
+            path: &other,
+            stamp: b,
+            tree: 1,
+        };
+        assert!(matches!(
+            compare(left, right, Policy::Tolerant),
+            Ok(Cmp::Same)
+        ));
+        fs::remove_file(&seed).unwrap();
+        fs::remove_file(&other).unwrap();
+        assert!(matches!(
+            compare(left, right, Policy::Tolerant),
+            Ok(Cmp::Stale {
+                left: true,
+                right: true
+            })
+        ));
+        assert!(compare(left, right, Policy::Strict).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn byte_counter_carries_its_owner_and_path_falls_back_after() {
+        let mut p = Progress::default();
+        let (a, b) = (Path::new("/large/a"), Path::new("/small/b"));
+        p.show_bytes(Some((1, 9)), a);
+        assert_eq!((p.path.as_path(), p.hash_bytes), (a, Some((1, 9))));
+        // Another worker starts a file while the counter is shown.
+        p.latest = b.to_owned();
+        assert_eq!(p.path, a);
+        p.show_bytes(None, a);
+        assert_eq!((p.path.as_path(), p.hash_bytes), (b, None));
+    }
+
+    #[test]
+    fn parallel_keeps_task_order_and_stops_at_the_first_error() {
+        for threads in [1, 4, 8] {
+            let ordered = parallel(200, threads, |k| Ok(k * 2)).unwrap();
+            assert_eq!(ordered, (0..200).map(|k| k * 2).collect::<Vec<_>>());
+        }
+        for threads in [1, 8] {
+            let started = AtomicUsize::new(0);
+            let failed = parallel(2000, threads, |k| {
+                started.fetch_add(1, Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(1));
+                if k == 5 || k == 7 {
+                    Err(io::Error::other(format!("task {k}")))
+                } else {
+                    Ok(k)
+                }
+            })
+            .unwrap_err();
+            assert_eq!(failed.to_string(), "task 5");
+            assert!(started.load(Ordering::Relaxed) < 200);
+        }
+    }
 }

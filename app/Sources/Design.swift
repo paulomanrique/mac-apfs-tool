@@ -21,6 +21,11 @@ func bytes(_ n: Int64) -> String {
     return value.formatted(.number.locale(Locale(identifier: "pt_BR")).precision(.fractionLength(0...digits))) + " " + units[unit]
 }
 
+// Counts with pt_BR digit grouping (1.234.567).
+func grouped(_ n: Int) -> String {
+    n.formatted(.number.locale(Locale(identifier: "pt_BR")).grouping(.automatic))
+}
+
 struct ActionStyle: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) var enabled
