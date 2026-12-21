@@ -367,3 +367,31 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
     out.sort();
     out
 }
+
+#[test]
+fn a_commondir_that_is_a_fifo_or_too_big_is_skipped_without_waiting() {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let env = Env::new();
+    let parent = env.dir("parent");
+    let good = env.repo("parent/good");
+    for (name, fifo) in [("fifo", true), ("big", false)] {
+        let gitdir = env.dir(&format!("meta/{name}"));
+        let commondir = gitdir.join("commondir");
+        if fifo {
+            let c = CString::new(commondir.as_os_str().as_bytes()).unwrap();
+            // SAFETY: `c` is a valid NUL-terminated path.
+            assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o644) }, 0);
+        } else {
+            fs::write(&commondir, vec![b'a'; 128 * 1024]).unwrap();
+        }
+        fs::write(
+            env.dir(&format!("parent/{name}")).join(".git"),
+            format!("gitdir: {}\n", gitdir.display()),
+        )
+        .unwrap();
+    }
+    let start = std::time::Instant::now();
+    assert_eq!(env.json(&parent), report(&[entry(&good)], 2));
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+}

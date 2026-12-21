@@ -9,9 +9,9 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// Directories below the chosen folder that the walk still looks at.
@@ -52,17 +52,35 @@ fn bytes(path: &Path) -> &[u8] {
     path.as_os_str().as_bytes()
 }
 
+/// Reads a small regular file whole. The open never follows a symlink and never
+/// waits (a FIFO or device returns at once and is refused by the type check), and
+/// the read stops at the limit, so no entry can stall the walk or fill memory.
+fn read_small(path: &Path) -> Option<Vec<u8>> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > POINTER_LIMIT {
+        return None;
+    }
+    let mut data = Vec::new();
+    file.take(POINTER_LIMIT + 1).read_to_end(&mut data).ok()?;
+    (data.len() as u64 <= POINTER_LIMIT).then_some(data)
+}
+
 /// Reads a `.git` pointer file and returns the common directory of the linked
 /// worktree it names. A gitdir without `commondir` is not a linked worktree.
 fn linked_common(dir: &Path, pointer: &Path) -> Option<PathBuf> {
-    let data = fs::read(pointer).ok()?;
+    let data = read_small(pointer)?;
     let line = data.split(|&b| b == b'\n').next()?;
     let target = line.strip_prefix(b"gitdir:")?.trim_ascii();
     if target.is_empty() {
         return None;
     }
     let gitdir = dir.join(OsStr::from_bytes(target)).canonicalize().ok()?;
-    let common = fs::read(gitdir.join("commondir")).ok()?;
+    let common = read_small(&gitdir.join("commondir"))?;
     let common = common.trim_ascii_end();
     if common.is_empty() {
         return None;
@@ -83,7 +101,7 @@ fn probe(dir: &Path) -> Probe {
             .ok()
             .and_then(|_| git.canonicalize().ok());
         (common, false)
-    } else if meta.is_file() && meta.len() <= POINTER_LIMIT {
+    } else if meta.is_file() {
         (linked_common(dir, &git), true)
     } else {
         (None, false)

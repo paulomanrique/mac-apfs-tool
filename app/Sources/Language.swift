@@ -73,12 +73,18 @@ enum Relaunch {
         return configuration
     }
 
+    // The store stays busy from the click until the app quits, so no
+    // deduplication can start while the new instance launches. A failed launch
+    // keeps the running app and frees it again.
     @MainActor
-    static func now() {
+    static func now(_ store: Store) {
+        guard store.busy == nil else { return }
+        store.busy = String(localized: "Restarting…")
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
-            // A failed launch keeps the running app.
-            guard error == nil else { return }
-            Task { @MainActor in NSApplication.shared.terminate(nil) }
+            Task { @MainActor in
+                guard error == nil else { store.busy = nil; return }
+                NSApplication.shared.terminate(nil)
+            }
         }
     }
 }
@@ -99,7 +105,7 @@ struct LanguageSettings: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("The new language applies after the app restarts.")
                         .foregroundStyle(.secondary)
-                    Button("Restart now") { Relaunch.now() }
+                    Button("Restart now") { Relaunch.now(store) }
                         .disabled(store.busy != nil)
                 }
             }
