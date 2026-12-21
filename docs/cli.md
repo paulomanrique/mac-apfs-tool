@@ -227,14 +227,14 @@ original hook's exit status. Custom installations remain marked as custom.
 One named hook in the user's global Git configuration tells mac-apfs-tool
 about checkouts, merges and new worktrees in any repository, whichever tool
 started them, and finds repositories that are not tracked yet. It needs a Git
-with named configuration hooks (checked on Apple Git 2.54.0). Nothing is installed unless you
-ask for it, and removing it restores the configuration.
+with named configuration hooks (checked on Apple Git 2.54.0). Nothing is
+installed unless you ask for it, and removing it restores the configuration.
 
 ```sh
 tool=target/release/mac-apfs-tool
 "$tool" hooks global status
-"$tool" hooks global install --destination PATH   # the destination from status
-"$tool" hooks global remove --destination PATH
+"$tool" hooks global install --destination PATH [--target PATH]   # from status
+"$tool" hooks global remove --destination PATH [--target PATH]
 "$tool" hooks global repair
 "$tool" hooks exclude|include|track|untrack ~/Code/project
 "$tool" hooks discovered list|clear
@@ -243,41 +243,79 @@ tool=target/release/mac-apfs-tool
 
 Every command prints JSON on standard output.
 
+### Git environment
+
+Every Git process the tool starts runs without `GIT_CONFIG`,
+`GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`,
+`GIT_CONFIG_VALUE_n`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`,
+`GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_NAMESPACE` and `GIT_PREFIX`, so
+a caller's environment cannot redirect a read or a write. `GIT_CONFIG_GLOBAL`,
+`GIT_CONFIG_NOSYSTEM`, `HOME`, `XDG_CONFIG_HOME` and `PATH` are kept, because
+they decide which global file Git uses. The support probe also runs with
+`GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1` and writes its keys
+with `git config --local` in its own temporary repository, so it can never
+touch the user's configuration. Direct reads and writes of a configuration file
+name that file with `git config --file` (without `GIT_CONFIG_GLOBAL`, which
+makes Git expand includes even with `--no-includes`).
+
 ### Files
 
 They live in `~/Library/Application Support/mac-apfs-tool/` (mode 0700), or in
 `MAC_APFS_TOOL_DATA_DIR` when that is set, which the tests use.
 
-- `git-hook.gitconfig` (0600) holds the complete `[hook "mac-apfs-tool"]`
-  section: one `command` and the events `post-checkout` and `post-merge`. It is
-  written through a temporary file, fsync and rename.
+- `hook-id` (0600) holds the installation's hook name suffix: 8 lowercase hex
+  digits, generated once, kept across `remove` and a new `install`, and never
+  replaced when it is damaged (status reports a `conflict`). The hook is named
+  `mac-apfs-tool-<id>`, so another tool's or the user's hook cannot collide
+  with it. The earlier fixed name `mac-apfs-tool` is recognised only to report a
+  conflict. `status` returns the name as `name`, `null` until the id exists.
+- `git-hook.gitconfig` (0600) starts with the header comment
+  `# mac-apfs-tool: managed global Git hook. Do not edit; the app rewrites this
+  file.` and holds the complete `[hook "mac-apfs-tool-<id>"]` section: one
+  `command` and the events `post-checkout` and `post-merge`. It is written
+  through a temporary file, fsync and rename.
 - `hooks.lock` is a non-blocking exclusive lock held by install, remove,
-  repair, exclude and include. A busy lock reports "Another operation is in
-  progress".
+  repair, exclude, include, track and untrack. A busy lock reports "Another
+  operation is in progress".
 - `discovered.jsonl` and `discovered.lock` are the discovery queue.
 
 Install adds a single `include.path` for the fragment to the global Git
 configuration. The fragment is never copied into it.
 
+A file at the fragment path is replaced or deleted only when it carries the
+header, or is the registered fragment and is a regular single-link file inside
+the data directory. A symlink, a hard-linked file or a file without the header
+is a `conflict` and is left alone. `remove` does not delete the fragment when
+no registration of ours was found.
+
 ### The hook command
 
 ```sh
-__mat() { [ -x 'EXE' ] && MAC_APFS_TOOL_HOOK=global 'EXE' hook "$@" </dev/null >/dev/null 2>&1; return 0; }; __mat
+__mat() { ( [ -x 'EXE' ] && MAC_APFS_TOOL_HOOK=global exec 'EXE' hook "$@" ) </dev/null >/dev/null 2>&1 & return 0; }; __mat
 ```
 
 `EXE` is the absolute, single-quote escaped path of the executable that ran
 `install`. In the fragment the whole line is a quoted, escaped Git value. Git
-appends `"$@"`, so the three post-checkout arguments reach the CLI. Output goes
-to `/dev/null` and the function always returns 0, so a missing or older
-executable, a usage error or a blocked pipe cannot fail or stall Git. Move the
-executable and the state becomes `stale`: run `repair`.
+appends `"$@"`, so the three post-checkout arguments reach the CLI. The
+subshell runs in the background with all three standard streams redirected, so
+Git neither waits for the `[ -x ]` test, for the process launch nor for the
+pipes, and the function always returns 0. A missing or older executable, a
+usage error or a blocked pipe cannot fail or stall Git. The hook therefore
+finishes after Git returns: anything that checks its effect right after the
+command has to wait a moment. On the test machine a `git checkout -b` takes
+about 5 ms longer with the hook installed (median 18 ms against 13 ms).
+Move the executable and the state becomes `stale`: run `repair`.
 
 With `MAC_APFS_TOOL_HOOK=global`, `mac-apfs-tool hook [ARGS]` never prints and
 always exits 0. It runs on a worker thread and the process ends after 2
 seconds whatever happened. It starts no Git process:
 
-1. It finds the Git directory from `$GIT_DIR`, or `./.git` (a directory, or a
-   `gitdir:` file), and the common directory from `commondir`.
+1. It finds the Git directory from `$GIT_DIR`, or `./.git`: a directory
+   (including a symlink to one, as Git accepts it) or a `gitdir:` file. The
+   common directory comes from `commondir`. Like Git, it removes only trailing
+   `\r` and `\n` characters from the text of a `gitdir:` file and of
+   `commondir`; other trailing characters, spaces included, are part of the
+   path, and a path with an embedded newline works.
 2. If `mac-apfs-tool-worktrees-changed` already exists there, it opens it
    without creating it, with the same no-follow, regular-file, single-link and
    empty checks as the local scripts, and updates its timestamp. The global
@@ -298,8 +336,10 @@ as base64 of its raw bytes in `root_b64` or `common_b64` instead.
   busy. It skips a common directory that is already queued, and anything that
   would take the file past 256 KiB. The files are opened without following
   symlinks and must be regular, single-link files, or the hook does nothing.
-  A trailing line without a newline, or a line that is not valid JSON, is
-  ignored when reading and never extended.
+  Under the lock, a final line without a newline (a torn write) is cut off
+  back to the last complete line before the new record is appended, so it is
+  neither revived by the append nor duplicated. A line that is not valid JSON
+  is ignored when reading.
 - `hooks discovered list` prints `{"discovered":[…]}`. `clear` and
   `drop COMMON_DIR` rewrite the queue through a temporary file and rename while
   holding the lock, which also removes torn and invalid lines, and print the
@@ -313,72 +353,100 @@ as base64 of its raw bytes in `root_b64` or `common_b64` instead.
 The destination is the file `git config --global` writes: `GIT_CONFIG_GLOBAL`
 if it is set, otherwise `~/.gitconfig` if it exists, otherwise
 `$XDG_CONFIG_HOME/git/config` (default `~/.config/git/config`) if it exists,
-otherwise `~/.gitconfig`. `status` reports it as `destination` and, for a
-symlink, its target as `destination_target`. `install` and `remove` require
-`--destination PATH` and refuse, changing nothing, if it no longer matches the
-current destination.
+otherwise `~/.gitconfig`. `status` reports it as `destination` and, when the
+file or its directory is a symlink, the resolved file as `destination_target`
+(`null` otherwise).
 
-`status` returns `state`, `reasons`, `destination`, `destination_target`,
-`fragment`, `git_path`, `git_version` and `executable`. `state` is one of:
+`install` and `remove` require `--destination PATH`, take the lock, resolve the
+destination again and refuse, changing nothing, if it no longer matches. With
+`--target PATH` (the `destination_target` from status) they also refuse when
+the resolved target has changed, which closes the window between reading the
+status and writing through a symlink that was retargeted. Without `--target`
+only the destination path is pinned. Every write, rollback and direct read then
+goes to the resolved file with `git config --file`, never to `--global`.
+
+Before any write, `install`, `remove` and `repair` refuse (the state is a
+`conflict` whose reason says so) when the destination or its resolved target is
+the fragment, lies inside the data directory, or is the same file as the
+fragment.
+
+`status` returns `state`, `reasons`, `name`, `destination`,
+`destination_target`, `fragment`, `git_path`, `git_version` and `executable`.
+`state` is one of:
 
 - `unsupported`: the Git on `PATH` is missing or does not run named hooks from
   configuration. A probe in a temporary repository with an isolated
   configuration decides this with that same `git`. `reasons` says why.
-- `missing`: no include for the fragment.
+- `missing`: no direct include for the fragment.
 - `installed`: exactly one direct `include.path` for the fragment, in the
   destination file, with the current fragment.
-- `stale`: the fragment differs from what this executable would write or is
-  gone.
-- `disabled`: installed, but the user set `hook.mac-apfs-tool.enabled=false`
-  globally.
-- `conflict`: `reasons` lists what is wrong, for example a
-  `hook.mac-apfs-tool.*` key that does not come from the fragment (the
-  user's own `enabled` is allowed), more than one include, an include in a
-  file other than the destination, or the fragment reached through another
-  included file.
-
-Ownership is read with `git config --global --includes --show-origin
---show-scope --get-regexp` plus a direct `--no-includes` read of
-`include.path`.
+- `stale`: the fragment differs from what this executable would write, is
+  gone, or Git cannot expand it (for example a malformed fragment). `reasons`
+  says which. The direct include is found with `--file TARGET --no-includes`, so
+  a broken fragment cannot hide it, and `repair` or `remove` still work.
+- `disabled`: installed, but `hook.<name>.enabled` is false globally. Booleans
+  are read like Git does (`false`, `no`, `off`, `0` and the empty value are
+  false). A value Git cannot parse leaves the hook running, so it counts as
+  enabled.
+- `conflict`: `reasons` lists what is wrong, for example a `hook.<name>.*` key
+  that does not come from the fragment (the user's own `enabled` is allowed), a
+  hook with the earlier fixed name in another file, more than one include, an
+  include in a file other than the destination, the fragment reached through
+  another included file, or the same fragment reachable through more than one
+  route (a direct include plus an indirect one).
 
 - `install` takes the lock, refuses on `unsupported` or `conflict`, writes the
-  fragment, runs `git config --global --add include.path FRAGMENT` unless the
-  include exists, then reads the state again, which must be `installed` or
-  `disabled`.
-- `remove` takes the lock, runs `git config --global --fixed-value
-  --unset-all include.path FRAGMENT`, reads the state again and deletes the
-  fragment. It works even when a foreign key is present, which it reports. An
-  include reached through another file is not touched.
-- `repair` rewrites only the fragment, for an installed include.
+  fragment, adds the include to the resolved file unless it exists, then reads
+  the state again, which must be `installed` or `disabled`. On failure it
+  removes the include it added and restores the previous fragment.
+- `remove` takes the lock and unsets only the direct include
+  (`--no-includes`, `--fixed-value --unset-all include.path FRAGMENT`). It does
+  not depend on the named-hook probe, works when the fragment is malformed or a
+  foreign key is present, and deletes the fragment only when it is ours and no
+  other route to it remains. If fragment keys are still effective afterwards
+  (another file includes it), the fragment is kept and the result is a
+  `conflict` that says so; remove that include by hand.
+- `repair` rewrites only the fragment, for a direct include, with no probe. It
+  is what fixes a malformed, outdated or moved-executable fragment.
 
 ### Per repository
 
-- `hooks exclude REPO` sets `hook.mac-apfs-tool.enabled=false` and
-  `mac-apfs-tool.excluded=true` in the repository's local configuration, then
-  untracks it.
-- `hooks include REPO` removes both only when the tag is present, then tracks.
-  A user's own `enabled=false` without the tag stays and is reported as
-  `user-disabled`.
-- `hooks track REPO` creates the marker. It refuses unless the global hook is
-  installed. `hooks untrack REPO` removes the marker only when it is an empty
-  regular file and no local scripts, custom hook paths or foreign hook files
-  exist.
+- `hooks exclude REPO` first reads the effective local value of
+  `hook.<name>.enabled`. If it is already false the user disabled the hook, so
+  nothing is written and the repository reports `user-disabled`. Otherwise it
+  writes `hook.<name>.enabled=false`, then the tag `mac-apfs-tool.excluded=<name>`
+  in the repository's local configuration; if the tag write fails the first
+  write is rolled back. It then untracks the repository.
+- `hooks include REPO` removes both only when the tag equals the hook name and
+  the value is still false, then tracks. A changed tag, a tag of another name or
+  a value the user changed afterwards is reported and left alone.
+- `hooks track REPO` creates the marker. It refuses unless our own registration
+  is present (the direct include for the fragment in the destination); a
+  foreign `hook.<name>.*` key does not count. It holds `hooks.lock` through the
+  check and the marker creation. `hooks untrack REPO` takes the same lock and
+  removes the marker only when it is an empty regular file and no local
+  scripts, custom hook paths or foreign hook files exist.
 
 `repo inspect`, `repo scan`, `hooks status` and these four commands print the
 repository JSON with one extra field, `global`. It is read per worktree from
 `git -C WORKTREE hook list -z EVENT` for both events and from where the
-effective `hook.mac-apfs-tool.command` comes from, and means that commands run
-in those worktrees will notify:
+effective `hook.<name>.command` comes from, and means that commands run in
+those worktrees will notify:
 
-- `covered`: both events are enabled in every worktree and the command is the
-  fragment's.
-- `off`: the hook does not run in any worktree.
-- `excluded`: disabled in every worktree and tagged by `hooks exclude`.
+- `covered`: both events are enabled in every worktree and the effective
+  command is the fragment's, is exactly the command this tool writes, and its
+  executable exists and is runnable.
+- `stale`: the effective command is ours but its executable is gone or not
+  runnable (for example it was moved), so the hook would do nothing.
+- `off`: the hook does not run in any worktree, or no hook id exists yet.
+- `excluded`: disabled in every worktree and tagged by `hooks exclude` with
+  this installation's hook name.
 - `user-disabled`: disabled in every worktree by something else.
 - `partial`: it differs between worktrees or events, for example a
   worktree-scoped override.
 - `unknown`: Git cannot be probed, `hook list` prints a format that is not
-  recognised, a command was overridden, or a query failed.
+  recognised, a command was overridden by something that is not ours, or a
+  query failed.
 
 A `git worktree add` started from a repository where the hook is excluded or
 disabled may not notify. A tool whose Git lacks named hooks never notifies;

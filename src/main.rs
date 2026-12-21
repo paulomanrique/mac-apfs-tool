@@ -18,7 +18,7 @@ const USAGE: &str = "Usage on macOS:
   mac-apfs-tool repo dedup --offline REPO SCOPE
   mac-apfs-tool hooks status|install|remove REPO
   mac-apfs-tool hooks global status
-  mac-apfs-tool hooks global install|remove --destination PATH
+  mac-apfs-tool hooks global install|remove --destination PATH [--target PATH]
   mac-apfs-tool hooks global repair
   mac-apfs-tool hooks exclude|include|track|untrack REPO
   mac-apfs-tool hooks discovered list|clear
@@ -28,7 +28,7 @@ const USAGE: &str = "Usage on macOS:
 
 Repository and hooks commands return JSON. Use the scope from repo scan for offline dedup.
 Hooks notify mac-apfs-tool of checkouts and merges without touching working files.
-The global hook is opt-in. Install and remove take the destination from hooks global status.
+The global hook is opt-in. Install and remove take the destination and, for a symlink, the target from hooks global status.
 Hook runs globally only with MAC_APFS_TOOL_HOOK=global, which Git's hook command sets.
 Scan reports progress on stderr unless --quiet is set.
 Scan and watch are read-only. Watch checks once a minute.

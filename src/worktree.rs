@@ -12,14 +12,29 @@ use std::process::Command;
 pub(crate) fn git(root: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.current_dir(root);
+    // Every Git process starts from the user's files only: no repository,
+    // config file or config value injected through the environment. Only
+    // GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM, HOME, XDG_CONFIG_HOME and PATH
+    // keep their meaning.
     for name in [
+        "GIT_CONFIG",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
         "GIT_DIR",
         "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
         "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_NAMESPACE",
         "GIT_PREFIX",
     ] {
         cmd.env_remove(name);
+    }
+    for (name, _) in std::env::vars_os() {
+        let bytes = name.as_bytes();
+        if bytes.starts_with(b"GIT_CONFIG_KEY_") || bytes.starts_with(b"GIT_CONFIG_VALUE_") {
+            cmd.env_remove(&name);
+        }
     }
     cmd
 }

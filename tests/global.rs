@@ -143,6 +143,26 @@ impl Env {
         self.data.join("git-hook.gitconfig")
     }
 
+    // The installation-specific hook name from the status.
+    fn name(&self) -> String {
+        self.status()["name"].as_str().unwrap().to_string()
+    }
+
+    // `hook.<name>.<var>`
+    fn key(&self, var: &str) -> String {
+        format!("hook.{}.{var}", self.name())
+    }
+
+    // A git that does what the real one does, except for the given shell case.
+    fn wrapper(&mut self, label: &str, case: &str) -> PathBuf {
+        let real = self.status()["git_path"].as_str().unwrap().to_string();
+        let dir = self.root.join(format!("wrapper-{label}"));
+        fs::create_dir(&dir).unwrap();
+        script(&dir.join("git"), &format!("{case}\nexec '{real}' \"$@\"\n"));
+        self.path = Some(format!("{}:/usr/bin:/bin", dir.display()));
+        dir
+    }
+
     fn queue(&self) -> Vec<Value> {
         self.json(&["hooks", "discovered", "list"])["discovered"]
             .as_array()
@@ -182,6 +202,33 @@ fn touched(path: &Path) -> bool {
     path.metadata().unwrap().modified().unwrap() > UNIX_EPOCH + Duration::from_secs(2000)
 }
 
+// The hook now runs detached, after Git has returned: poll for its effects.
+fn wait_for(mut done: impl FnMut() -> bool) -> bool {
+    let start = Instant::now();
+    loop {
+        if done() {
+            return true;
+        }
+        if start.elapsed() > Duration::from_secs(5) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn touched_soon(path: &Path) -> bool {
+    wait_for(|| touched(path))
+}
+
+// Gives detached hooks time to finish before asserting that nothing happened.
+fn settle() {
+    std::thread::sleep(Duration::from_millis(600));
+}
+
+fn queue_len_soon(e: &Env, len: usize) -> bool {
+    wait_for(|| e.queue().len() == len)
+}
+
 fn script(path: &Path, body: &str) {
     fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -199,6 +246,7 @@ fn install_status_remove_round_trip() {
     assert_eq!(status["state"], "missing");
     assert_eq!(status["destination"], e.gc.to_str().unwrap());
     assert!(status["destination_target"].is_null());
+    assert!(status["name"].is_null(), "no id before the first install");
     assert_eq!(status["reasons"].as_array().unwrap().len(), 0);
     assert!(
         status["git_version"]
@@ -218,8 +266,28 @@ fn install_status_remove_round_trip() {
     assert_eq!(installed["fragment"], e.fragment().to_str().unwrap());
     assert_eq!(mode(&e.data), 0o700);
     assert_eq!(mode(&e.fragment()), 0o600);
+    let name = installed["name"].as_str().unwrap().to_string();
+    assert!(
+        name.starts_with("mac-apfs-tool-")
+            && name.len() == "mac-apfs-tool-".len() + 8
+            && name["mac-apfs-tool-".len()..]
+                .chars()
+                .all(|c| matches!(c, '0'..='9' | 'a'..='f')),
+        "{name}"
+    );
+    assert_eq!(
+        fs::read_to_string(e.data.join("hook-id")).unwrap(),
+        format!("{}\n", &name["mac-apfs-tool-".len()..])
+    );
+    assert_eq!(mode(&e.data.join("hook-id")), 0o600);
     let fragment = fs::read_to_string(e.fragment()).unwrap();
-    assert!(fragment.starts_with("[hook \"mac-apfs-tool\"]\n"));
+    assert!(
+        fragment.starts_with(
+            "# mac-apfs-tool: managed global Git hook. Do not edit; the app rewrites this file.\n"
+        ),
+        "{fragment}"
+    );
+    assert!(fragment.contains(&format!("[hook \"{name}\"]\n")));
     assert!(fragment.contains("\tevent = post-checkout\n\tevent = post-merge\n"));
     let config = fs::read_to_string(&e.gc).unwrap();
     assert!(config.contains(e.fragment().to_str().unwrap()), "{config}");
@@ -230,12 +298,16 @@ fn install_status_remove_round_trip() {
             "--global",
             "--includes",
             "--get",
-            "hook.mac-apfs-tool.command",
+            &format!("hook.{name}.command"),
         ],
     );
-    assert!(command.starts_with("__mat() { [ -x '"), "{command}");
-    assert!(command.contains("MAC_APFS_TOOL_HOOK=global"));
-    assert!(command.trim_end().ends_with("; return 0; }; __mat"));
+    assert!(command.starts_with("__mat() { ( [ -x '"), "{command}");
+    assert!(command.contains("MAC_APFS_TOOL_HOOK=global exec '"));
+    assert!(
+        command
+            .trim_end()
+            .ends_with("\" ) </dev/null >/dev/null 2>&1 & return 0; }; __mat")
+    );
     assert_eq!(e.status()["state"], "installed");
 
     // Installing again does not duplicate the include.
@@ -256,16 +328,16 @@ fn install_status_remove_round_trip() {
         "missing"
     );
     assert_eq!(e.status()["state"], "missing");
+    // The id outlives the installation: a reinstall keeps the name.
+    assert_eq!(e.status()["name"], name);
+    assert_eq!(e.install()["name"], name);
 }
 
 #[test]
 fn global_enabled_false_is_reported_as_disabled() {
     let e = Env::new();
     e.install();
-    e.git(
-        &e.root,
-        &["config", "--global", "hook.mac-apfs-tool.enabled", "false"],
-    );
+    e.git(&e.root, &["config", "--global", &e.key("enabled"), "false"]);
     assert_eq!(e.status()["state"], "disabled");
     let repo = e.repo("repo");
     assert_eq!(
@@ -374,7 +446,8 @@ fn foreign_keys_conflict_but_removal_still_works() {
     e.install();
     let before = fs::read(e.fragment()).unwrap();
     let foreign = e.root.join("foreign.cfg");
-    fs::write(&foreign, "[hook \"mac-apfs-tool\"]\n\tevent = pre-push\n").unwrap();
+    let name = e.name();
+    fs::write(&foreign, format!("[hook \"{name}\"]\n\tevent = pre-push\n")).unwrap();
     let mut config = fs::OpenOptions::new().append(true).open(&e.gc).unwrap();
     writeln!(config, "[include]\n\tpath = {}", foreign.display()).unwrap();
     drop(config);
@@ -383,7 +456,7 @@ fn foreign_keys_conflict_but_removal_still_works() {
     assert_eq!(status["state"], "conflict");
     let reasons = status["reasons"].to_string();
     assert!(
-        reasons.contains("Foreign key hook.mac-apfs-tool.event"),
+        reasons.contains(&format!("Foreign key hook.{name}.event")),
         "{reasons}"
     );
     let out = e.cli(&[
@@ -499,7 +572,7 @@ fn checkout_switch_merge_and_worktree_add_touch_a_tracked_marker() {
     let step = |what: &str, args: &[&str], dir: &Path| {
         age(&marker);
         e.git(dir, args);
-        assert!(touched(&marker), "{what} did not touch the marker");
+        assert!(touched_soon(&marker), "{what} did not touch the marker");
     };
     step("checkout", &["checkout", "-q", "-b", "feature"], &repo);
     e.git(
@@ -546,8 +619,18 @@ fn git_passes_the_three_post_checkout_arguments_to_the_cli() {
     let repo = e.repo("repo");
     e.git(&repo, &["worktree", "add", "-q", "-b", "wt", "../wt"]);
     e.git(&repo, &["checkout", "-q", "-b", "other"]);
+    assert!(wait_for(|| {
+        fs::read_to_string(&log).is_ok_and(|l| l.lines().count() >= 2)
+    }));
+    settle();
     let log = fs::read_to_string(&log).unwrap();
-    let lines: Vec<_> = log.lines().collect();
+    let mut lines: Vec<_> = log.lines().collect();
+    // The two runs are detached, so their order is not guaranteed.
+    lines.sort_by_key(|l| {
+        l.split(' ')
+            .nth(2)
+            .is_some_and(|c| !c.chars().all(|c| c == '0'))
+    });
     assert_eq!(lines.len(), 2, "{log}");
     for line in &lines {
         let words: Vec<_> = line.split(' ').collect();
@@ -589,7 +672,7 @@ fn quoted_executable_and_data_paths_work() {
         .unwrap());
     age(&marker(&repo));
     e.git(&repo, &["checkout", "-q", "-b", "feature"]);
-    assert!(touched(&marker(&repo)));
+    assert!(touched_soon(&marker(&repo)));
 }
 
 #[test]
@@ -620,6 +703,7 @@ fn a_broken_binary_or_payload_never_fails_git() {
     fs::rename(&copy, &moved).unwrap();
     age(&marker);
     quiet(e.git_raw(&repo, &["checkout", "-q", "-b", "a"]));
+    settle();
     assert!(!touched(&marker));
 
     // An older CLI that rejects `hook ARGS` with a usage error.
@@ -628,6 +712,7 @@ fn a_broken_binary_or_payload_never_fails_git() {
         "if [ \"$1\" = hook ] && [ $# -gt 1 ]; then echo usage >&2; exit 1; fi\nexit 0\n",
     );
     quiet(e.git_raw(&repo, &["checkout", "-q", "-b", "b"]));
+    settle();
     assert!(!touched(&marker));
 
     // A payload error: the marker is not an empty regular file.
@@ -635,6 +720,7 @@ fn a_broken_binary_or_payload_never_fails_git() {
     fs::rename(&moved, &copy).unwrap();
     fs::write(&marker, "not empty").unwrap();
     quiet(e.git_raw(&repo, &["checkout", "-q", "-b", "c"]));
+    settle();
     assert_eq!(fs::read(&marker).unwrap(), b"not empty");
 
     // The hook itself is silent and exits 0 on the same payload error.
@@ -681,6 +767,8 @@ fn the_hook_never_creates_a_marker_and_queues_an_untracked_repo_once() {
     }
     e.git(&repo, &["switch", "-q", "a"]);
     e.git(&repo, &["merge", "-q", "--no-edit", "b"]);
+    assert!(queue_len_soon(&e, 1));
+    settle();
     assert!(!marker(&repo).exists());
     let queue = e.queue();
     assert_eq!(queue.len(), 1, "{queue:?}");
@@ -696,6 +784,8 @@ fn the_hook_never_creates_a_marker_and_queues_an_untracked_repo_once() {
         &["worktree", "add", "-q", "-b", "wt", "../other-wt"],
     );
     e.git(&other, &["checkout", "-q", "-b", "later"]);
+    assert!(queue_len_soon(&e, 2));
+    settle();
     let queue = e.queue();
     assert_eq!(queue.len(), 2, "{queue:?}");
     assert_eq!(queue[1]["common"], other.join(".git").to_str().unwrap());
@@ -705,7 +795,8 @@ fn the_hook_never_creates_a_marker_and_queues_an_untracked_repo_once() {
     e.json_in(&other, &["hooks", "track", "."]);
     age(&marker(&other));
     e.git(&other, &["checkout", "-q", "-b", "again"]);
-    assert!(touched(&marker(&other)));
+    assert!(touched_soon(&marker(&other)));
+    settle();
     assert_eq!(e.queue().len(), 2);
 
     // Drop and clear.
@@ -728,8 +819,19 @@ fn the_hook_never_creates_a_marker_and_queues_an_untracked_repo_once() {
     assert_eq!(fs::read(e.data.join("discovered.jsonl")).unwrap(), b"");
 }
 
+fn hook_in(e: &Env, repo: &Path) {
+    let out = e
+        .cmd(BIN, repo)
+        .args(["hook", "a", "b", "1"])
+        .env("MAC_APFS_TOOL_HOOK", "global")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+}
+
 #[test]
-fn a_torn_last_line_is_ignored_and_not_extended() {
+fn a_torn_last_line_is_ignored_and_cut_off() {
     let e = Env::new();
     e.install();
     let queue = e.data.join("discovered.jsonl");
@@ -738,19 +840,48 @@ fn a_torn_last_line_is_ignored_and_not_extended() {
     fs::write(&queue, format!("{good}{torn}")).unwrap();
     assert_eq!(e.queue().len(), 1);
     let repo = e.repo("repo");
-    e.git(&repo, &["checkout", "-q", "-b", "feature"]);
+    hook_in(&e, &repo);
     let found = e.queue();
     assert_eq!(found.len(), 2, "{found:?}");
     assert_eq!(found[1]["common"], repo.join(".git").to_str().unwrap());
     let text = fs::read_to_string(&queue).unwrap();
-    assert!(text.starts_with(&format!("{good}{torn}\n")), "{text}");
-    for line in text.lines().filter(|l| *l != torn) {
+    assert!(text.starts_with(good), "{text}");
+    assert!(!text.contains("/tor"), "the torn line is gone: {text}");
+    assert!(text.ends_with('\n'));
+    for line in text.lines() {
         serde_json::from_str::<Value>(line).unwrap();
     }
-    // Clearing compacts the torn line away.
     e.json(&["hooks", "discovered", "drop", "/old/.git"]);
     let text = fs::read_to_string(&queue).unwrap();
-    assert!(!text.contains("/tor") && !text.contains("/old"), "{text}");
+    assert!(!text.contains("/old"), "{text}");
+}
+
+#[test]
+fn a_torn_final_record_is_not_revived_or_duplicated() {
+    let e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let common = repo.join(".git");
+    let queue = e.data.join("discovered.jsonl");
+    let good = "{\"root\":\"/old\",\"common\":\"/old/.git\",\"at\":1}\n";
+    // A complete JSON record that only lost its newline.
+    let torn = format!(
+        "{{\"root\":\"{}\",\"common\":\"{}\",\"at\":1}}",
+        repo.display(),
+        common.display()
+    );
+    fs::write(&queue, format!("{good}{torn}")).unwrap();
+    assert_eq!(e.queue().len(), 1, "an unterminated record is not read");
+    hook_in(&e, &repo);
+    hook_in(&e, &repo);
+    let text = fs::read_to_string(&queue).unwrap();
+    assert!(text.ends_with('\n'));
+    let mine = text
+        .lines()
+        .filter(|l| l.contains(common.to_str().unwrap()))
+        .count();
+    assert_eq!(mine, 1, "{text}");
+    assert_eq!(e.queue().len(), 2);
 }
 
 fn spawn_hooks(e: &Env, repos: &[PathBuf]) {
@@ -850,6 +981,7 @@ fn unsafe_queue_files_are_refused_without_blocking_git() {
 
     symlink(&victim, &queue).unwrap();
     e.git(&repo, &["checkout", "-q", "-b", "a"]);
+    settle();
     assert_eq!(fs::read(&victim).unwrap(), b"keep");
     assert!(!e.cli(&["hooks", "discovered", "list"]).status.success());
     assert!(!e.cli(&["hooks", "discovered", "clear"]).status.success());
@@ -860,6 +992,7 @@ fn unsafe_queue_files_are_refused_without_blocking_git() {
     let start = Instant::now();
     e.git(&repo, &["checkout", "-q", "-b", "b"]);
     assert!(start.elapsed() < Duration::from_secs(5));
+    settle();
     fails(&e.cli(&["hooks", "discovered", "list"]), "Unsafe file type");
     fs::remove_file(&queue).unwrap();
 
@@ -867,6 +1000,7 @@ fn unsafe_queue_files_are_refused_without_blocking_git() {
     let _ = fs::remove_file(&lock);
     symlink(&victim, &lock).unwrap();
     e.git(&repo, &["checkout", "-q", "-b", "c"]);
+    settle();
     assert_eq!(fs::read(&victim).unwrap(), b"keep");
     assert!(!queue.exists());
     fs::remove_file(&lock).unwrap();
@@ -875,6 +1009,7 @@ fn unsafe_queue_files_are_refused_without_blocking_git() {
     fs::write(&queue, "").unwrap();
     fs::hard_link(&queue, e.root.join("second-name")).unwrap();
     e.git(&repo, &["checkout", "-q", "-b", "d"]);
+    settle();
     assert_eq!(fs::read(&queue).unwrap(), b"");
 }
 
@@ -901,6 +1036,7 @@ fn a_held_queue_lock_never_delays_git() {
         start.elapsed()
     );
     e.git(&repo, &["checkout", "-q", "-b", "feature"]);
+    settle();
     drop(held);
     assert_eq!(e.queue().len(), 0, "nothing was appended while it was held");
 }
@@ -912,6 +1048,8 @@ fn exclude_and_include_round_trip() {
     let repo = e.repo("repo");
     let tracked = e.json_in(&repo, &["hooks", "track", "."]);
     assert_eq!(tracked["global"], "covered");
+    let name = e.name();
+    let enabled = format!("hook.{name}.enabled");
     let local = |key: &str| {
         e.git_raw(&repo, &["config", "--local", "--get", key])
             .stdout
@@ -919,10 +1057,14 @@ fn exclude_and_include_round_trip() {
 
     let excluded = e.json_in(&repo, &["hooks", "exclude", "."]);
     assert_eq!(excluded["global"], "excluded");
-    assert_eq!(local("hook.mac-apfs-tool.enabled"), b"false\n");
-    assert_eq!(local("mac-apfs-tool.excluded"), b"true\n");
+    assert_eq!(local(&enabled), b"false\n");
+    assert_eq!(
+        local("mac-apfs-tool.excluded"),
+        format!("{name}\n").as_bytes()
+    );
     assert!(!marker(&repo).exists());
     e.git(&repo, &["checkout", "-q", "-b", "feature"]);
+    settle();
     assert!(!marker(&repo).exists());
     assert_eq!(
         e.queue().len(),
@@ -936,12 +1078,12 @@ fn exclude_and_include_round_trip() {
 
     let included = e.json_in(&repo, &["hooks", "include", "."]);
     assert_eq!(included["global"], "covered");
-    assert!(local("hook.mac-apfs-tool.enabled").is_empty());
+    assert!(local(&enabled).is_empty());
     assert!(local("mac-apfs-tool.excluded").is_empty());
     assert!(marker(&repo).is_file());
     age(&marker(&repo));
     e.git(&repo, &["checkout", "-q", "-b", "second"]);
-    assert!(touched(&marker(&repo)));
+    assert!(touched_soon(&marker(&repo)));
 }
 
 #[test]
@@ -949,25 +1091,84 @@ fn a_users_own_enabled_false_is_preserved() {
     let e = Env::new();
     e.install();
     let repo = e.repo("repo");
-    e.git(
-        &repo,
-        &["config", "--local", "hook.mac-apfs-tool.enabled", "false"],
-    );
+    let enabled = e.key("enabled");
+    e.git(&repo, &["config", "--local", &enabled, "false"]);
     assert_eq!(
         e.json_in(&repo, &["hooks", "status", "."])["global"],
         "user-disabled"
     );
     let out = e.json_in(&repo, &["hooks", "include", "."]);
     assert_eq!(out["global"], "user-disabled");
-    assert_eq!(
-        e.git(&repo, &["config", "--local", "hook.mac-apfs-tool.enabled"]),
-        "false\n"
+    assert_eq!(e.git(&repo, &["config", "--local", &enabled]), "false\n");
+    // Excluding on top of it writes nothing: no tag is made, so nothing that
+    // include does later can erase the user's own setting.
+    let out = e.json_in(&repo, &["hooks", "exclude", "."]);
+    assert_eq!(out["global"], "user-disabled");
+    assert!(
+        e.git_raw(&repo, &["config", "--local", "mac-apfs-tool.excluded"])
+            .stdout
+            .is_empty()
     );
-    // Excluding on top of it and including again keeps the tagged state clean.
+    let out = e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(out["global"], "user-disabled");
+    assert_eq!(e.git(&repo, &["config", "--local", &enabled]), "false\n");
+}
+
+#[test]
+fn include_leaves_a_changed_or_foreign_exclusion_alone() {
+    let e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let enabled = e.key("enabled");
+    let tag = || {
+        e.git_raw(&repo, &["config", "--local", "mac-apfs-tool.excluded"])
+            .stdout
+    };
     e.json_in(&repo, &["hooks", "exclude", "."]);
+    // The user turned the hook back on by hand: the tag is no longer ours to
+    // act on, and nothing is deleted.
+    e.git(&repo, &["config", "--local", &enabled, "true"]);
+    e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(e.git(&repo, &["config", "--local", &enabled]), "true\n");
+    assert_eq!(tag(), format!("{}\n", e.name()).as_bytes());
+
+    // A tag from somewhere else (the earlier fixed `true`) is not ours either.
+    e.git(&repo, &["config", "--local", &enabled, "false"]);
+    e.git(
+        &repo,
+        &["config", "--local", "mac-apfs-tool.excluded", "true"],
+    );
+    let out = e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(out["global"], "user-disabled");
+    assert_eq!(e.git(&repo, &["config", "--local", &enabled]), "false\n");
+    assert_eq!(tag(), b"true\n");
+}
+
+#[test]
+fn a_failed_tag_write_rolls_the_exclusion_back() {
+    let mut e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let enabled = e.key("enabled");
+    e.git(&repo, &["config", "--local", &enabled, "true"]);
+    e.wrapper(
+        "tag",
+        "case \"$*\" in *mac-apfs-tool.excluded*) echo boom >&2; exit 1;; esac",
+    );
+    let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
+    fails(&out, "boom");
     assert_eq!(
-        e.json_in(&repo, &["hooks", "include", "."])["global"],
-        "covered"
+        e.git(&repo, &["config", "--local", &enabled]),
+        "true\n",
+        "the previous value is restored"
+    );
+    e.git(&repo, &["config", "--local", "--unset", &enabled]);
+    fails(&e.cli_in(&repo, &["hooks", "exclude", "."]), "boom");
+    assert!(
+        e.git_raw(&repo, &["config", "--local", &enabled])
+            .stdout
+            .is_empty(),
+        "nothing is left behind"
     );
 }
 
@@ -983,15 +1184,7 @@ fn a_worktree_scoped_override_makes_coverage_partial() {
         "covered"
     );
     e.git(&repo, &["config", "extensions.worktreeConfig", "true"]);
-    e.git(
-        &repo,
-        &[
-            "config",
-            "--worktree",
-            "hook.mac-apfs-tool.enabled",
-            "false",
-        ],
-    );
+    e.git(&repo, &["config", "--worktree", &e.key("enabled"), "false"]);
     let inspect = e.json_in(&repo, &["repo", "inspect", "."]);
     assert_eq!(inspect["global"], "partial");
     assert_eq!(inspect["trees"].as_array().unwrap().len(), 2);
@@ -1002,10 +1195,7 @@ fn a_local_override_of_the_command_is_not_reported_as_covered() {
     let e = Env::new();
     e.install();
     let repo = e.repo("repo");
-    e.git(
-        &repo,
-        &["config", "--local", "hook.mac-apfs-tool.command", "true"],
-    );
+    e.git(&repo, &["config", "--local", &e.key("command"), "true"]);
     assert_eq!(
         e.json_in(&repo, &["repo", "inspect", "."])["global"],
         "unknown"
@@ -1137,4 +1327,542 @@ fn repository_json_gains_only_the_global_field() {
     let local = e.json_in(&repo, &["hooks", "install", "."]);
     assert!(local.get("global").is_none());
     assert_eq!(local["hooks"], "installed");
+}
+
+// ------------------------------------------------------------ review fixes
+
+#[test]
+fn git_configuration_in_the_environment_never_reaches_the_probe_or_the_user_file() {
+    let e = Env::new();
+    let user = e.root.join("user.cfg");
+    fs::write(&user, "[user]\n\tname = keep\n").unwrap();
+    let evil = e.root.join("evil-ran");
+    let touch = format!("touch '{}'", evil.display());
+    let run = |args: &[&str]| {
+        e.cmd(BIN, &e.root)
+            .args(args)
+            .env("GIT_CONFIG", &user)
+            .env("GIT_CONFIG_COUNT", "2")
+            .env("GIT_CONFIG_KEY_0", "hook.evil.command")
+            .env("GIT_CONFIG_VALUE_0", &touch)
+            .env("GIT_CONFIG_KEY_1", "hook.evil.event")
+            .env("GIT_CONFIG_VALUE_1", "post-checkout")
+            .env(
+                "GIT_CONFIG_PARAMETERS",
+                format!("'hook.evil2.command'='{touch}' 'hook.evil2.event'='post-checkout'"),
+            )
+            .env("GIT_DIR", e.root.join("nowhere"))
+            .env("GIT_WORK_TREE", e.root.join("nowhere"))
+            .output()
+            .unwrap()
+    };
+    let status: Value = serde_json::from_str(&ok(run(&["hooks", "global", "status"]))).unwrap();
+    assert_eq!(status["state"], "missing", "{status}");
+    assert_eq!(
+        fs::read_to_string(&user).unwrap(),
+        "[user]\n\tname = keep\n"
+    );
+    assert!(
+        !evil.exists(),
+        "a hook from the environment ran in the probe"
+    );
+
+    // Installing under the same environment writes only the destination.
+    let dest = status["destination"].as_str().unwrap();
+    let out = run(&["hooks", "global", "install", "--destination", dest]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&ok(out)).unwrap()["state"],
+        "installed"
+    );
+    assert_eq!(
+        fs::read_to_string(&user).unwrap(),
+        "[user]\n\tname = keep\n"
+    );
+    assert!(!evil.exists());
+}
+
+#[test]
+fn a_destination_that_aliases_the_fragment_is_never_written() {
+    let mut e = Env::new();
+    fs::create_dir(&e.data).unwrap();
+    fs::set_permissions(&e.data, fs::Permissions::from_mode(0o700)).unwrap();
+    let mine = "[user]\n\tname = keep\n";
+    let refused = |e: &Env, file: &Path| {
+        assert_eq!(e.status()["state"], "conflict");
+        let dest = e.destination();
+        for action in ["install", "remove"] {
+            let out = e.cli(&["hooks", "global", action, "--destination", &dest]);
+            assert!(!out.status.success(), "{out:?}");
+        }
+        assert!(!e.cli(&["hooks", "global", "repair"]).status.success());
+        assert_eq!(fs::read_to_string(file).unwrap(), mine);
+    };
+
+    // GIT_CONFIG_GLOBAL is the fragment itself.
+    fs::write(e.fragment(), mine).unwrap();
+    e.gc = e.fragment();
+    let reasons = e.status()["reasons"].to_string();
+    assert!(reasons.contains("data directory"), "{reasons}");
+    refused(&e, &e.fragment());
+
+    // Anywhere inside the data directory.
+    let inside = e.data.join("inside.cfg");
+    fs::write(&inside, mine).unwrap();
+    e.gc = inside.clone();
+    refused(&e, &inside);
+
+    // A symlink somewhere else that leads to the fragment.
+    let link = e.root.join("link.cfg");
+    symlink(e.fragment(), &link).unwrap();
+    e.gc = link;
+    refused(&e, &e.fragment());
+    assert!(
+        e.status()["destination_target"]
+            .as_str()
+            .unwrap()
+            .ends_with("git-hook.gitconfig")
+    );
+}
+
+#[test]
+fn a_file_at_the_fragment_path_that_is_not_ours_is_never_replaced_or_deleted() {
+    let e = Env::new();
+    fs::create_dir(&e.data).unwrap();
+    fs::set_permissions(&e.data, fs::Permissions::from_mode(0o700)).unwrap();
+    let dest = e.destination();
+    let install = || e.cli(&["hooks", "global", "install", "--destination", &dest]);
+
+    // Somebody else's file.
+    fs::write(e.fragment(), "mine\n").unwrap();
+    assert_eq!(e.status()["state"], "conflict");
+    fails(&install(), "conflict");
+    assert_eq!(fs::read(e.fragment()).unwrap(), b"mine\n");
+    assert!(!e.gc.exists());
+    ok(e.remove());
+    assert_eq!(
+        fs::read(e.fragment()).unwrap(),
+        b"mine\n",
+        "no registration"
+    );
+
+    // A symlink: it is not replaced and its target is not touched.
+    fs::remove_file(e.fragment()).unwrap();
+    let victim = e.root.join("victim");
+    fs::write(&victim, "keep").unwrap();
+    symlink(&victim, e.fragment()).unwrap();
+    fails(&install(), "conflict");
+    ok(e.remove());
+    assert_eq!(fs::read(&victim).unwrap(), b"keep");
+    assert!(fs::symlink_metadata(e.fragment()).unwrap().is_symlink());
+    fs::remove_file(e.fragment()).unwrap();
+
+    // A hard-linked file with our header is refused as well.
+    let header =
+        "# mac-apfs-tool: managed global Git hook. Do not edit; the app rewrites this file.\n";
+    fs::write(e.fragment(), header).unwrap();
+    fs::hard_link(e.fragment(), e.root.join("other-name")).unwrap();
+    fails(&install(), "conflict");
+    fs::remove_file(e.root.join("other-name")).unwrap();
+
+    // With our header it is ours, but still not deleted while unregistered.
+    ok(e.remove());
+    assert!(e.fragment().exists());
+    assert_eq!(install_state(&install()), "installed");
+    assert!(
+        fs::read_to_string(e.fragment())
+            .unwrap()
+            .contains("command")
+    );
+}
+
+fn install_state(out: &Output) -> String {
+    let value: Value = serde_json::from_slice(&out.stdout).unwrap();
+    value["state"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn a_retargeted_symlink_is_refused_and_writes_go_to_the_pinned_target() {
+    let e = Env::new();
+    let first = e.root.join("first.cfg");
+    let second = e.root.join("second.cfg");
+    fs::write(&first, "").unwrap();
+    fs::write(&second, "").unwrap();
+    symlink(&first, &e.gc).unwrap();
+    let status = e.status();
+    assert_eq!(status["destination_target"], first.to_str().unwrap());
+    let dest = status["destination"].as_str().unwrap().to_string();
+
+    fs::remove_file(&e.gc).unwrap();
+    symlink(&second, &e.gc).unwrap();
+    for action in ["install", "remove"] {
+        let out = e.cli(&[
+            "hooks",
+            "global",
+            action,
+            "--destination",
+            &dest,
+            "--target",
+            first.to_str().unwrap(),
+        ]);
+        fails(&out, "target changed");
+    }
+    assert_eq!(fs::read(&first).unwrap(), b"");
+    assert_eq!(fs::read(&second).unwrap(), b"");
+    assert!(!e.fragment().exists());
+
+    let out = e.cli(&[
+        "hooks",
+        "global",
+        "install",
+        "--destination",
+        &dest,
+        "--target",
+        second.to_str().unwrap(),
+    ]);
+    assert_eq!(install_state(&out), "installed");
+    assert!(
+        fs::read_to_string(&second)
+            .unwrap()
+            .contains(e.fragment().to_str().unwrap())
+    );
+    assert_eq!(fs::read(&first).unwrap(), b"");
+    assert!(fs::symlink_metadata(&e.gc).unwrap().is_symlink());
+    let out = e.cli(&[
+        "hooks",
+        "global",
+        "remove",
+        "--destination",
+        &dest,
+        "--target",
+        second.to_str().unwrap(),
+    ]);
+    assert_eq!(install_state(&out), "missing");
+    assert!(!fs::read_to_string(&second).unwrap().contains("include"));
+}
+
+#[test]
+fn a_repo_local_hook_with_the_old_fixed_name_does_not_break_checkouts() {
+    let e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    e.git(
+        &repo,
+        &["config", "--local", "hook.mac-apfs-tool.command", "false"],
+    );
+    e.json_in(&repo, &["hooks", "track", "."]);
+    age(&marker(&repo));
+    let out = e.git_raw(&repo, &["checkout", "-q", "-b", "feature"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(touched_soon(&marker(&repo)));
+    assert_eq!(
+        e.json_in(&repo, &["repo", "inspect", "."])["global"],
+        "covered"
+    );
+}
+
+#[test]
+fn the_hook_name_survives_remove_and_reinstall_with_its_exclusions() {
+    let e = Env::new();
+    let name = e.install()["name"].as_str().unwrap().to_string();
+    let repo = e.repo("repo");
+    e.json_in(&repo, &["hooks", "track", "."]);
+    assert_eq!(
+        e.json_in(&repo, &["hooks", "exclude", "."])["global"],
+        "excluded"
+    );
+    ok(e.remove());
+    assert_eq!(e.install()["name"], name.as_str());
+    assert_eq!(
+        e.json_in(&repo, &["repo", "inspect", "."])["global"],
+        "excluded"
+    );
+    assert_eq!(
+        e.git(&repo, &["config", "--local", "mac-apfs-tool.excluded"]),
+        format!("{name}\n")
+    );
+    // A damaged id is reported and never silently replaced.
+    fs::write(e.data.join("hook-id"), "nonsense\n").unwrap();
+    assert_eq!(e.status()["state"], "conflict");
+}
+
+#[test]
+fn a_legacy_fixed_name_elsewhere_is_reported_as_a_conflict() {
+    let e = Env::new();
+    e.install();
+    let other = e.root.join("legacy.cfg");
+    fs::write(&other, "[hook \"mac-apfs-tool\"]\n\tevent = pre-push\n").unwrap();
+    e.git(
+        &e.root,
+        &[
+            "config",
+            "--global",
+            "--add",
+            "include.path",
+            other.to_str().unwrap(),
+        ],
+    );
+    let status = e.status();
+    assert_eq!(status["state"], "conflict");
+    assert!(status["reasons"].to_string().contains("earlier version"));
+}
+
+#[test]
+fn a_malformed_fragment_is_stale_and_can_be_repaired_or_removed() {
+    let e = Env::new();
+    e.install();
+    let good = fs::read(e.fragment()).unwrap();
+    let garbage = "[hook \"x\n\tcommand = =\n[[[\n";
+    fs::write(e.fragment(), garbage).unwrap();
+    let status = e.status();
+    assert_eq!(status["state"], "stale", "{status}");
+    assert!(!status["reasons"].as_array().unwrap().is_empty());
+    assert_eq!(e.json(&["hooks", "global", "repair"])["state"], "installed");
+    assert_eq!(fs::read(e.fragment()).unwrap(), good);
+
+    fs::write(e.fragment(), garbage).unwrap();
+    let removed: Value = serde_json::from_str(&ok(e.remove())).unwrap();
+    assert_eq!(removed["state"], "missing");
+    assert!(!e.fragment().exists());
+    assert!(!fs::read_to_string(&e.gc).unwrap().contains("include"));
+}
+
+#[test]
+fn repair_and_remove_work_when_git_lacks_named_hooks() {
+    let mut e = Env::new();
+    e.install();
+    let good = fs::read(e.fragment()).unwrap();
+    e.wrapper("nohooks", "if [ \"$1\" = hook ]; then exit 1; fi");
+    assert_eq!(e.status()["state"], "unsupported");
+    fs::write(e.fragment(), "outdated\n").unwrap();
+    let repaired = e.json(&["hooks", "global", "repair"]);
+    assert_eq!(repaired["state"], "unsupported");
+    assert_eq!(fs::read(e.fragment()).unwrap(), good);
+    fs::write(e.fragment(), "[[[\n").unwrap();
+    ok(e.remove());
+    assert!(!e.fragment().exists());
+    assert!(!fs::read_to_string(&e.gc).unwrap().contains("include"));
+}
+
+#[test]
+fn a_second_include_route_is_a_conflict_and_removal_keeps_the_fragment() {
+    let e = Env::new();
+    e.install();
+    let fragment = e.fragment();
+    let other = e.root.join("other.cfg");
+    fs::write(
+        &other,
+        format!("[include]\n\tpath = {}\n", fragment.display()),
+    )
+    .unwrap();
+    e.git(
+        &e.root,
+        &[
+            "config",
+            "--global",
+            "--add",
+            "include.path",
+            other.to_str().unwrap(),
+        ],
+    );
+    let status = e.status();
+    assert_eq!(status["state"], "conflict", "{status}");
+    assert!(status["reasons"].to_string().contains("more than once"));
+    fails(
+        &e.cli(&[
+            "hooks",
+            "global",
+            "install",
+            "--destination",
+            &e.destination(),
+        ]),
+        "conflict",
+    );
+
+    let removed: Value = serde_json::from_str(&ok(e.remove())).unwrap();
+    assert_eq!(removed["state"], "conflict");
+    assert!(fragment.exists(), "another file still includes it");
+    let config = fs::read_to_string(&e.gc).unwrap();
+    assert!(!config.contains("git-hook.gitconfig"), "{config}");
+    assert!(config.contains("other.cfg"));
+}
+
+#[test]
+fn git_does_not_wait_for_the_hook_process() {
+    let e = Env::new();
+    let status = e.install();
+    let exe = status["executable"].as_str().unwrap();
+    let slow = e.root.join("slow.sh");
+    let log = e.root.join("slow.log");
+    script(
+        &slow,
+        &format!("sleep 2\necho done >> '{}'\n", log.display()),
+    );
+    let fragment = fs::read_to_string(e.fragment()).unwrap();
+    fs::write(e.fragment(), fragment.replace(exe, slow.to_str().unwrap())).unwrap();
+    let repo = e.repo("repo");
+    let start = Instant::now();
+    let out = e.git_raw(&repo, &["checkout", "-q", "-b", "feature"]);
+    let elapsed = start.elapsed();
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    assert!(
+        elapsed < Duration::from_millis(1500),
+        "git waited {elapsed:?} for the hook (and for its pipes)"
+    );
+    assert!(!log.exists(), "the hook is still running");
+    assert!(wait_for(|| log.exists()), "the detached hook never ran");
+}
+
+#[test]
+fn a_symlinked_git_directory_and_a_newline_in_commondir_still_notify() {
+    let e = Env::new();
+    e.install();
+    let run = |repo: &Path| {
+        let out = e
+            .cmd(BIN, repo)
+            .args(["hook", "a", "b", "1"])
+            .env("MAC_APFS_TOOL_HOOK", "global")
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
+    };
+
+    // `.git` is a symlink to a directory elsewhere, which Git accepts.
+    let linked = e.repo("symlinked");
+    let store = e.root.join("store");
+    fs::create_dir(&store).unwrap();
+    fs::rename(linked.join(".git"), store.join("gitdir")).unwrap();
+    symlink(store.join("gitdir"), linked.join(".git")).unwrap();
+    e.git(&linked, &["status", "-s"]);
+    // Git reports the directory behind such a `.git` as the repository, which
+    // the app's own repository loading does not take, so opt in by hand.
+    let marker = store.join("gitdir/mac-apfs-tool-worktrees-changed");
+    fs::write(&marker, "").unwrap();
+    age(&marker);
+    run(&linked);
+    assert!(touched(&marker), "the symlinked .git was not followed");
+    age(&marker);
+    e.git(&linked, &["checkout", "-q", "-b", "feature"]);
+    assert!(touched_soon(&marker));
+
+    // A repository whose path has a newline: the linked worktree's `.git`
+    // file and an absolute `commondir` both hold it.
+    let main = e.repo("main\nrepo");
+    e.json_in(&main, &["hooks", "track", "."]);
+    e.git(
+        &main,
+        &["worktree", "add", "-q", "-b", "wt", "../linked-wt"],
+    );
+    let worktree = e.root.join("linked-wt");
+    let admin = main.join(".git/worktrees/linked-wt");
+    fs::write(
+        admin.join("commondir"),
+        format!("{}\n", main.join(".git").display()),
+    )
+    .unwrap();
+    let common = e.git(
+        &worktree,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    );
+    assert_eq!(
+        common.trim_end_matches('\n'),
+        main.join(".git").to_str().unwrap()
+    );
+    settle();
+    let marker = main.join(".git/mac-apfs-tool-worktrees-changed");
+    age(&marker);
+    run(&worktree);
+    assert!(touched(&marker), "the newline in the paths was cut");
+    age(&marker);
+    run(&main);
+    assert!(touched(&marker));
+}
+
+#[test]
+fn a_foreign_global_key_does_not_open_the_track_gate_and_track_takes_the_lock() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    // Keys of the old fixed name and of an unrelated hook with our prefix.
+    e.git(
+        &e.root,
+        &["config", "--global", "hook.mac-apfs-tool.event", "pre-push"],
+    );
+    assert_eq!(e.status()["state"], "conflict");
+    fails(&e.cli_in(&repo, &["hooks", "track", "."]), "not installed");
+    assert!(!marker(&repo).exists());
+
+    // After an install and a removal, a foreign key with our name is still
+    // not a registration.
+    e.git(
+        &e.root,
+        &["config", "--global", "--unset", "hook.mac-apfs-tool.event"],
+    );
+    e.install();
+    ok(e.remove());
+    e.git(&e.root, &["config", "--global", &e.key("command"), "true"]);
+    assert_eq!(e.status()["state"], "conflict");
+    fails(&e.cli_in(&repo, &["hooks", "track", "."]), "not installed");
+    assert!(!marker(&repo).exists());
+    e.git(
+        &e.root,
+        &["config", "--global", "--unset", &e.key("command")],
+    );
+
+    // The app lock is held through the check and the marker change.
+    e.install();
+    let held = File::create(e.data.join("hooks.lock")).unwrap();
+    held.lock().unwrap();
+    for action in ["track", "untrack"] {
+        fails(
+            &e.cli_in(&repo, &["hooks", action, "."]),
+            "Another operation is in progress",
+        );
+    }
+    assert!(!marker(&repo).exists());
+    drop(held);
+    e.json_in(&repo, &["hooks", "track", "."]);
+    assert!(marker(&repo).is_file());
+}
+
+#[test]
+fn enabled_is_read_like_git_and_a_moved_executable_makes_coverage_stale() {
+    let e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let enabled = e.key("enabled");
+    for value in ["FALSE", "Off", "no", "0", ""] {
+        e.git(&e.root, &["config", "--global", &enabled, value]);
+        assert_eq!(e.status()["state"], "disabled", "enabled={value:?}");
+        assert_eq!(
+            e.json_in(&repo, &["repo", "inspect", "."])["global"],
+            "user-disabled"
+        );
+    }
+    for value in ["TRUE", "On", "1", "banana"] {
+        e.git(&e.root, &["config", "--global", &enabled, value]);
+        assert_eq!(e.status()["state"], "installed", "enabled={value:?}");
+    }
+    e.git(&e.root, &["config", "--global", "--unset", &enabled]);
+
+    // The executable that installed the hook is moved away.
+    let bin_dir = e.root.join("bin");
+    fs::create_dir(&bin_dir).unwrap();
+    let copy = bin_dir.join("mac-apfs-tool");
+    fs::copy(BIN, &copy).unwrap();
+    ok(e.install_with(copy.to_str().unwrap()));
+    // The installed command is ours and its executable still runs.
+    assert_eq!(
+        e.status()["state"],
+        "stale",
+        "this binary writes another path"
+    );
+    let inspect = || e.json_in(&repo, &["repo", "inspect", "."])["global"].clone();
+    assert_eq!(inspect(), "covered");
+    let moved = bin_dir.join("moved");
+    fs::rename(&copy, &moved).unwrap();
+    assert_eq!(inspect(), "stale", "the executable is gone");
+    assert_eq!(e.status()["state"], "stale");
+    assert_eq!(e.json(&["hooks", "global", "repair"])["state"], "installed");
+    assert_eq!(inspect(), "covered");
 }
