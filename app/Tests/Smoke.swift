@@ -474,8 +474,18 @@ struct Smoke {
         precondition(store.globalError == nil && store.errors.isEmpty, "\(store.errors)")
         precondition(store.repos[0].global == .partial && FileManager.default.fileExists(atPath: store.repos[0].signal),
                      "the partly excluded repository was not tracked on install")
+        // A hook file that is no longer the app's is kept on removal, and the app
+        // says so instead of a plain success.
+        try Data("[user]\n\tname = someone\n".utf8).write(to: URL(fileURLWithPath: store.globalHook!.fragment))
+        await store.loadGlobal()
         await store.removeGlobal()
-        precondition(store.globalHook?.state == .missing)
+        // The include is gone; the foreign file at the fragment path is a
+        // conflict the card lists, so no success is announced.
+        precondition(store.globalHook?.state == .conflict && store.hookActivity == nil,
+                     "\(String(describing: store.globalHook?.state)) \(store.hookActivity ?? "")")
+        precondition(!((try? String(contentsOfFile: config, encoding: .utf8))?.contains(store.globalHook!.fragment) ?? false))
+        precondition(store.globalError?.contains("não é do app") == true, store.globalError ?? "no note")
+        store.globalError = nil
 
         // A failed status is an error, not "missing".
         let broken = Store(native: Native(tool: base.appendingPathComponent("absent"), environment: environment),

@@ -953,6 +953,7 @@ final class Store: ObservableObject {
         globalGeneration += 1   // an older status must not replace this result
         var failures = 0
         var failure: String?
+        var notes: [String] = []
         do {
             // The CLI refuses when the destination or its resolved target changed
             // since this status. The target is always pinned (a regular file is
@@ -960,8 +961,13 @@ final class Store: ObservableObject {
             let arguments = action == .repair ? ["hooks", "global", "repair"]
                 : ["hooks", "global", action.rawValue, "--destination", status.destination,
                    "--target", status.destinationTarget ?? status.destination]
-            globalHook = try await native.request(arguments, as: GlobalHook.self)
+            let response = try await native.request(arguments, as: GlobalHook.self)
+            globalHook = response
             globalError = nil
+            // What the action itself reported (say, a hook file kept because it
+            // is not the app's, which Git may still read through another
+            // include). The status read afterwards does not repeat it.
+            notes = response.reasons
             for repo in repos {
                 guard let i = repos.firstIndex(where: { $0.id == repo.id }) else { continue }
                 do {
@@ -996,6 +1002,11 @@ final class Store: ObservableObject {
             globalError = failure
             return
         }
+        let shown = globalHook?.state == .conflict ? globalHook?.reasons ?? [] : []
+        let unshown = notes.filter { !shown.contains($0) }
+        if !unshown.isEmpty { globalError = unshown.joined(separator: " ") }
+        // A conflict left behind is not a success: the card lists its reasons.
+        guard globalHook?.state != .conflict else { return }
         let done = switch action {
         case .install: "Hook global ativado"
         case .remove: "Hook global removido"
