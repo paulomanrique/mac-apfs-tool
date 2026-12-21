@@ -118,14 +118,22 @@ line in the file `git config --global` writes (a symlink shows its target).
 A failed status is shown as an error, never as "missing". Installing and
 removing pass the destination from the last status, and the CLI refuses when it
 changed. Activating also tracks every added repository (a per-repository
-failure is listed and does not undo the installation). Removing does not
-untrack. Adding a repository while the hook is installed tracks it too, except
-one that is excluded or disabled in its own configuration.
+failure is listed and does not undo the installation). Both commands always
+pass `--target`: the status's `destination_target`, or the destination when the
+status has none. Removing does not untrack. The app reads the status before it
+adds the first folder (at launch and in the wizard), and whenever a status says
+the hook is installed it registers every repository that has no marker yet,
+except one that is excluded or disabled in its own configuration. Forgetting a
+repository untracks it in the background; adding the same folder again waits for
+that, so the new marker is never removed afterwards.
 
 With the hook installed, each repository row shows its coverage (**Coberto pelo
 hook global**, **Excluído**, **Desativado na configuração do repositório**,
 **Cobertura parcial nas worktrees**, **Fora do hook global**) and offers
-**Excluir do hook global** or **Incluir**. The overview shows **Hooks ativos**
+**Incluir** whenever the app's exclusion is registered (`excluded_by_app`, even
+when the coverage is partial), or **Excluir do hook global** for a repository
+that is not excluded and is covered or partly covered. A disabled hook's
+explanation names the key from the status (`hook.<name>.enabled`). The overview shows **Hooks ativos**
 for a repository covered by either kind of hook, and the attention dot in
 the sidebar only for repositories covered by neither. A CLI that does not
 report `global` leaves the coverage unknown.
@@ -134,7 +142,11 @@ report `global` leaves the coverage unknown.
 nor ignored: **Adicionar** adds the folder (and removes it from the queue),
 **Ignorar** remembers its common directory in the app preferences
 (`ignoredDiscoveries`) and removes it from the queue, **Limpar** empties the
-queue. **Mostrar ignorados novamente** clears the ignored list. Forgetting a
+queue. Before adding, the app runs `repo inspect` on the folder and requires
+the same common directory the record names; otherwise nothing is added or
+tracked, the record is dropped and a message says so. Only the newest read of
+the queue is shown (an older answer never brings back rows a clear removed),
+and a failed read, drop or clear is reported under the card. **Mostrar ignorados novamente** clears the ignored list. Forgetting a
 repository also ignores it, and asks the CLI to untrack it (best effort).
 Repositories with non-UTF-8 paths are not listed. The queue is kept only on
 this Mac.
@@ -142,10 +154,15 @@ this Mac.
 The hook only signals. When a refresh finds a worktree the app has not seen
 before in a known repository, and that repository has duplicate bytes, a card
 offers **Compartilhar arquivos…**, which opens the usual consolidation
-confirmation (nothing changes until it is confirmed). **Dispensar** marks the
-new worktrees as seen. The worktrees seen so far are kept per repository in
-`knownWorktrees`; the first time a repository is seen, nothing is offered. A
-new worktree without duplicates is marked as seen quietly.
+confirmation (nothing changes until it is confirmed, and cancelling keeps the
+offer). **Dispensar** marks the new worktrees as seen, and so does a
+consolidation of that repository that runs. The offer is shown only while the
+repository's latest refresh succeeded with measurements. The worktrees seen so
+far are kept per repository in `knownWorktrees` and follow the current
+inventory after each successful inspect or scan: a path that vanished is
+forgotten, so a worktree recreated there is offered again. The first time a
+repository is seen, nothing is offered. A new worktree without duplicates is
+marked as seen quietly.
 
 ## Tests
 
@@ -160,9 +177,12 @@ real checkout, ignore and adopt, forget, remove), checks discovery filtering
 and the new-worktree offers, and then renders the native views to
 `target/mac-apfs-tool-*.png`, including the `global-*` screens.
 
-Every call to the built CLI in the smoke test runs with `GIT_CONFIG_GLOBAL`,
-`GIT_CONFIG_NOSYSTEM=1`, `HOME`, `XDG_CONFIG_HOME` and `MAC_APFS_TOOL_DATA_DIR`
-pointing into a temporary directory (`Native(tool:environment:)`, used only by
-tests), so the real Git configuration and the real app data are never read or
-written. The screens use fixture paths only. Run `cargo test --release --locked`
+Every Git and CLI call in the smoke test (fixture setup in `test.sh` and in
+Swift included) runs with every inherited `GIT_*` variable removed, and with
+`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM=1`, `HOME`, `XDG_CONFIG_HOME` and
+`MAC_APFS_TOOL_DATA_DIR` pointing into one temporary directory
+(`Native(tool:environment:)` and `Smoke.git`, used only by tests), so a caller's
+`GIT_DIR` or `GIT_CONFIG_COUNT` cannot redirect Git, and the real Git
+configuration and the real app data are never read or written. The hook runs
+detached, so the checks wait (at most 5 s) for its marker and discovery record. The screens use fixture paths only. Run `cargo test --release --locked`
 on APFS for the CLI integration tests.

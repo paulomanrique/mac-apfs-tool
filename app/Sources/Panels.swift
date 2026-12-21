@@ -22,6 +22,21 @@ extension Coverage {
     }
 }
 
+extension Repo {
+    enum CoverageButton { case include, exclude }
+
+    // "Incluir" whenever the app's own exclusion is registered, whatever the
+    // coverage says (a partial one for example); "Excluir do hook global" only
+    // for a repository that is not excluded and is covered, fully or partly.
+    var coverageButton: CoverageButton? {
+        if excludedByApp { return .include }
+        switch global ?? .unknown {
+        case .covered, .partial: return .exclude
+        default: return nil
+        }
+    }
+}
+
 // The opt-in global hook: state, what installing writes, and its actions.
 struct GlobalHookCard: View {
     @ObservedObject var store: Store
@@ -42,16 +57,22 @@ struct GlobalHookCard: View {
         }
     }
 
-    private var body_: String? {
-        switch store.globalHook?.state {
+    // The explanation under the state. A disabled hook names the key from the
+    // status (`hook.<name>.enabled`); without a name the sentence leaves it out.
+    static func description(_ hook: GlobalHook?) -> String? {
+        if hook?.state == .disabled {
+            if let name = hook?.name, !name.isEmpty {
+                return "O hook está instalado, mas hook.\(name).enabled=false na sua configuração do Git o mantém desativado."
+            }
+            return "O hook está instalado, mas uma configuração do Git com enabled=false o mantém desativado."
+        }
+        return switch hook?.state {
         case .missing:
             "Um único hook avisa o mac-apfs-tool sobre checkouts, merges e novas worktrees em qualquer repositório, inclusive as criadas por outras ferramentas. Ele só sinaliza; nunca altera seus arquivos. Repositórios ainda não adicionados ficam listados apenas neste Mac."
         case .installed:
             "O Git avisa o mac-apfs-tool sobre checkouts, merges e novas worktrees em qualquer repositório. Ele só sinaliza; nunca altera seus arquivos."
         case .stale:
             "O arquivo do hook não corresponde a este app ou foi removido. Repare para restaurá-lo."
-        case .disabled:
-            "O hook está instalado, mas hook.mac-apfs-tool.enabled=false na sua configuração do Git o mantém desativado."
         case .unsupported:
             "Requer Git com hooks nomeados (2.54 ou mais recente). Use os hooks por repositório abaixo."
         default: nil
@@ -76,7 +97,7 @@ struct GlobalHookCard: View {
                 Text(state.text).font(.callout).foregroundStyle(state.tint)
                     .lineLimit(1).minimumScaleFactor(0.85)
             }
-            if let text = body_ {
+            if let text = Self.description(hook) {
                 Text(text).font(.callout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             }
             if let hook, hook.state == .unsupported, let version = hook.gitVersion {
@@ -92,7 +113,9 @@ struct GlobalHookCard: View {
             if let hook, hook.state != .unsupported, hook.state != .other, !hook.destination.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     line("Grava uma linha include.path em", hook.destination)
-                    if let target = hook.destinationTarget { line("→", target) }
+                    // The status always names the resolved file; show it only when
+                    // it differs (a symlink).
+                    if let target = hook.destinationTarget, target != hook.destination { line("→", target) }
                 }
             }
             if let error = store.globalError {
@@ -213,12 +236,16 @@ struct Setup: View {
                                         Label(coverage.label, systemImage: coverage.symbol)
                                             .foregroundStyle(coverage.tint).lineLimit(1)
                                         Spacer()
-                                        if coverage == .covered || coverage == .partial {
-                                            Button("Excluir do hook global") { Task { await store.exclude(repo) } }
-                                                .buttonStyle(ActionStyle())
-                                        } else if coverage == .excluded {
+                                        // An exclusion the app registered can always be undone,
+                                        // whatever the coverage says (partial, for one).
+                                        switch repo.coverageButton {
+                                        case .include:
                                             Button("Incluir") { Task { await store.include(repo) } }
                                                 .buttonStyle(ActionStyle())
+                                        case .exclude:
+                                            Button("Excluir do hook global") { Task { await store.exclude(repo) } }
+                                                .buttonStyle(ActionStyle())
+                                        case nil: EmptyView()
                                         }
                                     }
                                 }
@@ -243,6 +270,12 @@ struct Setup: View {
                                 }
                             }
                         }.padding(14).background(Color.white.opacity(0.055),in:.rect(cornerRadius:12))
+                    }
+                    if !folders, let error = store.discoveryError {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.caption).foregroundStyle(Color.amber).lineLimit(3)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if !folders && !store.visibleDiscoveries.isEmpty { DiscoveredSection(store: store) }
                     if folders || !wizard {

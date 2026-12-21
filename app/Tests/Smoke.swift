@@ -18,9 +18,11 @@ struct Smoke {
     // Fixture repositories live under /projects, never under a real path. `trees`
     // lists extra or replacement worktree paths; `potential` is per tree.
     static func repoJSON(_ name: String, omitted: Int? = nil, signal: String? = nil, global: String? = nil,
-                         trees: [String]? = nil, potential: Int = 156_000_000, measured: Bool = true) -> String {
+                         excluded: Bool? = nil, trees: [String]? = nil, potential: Int = 156_000_000,
+                         measured: Bool = true) -> String {
         var extra = omitted.map { ",\"omitted\":\($0)" } ?? ""
         extra += global.map { ",\"global\":\"\($0)\"" } ?? ""
+        extra += excluded.map { ",\"excluded_by_app\":\($0)" } ?? ""
         let totals = measured
             ? "{\"size\":482000000,\"shared\":0,\"potential\":\(potential),\"files\":9120}" : "null"
         let list = (trees ?? ["/projects/\(name)"]).enumerated().map { index, path in
@@ -33,12 +35,14 @@ struct Smoke {
     }
 
     static func hookJSON(_ state: String, reasons: [String] = [], target: String? = nil,
-                         git: String? = "git version 2.54.0 (Apple Git-157)") -> String {
+                         git: String? = "git version 2.54.0 (Apple Git-157)",
+                         name: String? = "mac-apfs-tool-1a2b3c4d") -> String {
         let reasons = reasons.map { "\"\($0)\"" }.joined(separator: ",")
         let target = target.map { "\"\($0)\"" } ?? "null"
         let git = git.map { "\"\($0)\"" } ?? "null"
+        let name = name.map { "\"\($0)\"" } ?? "null"
         return """
-        {"state":"\(state)","reasons":[\(reasons)],"destination":"/projects/demo/.gitconfig",\
+        {"state":"\(state)","name":\(name),"reasons":[\(reasons)],"destination":"/projects/demo/.gitconfig",\
         "destination_target":\(target),"fragment":"/projects/demo/data/git-hook.gitconfig",\
         "git_path":"/usr/bin/git","git_version":\(git),"executable":"/projects/demo/mac-apfs-tool"}
         """
@@ -88,6 +92,24 @@ struct Smoke {
             let repo = try decoder.decode(Repo.self, from: Data(repoJSON("atlas-web", global: raw).utf8))
             precondition(repo.global == expected, raw)
         }
+        // `excluded_by_app` is independent of coverage; an older CLI only says
+        // `excluded` through the coverage.
+        precondition(legacy.excludedByApp == false && partial.excludedByApp == false)
+        let oldExcluded = try decoder.decode(Repo.self, from: Data(repoJSON("atlas-web", global: "excluded").utf8))
+        precondition(oldExcluded.excludedByApp && oldExcluded.coverageButton == .include)
+        let partialExcluded = try decoder.decode(Repo.self, from: Data(
+            repoJSON("atlas-web", global: "partial", excluded: true).utf8))
+        precondition(partialExcluded.global == .partial && partialExcluded.excludedByApp)
+        precondition(partialExcluded.coverageButton == .include, "Incluir must show for a partial, excluded repository")
+        let partialOpen = try decoder.decode(Repo.self, from: Data(
+            repoJSON("atlas-web", global: "partial", excluded: false).utf8))
+        precondition(!partialOpen.excludedByApp && partialOpen.coverageButton == .exclude)
+        let coveredOpen = try decoder.decode(Repo.self, from: Data(repoJSON("atlas-web", global: "covered").utf8))
+        precondition(coveredOpen.coverageButton == .exclude)
+        for raw in ["off", "user-disabled", "stale", "unknown"] {
+            let repo = try decoder.decode(Repo.self, from: Data(repoJSON("atlas-web", global: raw, excluded: false).utf8))
+            precondition(repo.coverageButton == nil, raw)
+        }
         // Status JSON, including a state this app does not know and missing optional fields.
         let status = try decoder.decode(GlobalHook.self, from: Data(hookJSON("conflict", reasons: ["Foreign key"], target: "/projects/real").utf8))
         precondition(status.state == .conflict && status.reasons == ["Foreign key"] && status.tracks == false)
@@ -96,7 +118,18 @@ struct Smoke {
         let unknown = try decoder.decode(GlobalHook.self, from: Data(hookJSON("from-the-future", git: nil).utf8))
         precondition(unknown.state == .other && unknown.gitVersion == nil && unknown.destinationTarget == nil)
         let bare = try decoder.decode(GlobalHook.self, from: Data("{\"state\":\"missing\"}".utf8))
-        precondition(bare.state == .missing && bare.reasons.isEmpty && bare.destination.isEmpty)
+        precondition(bare.state == .missing && bare.reasons.isEmpty && bare.destination.isEmpty && bare.name == nil)
+        // The disabled card names the key the status reports, never a retired one.
+        let named = try decoder.decode(GlobalHook.self, from: Data(hookJSON("disabled").utf8))
+        precondition(named.name == "mac-apfs-tool-1a2b3c4d")
+        let namedText = GlobalHookCard.description(named) ?? ""
+        precondition(namedText.contains("hook.mac-apfs-tool-1a2b3c4d.enabled=false"), namedText)
+        precondition(!namedText.contains("hook.mac-apfs-tool.enabled"))
+        let anonymous = try decoder.decode(GlobalHook.self, from: Data(hookJSON("disabled", name: nil).utf8))
+        let anonymousText = GlobalHookCard.description(anonymous) ?? ""
+        precondition(anonymous.name == nil && !anonymousText.isEmpty, anonymousText)
+        precondition(!anonymousText.contains("hook.") && !anonymousText.contains("mac-apfs-tool"), anonymousText)
+        precondition(GlobalHookCard.description(nil) == nil)
         for state in ["installed", "stale", "disabled"] {
             let tracked = try decoder.decode(GlobalHook.self, from: Data(hookJSON(state).utf8))
             precondition(tracked.tracks, state)
@@ -123,7 +156,8 @@ struct Smoke {
         // app data directory, so no test can read or write the real ones.
         let sandbox = try tempDir("mac-apfs-tool-sandbox-")
         defer { try? FileManager.default.removeItem(at: sandbox) }
-        let native = Native(tool: tool, environment: try isolated(sandbox))
+        let isolation = try isolated(sandbox)
+        let native = Native(tool: tool, environment: isolation)
         let store = Store(native: native, defaults: defaults)
         await store.start()
         precondition(store.panel != nil)
@@ -146,14 +180,15 @@ struct Smoke {
         precondition(restored.offers.isEmpty)
         restored.autoloadSetup = false
         store.autoloadSetup = false
-        let git = Process()
-        git.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        git.arguments = ["-C", root + "/wt 1", "checkout", "-q", "-b", "fix/login"]
-        try git.run()
-        git.waitUntilExit()
-        precondition(git.terminationStatus == 0)
-        await restored.checkEvents()
-        precondition(restored.repos[0].trees.contains(where: { $0.branch == "fix/login" }))
+        try git(root + "/wt 1", ["checkout", "-q", "-b", "fix/login"], environment: isolation)
+        // The hook signals after Git returns: wait (at most 5 s) for the marker.
+        var seen = false
+        for _ in 0..<100 where !seen {
+            await restored.checkEvents()
+            seen = restored.repos[0].trees.contains(where: { $0.branch == "fix/login" })
+            if !seen { try await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        precondition(seen, "the checkout event never refreshed the repository")
         var updates: [ScanProgress] = []
         let token = restored.$progress.sink { event in
             if let event {
@@ -222,6 +257,7 @@ struct Smoke {
         precondition(defaults.stringArray(forKey: "repositories") == [root + "/atlas-web"])
         try await cancelChecks(root: root)
         try await globalChecks(tool: tool)
+        try await discoveryChecks()
         try logicChecks(tool: tool)
         try globalRenders(tool: tool)
         print("mac-apfs-tool smoke test passed")
@@ -260,12 +296,24 @@ struct Smoke {
         return environment
     }
 
+    // The one way this test starts Git: every GIT_* variable the caller holds is
+    // dropped (a GIT_DIR, GIT_CONFIG_COUNT or GIT_CONFIG_PARAMETERS could redirect
+    // Git or load the user's hooks), then the isolation from `isolated(_:)` is
+    // applied: HOME, XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM.
+    static func gitEnvironment(_ isolation: [String: String]) -> [String: String] {
+        for key in ["HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "MAC_APFS_TOOL_DATA_DIR"] {
+            precondition(isolation[key] != nil, "isolation without \(key)")
+        }
+        return ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
+            .merging(isolation) { _, new in new }
+    }
+
     @discardableResult
-    static func git(_ directory: String, _ arguments: [String], environment: [String: String]) throws -> Int32 {
+    static func git(_ directory: String, _ arguments: [String], environment isolation: [String: String]) throws -> Int32 {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         process.arguments = ["-C", directory] + arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
+        process.environment = gitEnvironment(isolation)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         try process.run()
@@ -274,16 +322,16 @@ struct Smoke {
         return process.terminationStatus
     }
 
-    // A one-commit repository under `base`, created with an empty Git configuration.
-    static func fixture(_ name: String, in base: URL) throws -> String {
+    // A one-commit repository under `base`, created under the same isolation as
+    // the CLI calls (`isolation` comes from `isolated(base)`).
+    static func fixture(_ name: String, in base: URL, isolation: [String: String]) throws -> String {
         let path = base.appendingPathComponent(name).path
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-        let quiet = ["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
-        try git(path, ["init", "-q", "--template=", "-b", "main"], environment: quiet)
+        try git(path, ["init", "-q", "--template=", "-b", "main"], environment: isolation)
         try Data("sample".utf8).write(to: URL(fileURLWithPath: path + "/example"))
-        try git(path, ["add", "example"], environment: quiet)
+        try git(path, ["add", "example"], environment: isolation)
         try git(path, ["-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "test"],
-                environment: quiet)
+                environment: isolation)
         return path
     }
 
@@ -299,8 +347,11 @@ struct Smoke {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = Store(native: Native(tool: tool, environment: environment), defaults: defaults)
         store.autoloadSetup = false
-        let alpha = try fixture("alpha", in: base), bravo = try fixture("bravo", in: base)
-        let charlie = try fixture("charlie", in: base)
+        let alpha = try fixture("alpha", in: base, isolation: environment)
+        let bravo = try fixture("bravo", in: base, isolation: environment)
+        let charlie = try fixture("charlie", in: base, isolation: environment)
+        let delta = try fixture("delta", in: base, isolation: environment)
+        let echo = try fixture("echo", in: base, isolation: environment)
 
         await store.add([alpha])
         precondition(store.repos.count == 1 && store.errors.isEmpty && store.repos[0].global == .off)
@@ -338,6 +389,8 @@ struct Smoke {
         precondition(store.repos.count == 2 && store.errors.isEmpty)
         precondition(store.repos[1].global == .covered && FileManager.default.fileExists(atPath: store.repos[1].signal))
 
+        try await trackingChecks(tool: tool, environment: environment, echo: echo)
+
         // Exclude removes the marker and the coverage; include restores both.
         await store.exclude(store.repos[0])
         precondition(store.repos[0].global == .excluded && store.errors.isEmpty)
@@ -349,18 +402,40 @@ struct Smoke {
         // A repository the hook sees but the app does not track is discovered,
         // from a checkout made by plain Git. Ignoring it hides it, even when the
         // hook queues it again; showing ignored repositories brings it back.
+        // The hook runs detached, so its record appears shortly after Git returns:
+        // reload the queue until it does (at most 5 s).
+        func discoveries(_ expected: Int, visible: Bool) async -> Bool {
+            for _ in 0..<100 {
+                await store.loadDiscovered()
+                if (visible ? store.visibleDiscoveries.count : store.discovered.count) == expected { return true }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            return false
+        }
         try git(charlie, ["checkout", "-q", "-b", "topic"], environment: environment)
-        await store.loadDiscovered()
+        check(await discoveries(1, visible: true), "the hook never queued the checkout")
         let found = store.visibleDiscoveries
         precondition(found.count == 1 && found[0].root == charlie && found[0].common == charlie + "/.git", "\(found)")
         await store.ignore(found[0])
-        precondition(store.ignored == [charlie + "/.git"] && store.discovered.isEmpty)
+        precondition(store.ignored == [charlie + "/.git"] && store.discovered.isEmpty && store.discoveryError == nil)
         precondition(defaults.stringArray(forKey: "ignoredDiscoveries") == [charlie + "/.git"])
         try git(charlie, ["checkout", "-q", "-b", "topic-2"], environment: environment)
-        await store.loadDiscovered()
+        check(await discoveries(1, visible: false), "the hook never queued the second checkout")
         precondition(store.discovered.count == 1 && store.visibleDiscoveries.isEmpty)
         store.showIgnored()
         precondition(store.ignored.isEmpty && defaults.object(forKey: "ignoredDiscoveries") == nil)
+
+        // A record whose folder now belongs to another repository adds nothing,
+        // tracks nothing and leaves the queue, with a message.
+        let stale = Discovery(root: charlie, common: delta + "/.git")
+        await store.adopt(stale)
+        precondition(!store.repos.contains { $0.path == charlie || $0.path == delta })
+        precondition(store.errors[charlie] == nil && store.discoveryError?.contains("não foi adicionado") == true,
+                     store.discoveryError ?? "no message")
+        let probe = try await Native(tool: tool, environment: environment).run(["hooks", "status", delta])
+        precondition(!FileManager.default.fileExists(atPath: probe.signal), "an unrelated repository was tracked")
+        store.discoveryError = nil
+        await store.loadDiscovered()
         await adoptCheck(store, charlie: charlie)
 
         // Forgetting untracks (marker gone) and remembers the repository as ignored.
@@ -384,6 +459,57 @@ struct Smoke {
                            defaults: defaults)
         await broken.loadGlobal()
         precondition(broken.globalHook == nil && broken.globalError != nil)
+    }
+
+    // The hook is already installed (by an earlier run or another window) when
+    // these stores start: coverage must never show without the marker.
+    @MainActor static func trackingChecks(tool: URL, environment: [String: String], echo: String) async throws {
+        let suite = "mac-apfs-tool-tracking-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let native = Native(tool: tool, environment: environment)
+        func marker() async throws -> String { try await native.run(["hooks", "status", echo]).signal }
+
+        // First run: the wizard's store knows the status before any folder is added.
+        let wizard = Store(native: native, defaults: defaults)
+        wizard.autoloadSetup = false
+        await wizard.start()
+        precondition(wizard.panel != nil && wizard.globalHook?.state == .installed, "the first run must read the status")
+        wizard.panel = nil
+        // add() on a store that never loaded the status reads it first, then tracks.
+        let early = Store(native: native, defaults: defaults)
+        early.autoloadSetup = false
+        precondition(early.globalHook == nil)
+        await early.add([echo])
+        let signal = try await marker()
+        precondition(early.errors.isEmpty && early.repos.count == 1 && early.repos[0].global == .covered)
+        precondition(FileManager.default.fileExists(atPath: signal), "coverage without a marker")
+
+        // A repository added before the status arrived is registered when it does.
+        _ = try await native.run(["hooks", "untrack", echo])
+        precondition(!FileManager.default.fileExists(atPath: signal))
+        await early.loadGlobal()
+        precondition(FileManager.default.fileExists(atPath: signal), "the status arrived but nothing was tracked")
+        precondition(early.repos[0].global == .covered && early.errors.isEmpty && early.busy == nil)
+
+        // An excluded repository stays without a marker.
+        await early.exclude(early.repos[0])
+        precondition(early.repos[0].excludedByApp && !FileManager.default.fileExists(atPath: signal))
+        await early.loadGlobal()
+        precondition(!FileManager.default.fileExists(atPath: signal), "reconcile re-tracked an excluded repository")
+        await early.include(early.repos[0])
+        precondition(!early.repos[0].excludedByApp && FileManager.default.fileExists(atPath: signal))
+
+        // Forget untracks in the background; adding the same folder at once must
+        // end tracked, not have the late untrack remove the new marker.
+        let pending = early.forget(echo)
+        precondition(early.repos.isEmpty)
+        await early.add([echo])
+        await pending?.value
+        precondition(early.repos.count == 1 && early.errors.isEmpty)
+        precondition(FileManager.default.fileExists(atPath: signal) && early.repos[0].global == .covered,
+                     "a forgotten and re-added repository lost its marker")
+        _ = try await native.run(["hooks", "untrack", echo])
     }
 
     // Adding a discovered repository tracks it and removes it from the queue.
@@ -466,22 +592,111 @@ struct Smoke {
         sessions.repos = [latest]
         sessions.reconcileWorktrees(latest)
         precondition(sessions.offers.map(\.paths) == [[fourth]])
+        sessions.lastScan[latest.id] = Date()
         sessions.acceptOffer(sessions.offers[0])
-        precondition(sessions.offers.isEmpty)
         guard case .confirm(let repos)? = sessions.panel else { preconditionFailure("no confirmation") }
         precondition(repos.map(\.id) == [atlas.id])
+        // Opening the confirmation does not spend the offer; cancelling it keeps it.
+        precondition(sessions.offers.map(\.paths) == [[fourth]] && sessions.visibleOffers.count == 1)
+        sessions.panel = nil
+        precondition(sessions.offers.map(\.paths) == [[fourth]] && sessions.visibleOffers.count == 1)
+        // A failed scan (no measurements, no scan time) hides the offer without losing it.
+        var failed = latest
+        failed.trees = latest.trees.map { Tree(path: $0.path, branch: $0.branch, totals: nil) }
+        sessions.repos = [failed]
+        precondition(sessions.visibleOffers.isEmpty && sessions.offers.count == 1)
+        sessions.repos = [latest]
+        sessions.lastScan[latest.id] = nil
+        precondition(sessions.visibleOffers.isEmpty)
+        sessions.lastScan[latest.id] = Date()
+        precondition(sessions.visibleOffers.count == 1)
+        // A consolidation that ran settles it: the trees count as seen.
+        sessions.reconcileWorktrees(latest, consolidated: true)
+        precondition(sessions.offers.isEmpty)
+        sessions.reconcileWorktrees(latest)
+        precondition(sessions.offers.isEmpty)
+
+        // A worktree that vanished and is created again at the same path is new again.
+        let again = Store(native: Native(tool: tool), defaults: UserDefaults(suiteName: suite + "-again")!)
+        defer { defaults.removePersistentDomain(forName: suite + "-again") }
+        again.repos = [atlas]
+        again.reconcileWorktrees(try atlasTrees([main, extra]))
+        precondition(again.offers.isEmpty)
+        again.reconcileWorktrees(try atlasTrees([main]))
+        precondition(again.offers.isEmpty)
+        again.reconcileWorktrees(try atlasTrees([main, extra]))
+        precondition(again.offers.map(\.paths) == [[extra]], "the recreated path was not offered")
+        // Dismissed, gone and back: offered once more.
+        again.dismissOffer(again.offers[0])
+        again.reconcileWorktrees(try atlasTrees([main]))
+        again.reconcileWorktrees(try atlasTrees([main, extra]))
+        precondition(again.offers.map(\.paths) == [[extra]], "a dismissed path that came back was not offered")
+    }
+
+    // Discovery reads against a fake CLI: an older list never overwrites a newer
+    // clear, and a failed read, drop or clear is reported.
+    @MainActor static func discoveryChecks() async throws {
+        let dir = try tempDir("mac-apfs-tool-queue-")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let slow = dir.appendingPathComponent("slow"), broken = dir.appendingPathComponent("broken")
+        let tool = dir.appendingPathComponent("fake-tool")
+        try script(tool, """
+        case "$3" in
+        list)
+            if [ -f '\(broken.path)' ]; then echo "error: queue unreadable" >&2; exit 1; fi
+            if [ -f '\(slow.path)' ]; then sleep 1; fi
+            echo '{"discovered":[{"root":"/projects/one","common":"/projects/one/.git","at":1}]}' ;;
+        clear) echo '{"discovered":[]}' ;;
+        drop) echo "error: queue is locked" >&2; exit 1 ;;
+        esac
+        """)
+        let suite = "mac-apfs-tool-queue-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = Store(native: Native(tool: tool), defaults: defaults)
+        let one = Discovery(root: "/projects/one", common: "/projects/one/.git")
+        store.discovered = [one]
+
+        // A list that started before Limpar finishes after it and is dropped.
+        try Data().write(to: slow)
+        let older = Task { @MainActor in await store.loadDiscovered() }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        await store.clearDiscovered()
+        precondition(store.discovered.isEmpty && store.discoveryError == nil)
+        await older.value
+        precondition(store.discovered.isEmpty, "a stale list brought the cleared rows back")
+        precondition(store.discoveryError == nil)
+        try FileManager.default.removeItem(at: slow)
+        await store.loadDiscovered()
+        precondition(store.discovered == [one])
+
+        // Failures are shown, and the rows stay as they were.
+        try Data().write(to: broken)
+        await store.loadDiscovered()
+        precondition(store.discovered == [one])
+        precondition(store.discoveryError == "Falha ao ler repositórios encontrados: error: queue unreadable",
+                     store.discoveryError ?? "no message")
+        try FileManager.default.removeItem(at: broken)
+        await store.loadDiscovered()
+        precondition(store.discoveryError == nil)
+        await store.ignore(one)   // the drop fails; the list is read again, the message stays
+        precondition(store.discoveryError == "Falha ao remover one dos encontrados: error: queue is locked",
+                     store.discoveryError ?? "no message")
+        precondition(store.discovered == [one] && store.visibleDiscoveries.isEmpty)
     }
 
     // MARK: Renders
 
     @MainActor static func renderStore(tool: URL, defaults: UserDefaults, global: [String], hook: String?,
-                                       error: String? = nil) throws -> Store {
+                                       excluded: [Int] = [], error: String? = nil) throws -> Store {
         let decoder = JSONDecoder.tool
-        let names = ["atlas-web", "orbit-api", "lumen-docs", "tide-kit"]
+        let names = ["atlas-web", "orbit-api", "lumen-docs", "tide-kit", "ember-cli"]
         let store = Store(native: Native(tool: tool), defaults: defaults)
         store.autoloadSetup = false
-        store.repos = try zip(names, global).map {
-            try decoder.decode(Repo.self, from: Data(repoJSON($0, global: $1).utf8))
+        store.repos = try zip(names, global).enumerated().map { index, pair in
+            // Only the repositories listed in `excluded` carry `excluded_by_app`.
+            try decoder.decode(Repo.self, from: Data(repoJSON(
+                pair.0, global: pair.1, excluded: excluded.isEmpty ? nil : excluded.contains(index)).utf8))
         }
         store.lastScan = Dictionary(uniqueKeysWithValues: store.repos.map { ($0.id, Date(timeIntervalSince1970: 1_700_000_000)) })
         store.globalHook = try hook.map { try decoder.decode(GlobalHook.self, from: Data($0.utf8)) }
@@ -505,24 +720,29 @@ struct Smoke {
 
         // Settings: installed, every coverage label, two discoveries, one ignored.
         defaults.set(["/projects/old-one/.git"], forKey: "ignoredDiscoveries")
+        // The fifth repository is partly covered and excluded by the app: it must
+        // offer Incluir, while the third (partial, not excluded) offers Excluir.
         let installed = try renderStore(tool: tool, defaults: defaults,
-                                        global: ["covered", "excluded", "partial", "user-disabled"],
-                                        hook: hookJSON("installed"))
+                                        global: ["covered", "excluded", "partial", "user-disabled", "partial"],
+                                        hook: hookJSON("installed"), excluded: [1, 4])
         installed.discovered = [
             Discovery(root: "/projects/scratch-pad", common: "/projects/scratch-pad/.git"),
             Discovery(root: "/projects/deep/nested/folders/for/a/very/long/repository/path/to/check/truncation/in-the-middle",
                       common: "/projects/deep/.git"),
         ]
-        installed.hookActivity = "Hook global ativado · 4 repositórios"
+        installed.hookActivity = "Hook global ativado · 5 repositórios"
+        installed.discoveryError = "Falha ao ler repositórios encontrados: error: queue unreadable"
+        precondition(installed.repos.map(\.coverageButton) == [.exclude, .include, .exclude, nil, .include])
         try render(Setup(store: installed, wizard: false), "global-installed", size)
-        try render(Setup(store: installed, wizard: false, listHeight: 1140), "global-installed-full",
-                   NSSize(width: 560, height: 262 + 1140))
+        try render(Setup(store: installed, wizard: false, listHeight: 1360), "global-installed-full",
+                   NSSize(width: 560, height: 262 + 1360))
+        installed.discoveryError = nil
         installed.repos[0].global = .off
         installed.repos[1].global = nil
         installed.repos[2].global = .unknown
         installed.hookActivity = nil
-        try render(Setup(store: installed, wizard: false, listHeight: 1140), "global-installed-other",
-                   NSSize(width: 560, height: 262 + 1140))
+        try render(Setup(store: installed, wizard: false, listHeight: 1360), "global-installed-other",
+                   NSSize(width: 560, height: 262 + 1360))
         defaults.removeObject(forKey: "ignoredDiscoveries")
 
         let unsupported = try renderStore(tool: tool, defaults: defaults, global: ["off", "off"],
@@ -540,6 +760,11 @@ struct Smoke {
                                     hook: hookJSON("stale", target: "/projects/dotfiles/git/config"),
                                     error: "Another operation is in progress")
         try render(Setup(store: stale, wizard: false), "global-stale", size)
+
+        // Disabled in the user's configuration: the card names the key from the status.
+        let disabled = try renderStore(tool: tool, defaults: defaults, global: ["covered", "covered"],
+                                       hook: hookJSON("disabled", target: "/projects/demo/.gitconfig"))
+        try render(Setup(store: disabled, wizard: false), "global-disabled", size)
 
         let failed = try renderStore(tool: tool, defaults: defaults, global: ["off", "off"], hook: nil,
                                      error: "O processo terminou sem relatório (código 1).")

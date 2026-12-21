@@ -70,7 +70,13 @@ struct Repo: Decodable, Identifiable {
     var omitted: Int = 0
     // Global hook coverage. Absent from older CLI versions and from dedup output.
     var global: Coverage?
+    // `excluded_by_app` as the CLI reported it: the app-owned exclusion is
+    // registered, whatever the coverage says. Nil from a CLI that predates it.
+    private(set) var excludedReported: Bool?
     var id: String { common }
+    // The exclusion the user can undo with "Incluir". An older CLI only says
+    // `excluded` through the coverage.
+    var excludedByApp: Bool { excludedReported ?? (global == .excluded) }
     var path: String { trees[0].path }
     var name: String { (path as NSString).lastPathComponent }
     var measured: Bool { trees.first?.totals != nil }
@@ -81,6 +87,23 @@ struct Repo: Decodable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case common, signal, scope, hooks, trees, missing, replaced, omitted, global
+        case excludedReported = "excludedByApp"
+    }
+
+    // A scan or consolidation answer without coverage keeps what was known.
+    mutating func inheritCoverage(from known: Repo) {
+        global = global ?? known.global
+        excludedReported = excludedReported ?? known.excludedReported
+    }
+
+    // The coverage fields of a newer answer about the same repository. A
+    // consolidation or scan answer that carries none keeps what is known.
+    mutating func adoptCoverage(from response: Repo) {
+        hooks = response.hooks
+        if response.global != nil || response.excludedReported != nil {
+            global = response.global ?? global
+            excludedReported = response.excludedReported
+        }
     }
 
     init(from decoder: Decoder) throws {
@@ -94,6 +117,7 @@ struct Repo: Decodable, Identifiable {
         replaced = try c.decode(Int.self, forKey: .replaced)
         omitted = try c.decodeIfPresent(Int.self, forKey: .omitted) ?? 0
         global = try c.decodeIfPresent(Coverage.self, forKey: .global)
+        excludedReported = try c.decodeIfPresent(Bool.self, forKey: .excludedReported)
     }
 }
 
@@ -109,6 +133,8 @@ struct GlobalHook: Decodable, Equatable, Sendable {
     }
 
     var state: State
+    // The hook's name (`mac-apfs-tool-<id>`); null until the id exists.
+    var name: String?
     var reasons: [String] = []
     var destination: String = ""
     var destinationTarget: String?
@@ -121,12 +147,13 @@ struct GlobalHook: Decodable, Equatable, Sendable {
     var tracks: Bool { [.installed, .stale, .disabled].contains(state) }
 
     enum CodingKeys: String, CodingKey {
-        case state, reasons, destination, destinationTarget, fragment, gitPath, gitVersion, executable
+        case state, name, reasons, destination, destinationTarget, fragment, gitPath, gitVersion, executable
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         state = try c.decode(State.self, forKey: .state)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
         reasons = try c.decodeIfPresent([String].self, forKey: .reasons) ?? []
         destination = try c.decodeIfPresent(String.self, forKey: .destination) ?? ""
         destinationTarget = try c.decodeIfPresent(String.self, forKey: .destinationTarget)
@@ -431,6 +458,9 @@ actor Native {
         process.standardInput = FileHandle.nullDevice
         if progress != nil || !environment.isEmpty {
             var variables = ProcessInfo.processInfo.environment
+            // An isolated run (tests) must not inherit Git state from the caller:
+            // a GIT_DIR or GIT_CONFIG_COUNT could redirect Git or load user hooks.
+            if !environment.isEmpty { variables = variables.filter { !$0.key.hasPrefix("GIT_") } }
             variables.merge(environment) { _, new in new }
             if progress != nil { variables["MAC_APFS_TOOL_PROGRESS"] = "1" }
             process.environment = variables
@@ -521,12 +551,20 @@ final class Store: ObservableObject {
     @Published var globalHook: GlobalHook?
     @Published var globalError: String?
     @Published var discovered: [Discovery] = []
+    // A failed read, drop or clear of the discovery queue (never silent).
+    @Published var discoveryError: String?
     @Published private(set) var ignored: [String]
     @Published var offers: [WorktreeOffer] = []
     // Tests that render fixed state turn this off so the Setup panel does not
     // replace it with what the CLI reports.
     var autoloadSetup = true
     private var globalGeneration = 0
+    // Only the newest discovery request may publish: an older list must not
+    // bring back rows a later clear or drop removed.
+    private var discoveryGeneration = 0
+    // Forget untracks in the background. A re-add of the same repository waits
+    // for it, so the marker is not removed after the new track. By common directory.
+    private var pendingUntrack: [String: Task<Void, Never>] = [:]
     private let native: Native
     private let defaults: UserDefaults
     private var paths: [String] {
@@ -554,8 +592,11 @@ final class Store: ObservableObject {
     }
 
     func start() async {
-        if paths.isEmpty { panel = .welcome }
-        else {
+        if paths.isEmpty {
+            panel = .welcome
+            // The first folders are added in the wizard: know the status by then.
+            await loadGlobal()
+        } else {
             // The status decides whether add() tracks each repository.
             await loadGlobal()
             await add(paths)
@@ -575,9 +616,12 @@ final class Store: ObservableObject {
         return list.filter { !hidden.contains(canonicalPath($0.common)) }
     }
 
+    // An offer is shown only while the repository's latest refresh succeeded
+    // with measurements; a failed scan hides it until the next good one.
     var visibleOffers: [(repo: Repo, offer: WorktreeOffer)] {
         offers.compactMap { offer in
             guard let repo = repos.first(where: { $0.id == offer.repo }),
+                  repo.measured, lastScan[repo.id] != nil,
                   selected == nil || selected == repo.id else { return nil }
             return (repo, offer)
         }
@@ -595,24 +639,39 @@ final class Store: ObservableObject {
         }
     }
 
-    func add(_ candidates: [String]) async {
+    // `expectingCommon` is for a repository found by the global hook: the folder
+    // must still belong to the repository that was recorded, or nothing is added
+    // (and nothing is tracked).
+    func add(_ candidates: [String], expectingCommon: String? = nil) async {
         guard busy == nil else { return }
         defer { busy = nil }
+        // Tracking depends on the status: never decide without it.
+        if globalHook == nil {
+            busy = "Verificando o hook global do Git…"
+            await loadGlobal()
+        }
         for path in candidates {
             busy = "Localizando worktrees de \((path as NSString).lastPathComponent)…"
             do {
                 var repo = try await native.run(["repo", "inspect", path])
                 errors[path] = nil
+                if let expected = expectingCommon, canonicalPath(repo.common) != canonicalPath(expected) {
+                    throw Failure(text: "o repositório da pasta mudou desde que o Git o registrou.")
+                }
+                // A forget of this repository may still be untracking it.
+                if let pending = pendingUntrack.removeValue(forKey: canonicalPath(repo.common)) {
+                    await pending.value
+                    repo = try await native.run(["repo", "inspect", path])
+                }
                 // With the global hook in place, a new repository gets its marker
                 // (an excluded or user-disabled one must not get it back).
-                if globalHook?.tracks == true, repo.global != .excluded, repo.global != .userDisabled {
+                if globalHook?.tracks == true, !repo.excludedByApp, repo.global != .userDisabled {
                     busy = "Registrando \(repo.name) no hook global…"
                     do { repo = try await tracked(repo) }
                     catch { errors[repo.path] = error.localizedDescription }
                 }
                 if let i = repos.firstIndex(where: { $0.id == repo.id }) {
-                    repos[i].hooks = repo.hooks
-                    repos[i].global = repo.global ?? repos[i].global
+                    repos[i].adoptCoverage(from: repo)
                 } else { repos.append(repo) }
                 reconcileWorktrees(repo)
                 if path != repo.path { paths.removeAll { $0 == path } }
@@ -629,8 +688,7 @@ final class Store: ObservableObject {
             throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
         }
         var updated = repo
-        updated.hooks = response.hooks
-        updated.global = response.global ?? repo.global
+        updated.adoptCoverage(from: response)
         return updated
     }
 
@@ -638,8 +696,30 @@ final class Store: ObservableObject {
         guard response.id == repo.id, let i = repos.firstIndex(where: { $0.id == repo.id }) else {
             throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
         }
-        repos[i].hooks = response.hooks
-        repos[i].global = response.global ?? repos[i].global
+        repos[i].adoptCoverage(from: response)
+    }
+
+    // Whenever the status says the hook tracks, a repository the app holds but
+    // that has no marker is registered (it may have been added before the status
+    // was known, or while another window installed the hook). Excluded and
+    // user-disabled repositories are left alone.
+    private func reconcileTracking() async {
+        guard globalHook?.tracks == true else { return }
+        let pending = repos.filter {
+            !$0.excludedByApp && $0.global != .userDisabled && !FileManager.default.fileExists(atPath: $0.signal)
+        }
+        guard !pending.isEmpty else { return }
+        let owner = busy == nil
+        defer { if owner { busy = nil } }
+        for repo in pending {
+            guard globalHook?.tracks == true else { return }
+            if owner { busy = "Registrando \(repo.name) no hook global…" }
+            do {
+                let updated = try await tracked(repo)
+                if let i = repos.firstIndex(where: { $0.id == repo.id }) { repos[i].adoptCoverage(from: updated) }
+                errors[repo.path] = nil
+            } catch { errors[repo.path] = error.localizedDescription }
+        }
     }
 
     // Forgetting keeps files and hooks. The marker is removed in the background
@@ -657,7 +737,9 @@ final class Store: ObservableObject {
             knownTrees[repo.id] = nil
             remember(repo.common)
             let native = native
-            untrack = Task { _ = try? await native.run(["hooks", "untrack", repo.path]) }
+            let task = Task { _ = try? await native.run(["hooks", "untrack", repo.path]) }
+            pendingUntrack[canonicalPath(repo.common)] = task
+            untrack = task
         }
         paths.removeAll { $0 == path }
         errors[path] = nil
@@ -680,13 +762,34 @@ final class Store: ObservableObject {
             guard generation == globalGeneration else { return }
             globalHook = nil
             globalError = error.localizedDescription
+            return
+        }
+        await reconcileTracking()
+    }
+
+    // One request against the discovery queue. Only the newest one publishes,
+    // and a failure is reported, never swallowed. After a failed drop or clear
+    // the list is read again, keeping the message.
+    private func queue(_ arguments: [String], failure: String, reload: Bool = false) async {
+        discoveryGeneration += 1
+        let generation = discoveryGeneration
+        do {
+            let list = try await native.request(["hooks", "discovered"] + arguments, as: DiscoveryList.self)
+            guard generation == discoveryGeneration else { return }
+            discovered = list.items
+            discoveryError = nil
+        } catch {
+            guard generation == discoveryGeneration else { return }
+            let message = "\(failure): \(error.localizedDescription)"
+            discoveryError = message
+            guard reload else { return }
+            await queue(["list"], failure: "Falha ao ler repositórios encontrados")
+            if discoveryError == nil { discoveryError = message }
         }
     }
 
     func loadDiscovered() async {
-        if let list = try? await native.request(["hooks", "discovered", "list"], as: DiscoveryList.self) {
-            discovered = list.items
-        }
+        await queue(["list"], failure: "Falha ao ler repositórios encontrados")
     }
 
     // Status and discovery, as the Setup panel shows them.
@@ -720,10 +823,12 @@ final class Store: ObservableObject {
         var failures = 0
         var failure: String?
         do {
-            // The CLI refuses when the destination changed since this status.
+            // The CLI refuses when the destination or its resolved target changed
+            // since this status. The target is always pinned (a regular file is
+            // its own target).
             let arguments = action == .repair ? ["hooks", "global", "repair"]
-                : ["hooks", "global", action.rawValue, "--destination", status.destination]
-                    + (status.destinationTarget.map { ["--target", $0] } ?? [])
+                : ["hooks", "global", action.rawValue, "--destination", status.destination,
+                   "--target", status.destinationTarget ?? status.destination]
             globalHook = try await native.request(arguments, as: GlobalHook.self)
             globalError = nil
             for repo in repos {
@@ -731,9 +836,10 @@ final class Store: ObservableObject {
                 do {
                     switch action {
                     case .install:
-                        guard repo.global != .excluded, repo.global != .userDisabled else { continue }
+                        guard !repo.excludedByApp, repo.global != .userDisabled else { continue }
                         busy = "Registrando \(repo.name) no hook global…"
-                        repos[i] = try await tracked(repos[i])
+                        let updated = try await tracked(repos[i])
+                        if let j = repos.firstIndex(where: { $0.id == repo.id }) { repos[j].adoptCoverage(from: updated) }
                     case .remove, .repair:
                         // Removal leaves the markers. Read the coverage again.
                         busy = "Verificando \(repo.name)…"
@@ -793,16 +899,28 @@ final class Store: ObservableObject {
     }
 
     private func drop(_ item: Discovery) async {
-        if let list = try? await native.request(["hooks", "discovered", "drop", item.common], as: DiscoveryList.self) {
-            discovered = list.items
-        } else { await loadDiscovered() }
+        await queue(["drop", item.common],
+                    failure: "Falha ao remover \((item.root as NSString).lastPathComponent) dos encontrados", reload: true)
     }
 
+    // The record is spent either way: added, or no longer the repository the hook
+    // saw (the folder changed or is gone), in which case nothing is tracked and
+    // the user is told.
     func adopt(_ item: Discovery) async {
         guard busy == nil else { return }
-        await add([item.root])
-        // Keep the record when the folder could not be added.
-        if errors[item.root] == nil, repos.contains(where: { canonicalPath($0.common) == canonicalPath(item.common) }) {
+        await add([item.root], expectingCommon: item.common)
+        let name = (item.root as NSString).lastPathComponent
+        let added = errors[item.root] == nil
+            && repos.contains(where: { canonicalPath($0.common) == canonicalPath(item.common) })
+        if !added {
+            let reason = errors[item.root] ?? "a pasta não está disponível."
+            errors[item.root] = nil
+            await drop(item)
+            // After the drop, so a failed drop keeps its own message in front.
+            if discoveryError == nil {
+                discoveryError = "\(name) não foi adicionado e saiu da lista: \(reason)"
+            }
+        } else {
             await drop(item)
         }
     }
@@ -813,9 +931,7 @@ final class Store: ObservableObject {
     }
 
     func clearDiscovered() async {
-        if let list = try? await native.request(["hooks", "discovered", "clear"], as: DiscoveryList.self) {
-            discovered = list.items
-        } else { await loadDiscovered() }
+        await queue(["clear"], failure: "Falha ao limpar os repositórios encontrados", reload: true)
     }
 
     // MARK: New worktrees
@@ -824,10 +940,21 @@ final class Store: ObservableObject {
     // sight only records them. A later, measured result with new worktrees and
     // duplicate bytes becomes an offer; the new paths stay unseen until the
     // offer is dismissed or consolidation leaves nothing to share.
-    func reconcileWorktrees(_ repo: Repo) {
+    //
+    // Known paths follow the current inventory: a path that vanished drops out,
+    // so a worktree recreated there is new again. After a consolidation that ran,
+    // every current path counts as seen and the offer is gone.
+    func reconcileWorktrees(_ repo: Repo, consolidated: Bool = false) {
         let current = Set(repo.trees.map(\.path))
-        guard var known = knownTrees[repo.id].map(Set.init) else {
+        guard let stored = knownTrees[repo.id].map(Set.init) else {
             knownTrees[repo.id] = current.sorted()
+            return
+        }
+        var known = stored.intersection(current)
+        defer { if known != stored { knownTrees[repo.id] = known.sorted() } }
+        if consolidated {
+            known = current
+            offers.removeAll { $0.repo == repo.id }
             return
         }
         guard repo.measured else { return }
@@ -839,7 +966,6 @@ final class Store: ObservableObject {
             if let i = offers.firstIndex(where: { $0.repo == repo.id }) { offers[i] = offer } else { offers.append(offer) }
         } else {
             known.formUnion(fresh)
-            knownTrees[repo.id] = known.sorted()
             offers.removeAll { $0.repo == repo.id }
         }
     }
@@ -850,10 +976,10 @@ final class Store: ObservableObject {
     }
 
     // Opens the usual consolidation confirmation. Nothing changes until the
-    // user confirms there.
+    // user confirms there, and cancelling it keeps the offer: it goes away only
+    // when a consolidation of the repository has run, or on Dispensar.
     func acceptOffer(_ offer: WorktreeOffer) {
         guard busy == nil, let repo = repos.first(where: { $0.id == offer.repo }) else { return }
-        offers.removeAll { $0.repo == offer.repo }
         panel = .confirm([repo])
     }
 
@@ -874,8 +1000,7 @@ final class Store: ObservableObject {
             guard response.id == repo.id, let i = repos.firstIndex(where: { $0.id == repo.id }) else {
                 throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
             }
-            repos[i].hooks = response.hooks
-            repos[i].global = response.global ?? repos[i].global
+            repos[i].adoptCoverage(from: response)
             hookActivity = "\(repo.name) · Hooks · \(response.hooks.label)"
             errors[repo.path] = nil
         } catch { errors[repo.path] = error.localizedDescription }
@@ -943,10 +1068,11 @@ final class Store: ObservableObject {
                     throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
                 }
                 // Offline consolidation does not report the global coverage.
-                let coverage = response.global ?? repos[i].global
-                repos[i] = response
-                repos[i].global = coverage
-                reconcileWorktrees(response)
+                var updated = response
+                updated.inheritCoverage(from: repos[i])
+                repos[i] = updated
+                // A consolidation that ran settles the repository's offer.
+                reconcileWorktrees(response, consolidated: dedup)
                 lastScan[repo.id] = Date()
                 replacements += response.replaced
                 reviewed += replacement?.reviewed ?? response.replaced
