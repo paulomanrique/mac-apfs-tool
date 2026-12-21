@@ -429,10 +429,14 @@ same writer edits the repository's own `config` for `hooks exclude` and
 `install` fails after its write, or `hooks exclude` has to take its block out
 again, the undo runs through that same descriptor, never through a path that
 may lead elsewhere by then. The undo does not depend on Git: the writer records
-the exact bytes it replaced (and the mode) and the bytes it wrote. The undo
-takes the lock, requires that the file still has the identity and the content
-that were written, and writes the original bytes back without asking Git
-anything, since known good prior content needs no validation. A file that
+the exact bytes it replaced and the bytes it wrote. The undo takes the lock,
+requires that the file still has the identity and the content that were
+written, and writes the original bytes back without asking Git anything, since
+known good prior content needs no validation. The file keeps its current mode,
+so a permission tightened since the write stays tightened. Identity, content
+and mode are checked once more right before the rename (or the unlink of a file
+the write created); like Git's own lock and rename, this narrows but cannot
+close the window for an editor that saves in place at that moment. A file that
 changed since (or was replaced) is left alone and the failure is reported:
 `install` appends "Não foi possível desfazer a alteração em <file>" to its
 error, `hooks exclude` "Não foi possível desfazer o include".

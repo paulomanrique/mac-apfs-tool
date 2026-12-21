@@ -972,6 +972,11 @@ fn edit_with(
 // prior content was in the file before and needs no validation, so this works
 // when Git does not. A file that did not exist is removed again. Returns the
 // identity of the restored file.
+//
+// The file keeps the mode it has now: a permission the user tightened since
+// the write is not loosened by the undo. The content and identity are checked
+// again right before the rename or unlink, which narrows (as Git's own lock
+// and rename do, it cannot close) the window for an editor saving in place.
 fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
     let Some(base) = file.file_name() else {
         return Err(err(format!("Caminho de configuração inválido: {file:?}")));
@@ -1012,16 +1017,35 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
     if !meta.is_file() || written.id != (meta.dev(), meta.ino()) {
         return Err(err(SWAPPED));
     }
-    let mut data = Vec::new();
-    current
-        .take(written.content.len() as u64 + 1)
-        .read_to_end(&mut data)?;
-    if data != written.content {
-        return Err(err(format!(
+    let changed = || {
+        err(format!(
             "O arquivo {file:?} mudou depois da nossa alteração e foi deixado como está."
-        )));
+        ))
+    };
+    // Reads from the start through the open descriptor, so the same inode is
+    // compared each time.
+    let unchanged = || -> io::Result<bool> {
+        let mut data = vec![0u8; written.content.len() + 1];
+        let mut n = 0;
+        while n < data.len() {
+            let read = current.read_at(&mut data[n..], n as u64)?;
+            if read == 0 {
+                break;
+            }
+            n += read;
+        }
+        Ok(data[..n] == written.content[..])
+    };
+    if !unchanged()? {
+        return Err(changed());
     }
-    let Some((original, mode)) = &written.original else {
+    let Some((original, _)) = &written.original else {
+        if stat_at(dir, &name)? != Some(written.id) {
+            return Err(err(SWAPPED));
+        }
+        if !unchanged()? {
+            return Err(changed());
+        }
         // SAFETY: valid descriptor and NUL terminated name, in the directory.
         if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
             return Err(io::Error::last_os_error());
@@ -1029,12 +1053,17 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
         let _ = dir.sync_all();
         return Ok(None);
     };
-    lock.set_permissions(fs::Permissions::from_mode(*mode))?;
+    let mode = meta.permissions().mode() & 0o7777;
+    lock.set_permissions(fs::Permissions::from_mode(mode))?;
     lock.write_all(original)?;
     lock.sync_all()?;
     drop(lock);
     if stat_at(dir, &name)? != Some(written.id) {
         return Err(err(SWAPPED));
+    }
+    let now = current.metadata()?;
+    if !unchanged()? || now.permissions().mode() & 0o7777 != mode {
+        return Err(changed());
     }
     // SAFETY: valid descriptor and NUL terminated names, both in the directory.
     let renamed = unsafe {
@@ -1981,8 +2010,14 @@ fn include(repo: &repo::Repository, dir: &Path, name: &str) -> io::Result<()> {
                 e
             }
         })?;
+    // The edit is written by now: something that put the include back since
+    // then is not "no change".
     if local_includes(root, &path)? {
-        return Err(manual());
+        return Err(err(format!(
+            "O include de exclusão voltou a {} durante a operação (outra alteração). Remova manualmente o include de {}.",
+            config.display(),
+            path.display()
+        )));
     }
     Ok(())
 }
@@ -3187,6 +3222,15 @@ mod tests {
         assert_eq!(fs::metadata(&file).unwrap().mode() & 0o7777, 0o640);
         assert_eq!(id, identity(&file).unwrap());
         assert!(!scratch.0.join("c.cfg.lock").exists());
+
+        // A permission tightened after the write stays: the undo restores the
+        // bytes, not the looser mode they had.
+        let written = write(&held);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        restore_in(&held, &file, &written).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), original);
+        assert_eq!(fs::metadata(&file).unwrap().mode() & 0o7777, 0o600);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
 
         // Changed since the write: refused, left as it is.
         let written = write(&held);

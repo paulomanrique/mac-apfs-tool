@@ -1002,11 +1002,14 @@ final class Store: ObservableObject {
             globalError = failure
             return
         }
-        let shown = globalHook?.state == .conflict ? globalHook?.reasons ?? [] : []
+        // A status that could not be read afterwards keeps its error, and the
+        // action is not announced: nothing confirms what it left.
+        guard let after = globalHook else { return }
+        let shown = after.state == .conflict ? after.reasons : []
         let unshown = notes.filter { !shown.contains($0) }
         if !unshown.isEmpty { globalError = unshown.joined(separator: " ") }
         // A conflict left behind is not a success: the card lists its reasons.
-        guard globalHook?.state != .conflict else { return }
+        guard after.state != .conflict else { return }
         let done = switch action {
         case .install: "Hook global ativado"
         case .remove: "Hook global removido"
