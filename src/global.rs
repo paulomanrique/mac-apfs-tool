@@ -1,6 +1,7 @@
 //! Opt-in global Git hook: a named hook in an included config fragment that
 //! tells mac-apfs-tool about checkouts, merges and new worktrees in any
 //! repository, plus the queue of repositories found that way.
+use crate::msg::{self, Msg, err, shown};
 use crate::repo::{self, HOOKS, SIGNAL};
 use crate::worktree::git;
 use serde::{Deserialize, Serialize};
@@ -40,10 +41,6 @@ const FD_BOUND: libc::c_int = 65536;
 const HOOK_BUDGET: Duration = Duration::from_secs(2);
 const ENTRIES: &str = r"^hook\.mac-apfs-tool[-.]";
 
-fn err(message: impl Into<String>) -> io::Error {
-    io::Error::other(message.into())
-}
-
 fn env(name: &str) -> Option<OsString> {
     std::env::var_os(name).filter(|v| !v.is_empty())
 }
@@ -53,11 +50,11 @@ fn env(name: &str) -> Option<OsString> {
 fn data_dir() -> io::Result<PathBuf> {
     let dir = match env("MAC_APFS_TOOL_DATA_DIR") {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(env("HOME").ok_or_else(|| err("HOME não está definido"))?)
+        None => PathBuf::from(env("HOME").ok_or_else(|| err(Msg::HomeNotSet))?)
             .join("Library/Application Support/mac-apfs-tool"),
     };
     if !dir.is_absolute() {
-        return Err(err("O diretório de dados deve ser um caminho absoluto"));
+        return Err(err(Msg::DataDirNotAbsolute));
     }
     Ok(dir)
 }
@@ -73,7 +70,7 @@ fn ensure_data_dir() -> io::Result<PathBuf> {
     let meta = fs::metadata(&dir)?;
     // SAFETY: geteuid has no preconditions and cannot fail.
     if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } {
-        return Err(err("O diretório de dados não é um diretório seu"));
+        return Err(err(Msg::DataDirNotOwned));
     }
     if meta.mode() & 0o777 != 0o700 {
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
@@ -108,7 +105,9 @@ fn open_safe(path: &Path, create: bool) -> io::Result<File> {
         .open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 {
-        return Err(err(format!("Tipo de arquivo inseguro: {path:?}")));
+        return Err(err(Msg::UnsafeFileType {
+            path: path.to_path_buf(),
+        }));
     }
     Ok(file)
 }
@@ -121,12 +120,16 @@ fn read_owned(path: &Path, max: u64) -> io::Result<Vec<u8>> {
         .open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 {
-        return Err(err(format!("Tipo de arquivo inseguro: {path:?}")));
+        return Err(err(Msg::UnsafeFileType {
+            path: path.to_path_buf(),
+        }));
     }
     let mut data = Vec::new();
     file.take(max + 1).read_to_end(&mut data)?;
     if data.len() as u64 > max {
-        return Err(err(format!("Arquivo maior que o esperado: {path:?}")));
+        return Err(err(Msg::FileTooLarge {
+            path: path.to_path_buf(),
+        }));
     }
     Ok(data)
 }
@@ -153,7 +156,7 @@ fn app_lock(dir: &Path) -> io::Result<File> {
     let file = open_safe(&dir.join(LOCK), true)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(err("Outra operação está em andamento")),
+        Err(TryLockError::WouldBlock) => Err(err(Msg::OtherOperation)),
         Err(TryLockError::Error(e)) => Err(e),
     }
 }
@@ -167,7 +170,7 @@ fn read_hook_id(dir: &Path) -> io::Result<Option<String>> {
             if id.len() == 8 && id.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
                 Ok(Some(String::from_utf8_lossy(id).into_owned()))
             } else {
-                Err(err("O arquivo do id do hook não é válido"))
+                Err(err(Msg::InvalidHookIdFile))
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -251,7 +254,7 @@ fn executable() -> io::Result<String> {
         .canonicalize()?
         .into_os_string()
         .into_string()
-        .map_err(|_| err("Caminho do executável inválido"))
+        .map_err(|_| err(Msg::InvalidExecutablePath))
 }
 
 // ------------------------------------------------------------- git helpers
@@ -329,10 +332,9 @@ fn config_entries(source: &[&OsStr], includes: bool, pattern: &str) -> io::Resul
     match out.status.code() {
         Some(0) => Ok(parse_entries(&out.stdout)),
         Some(1) => Ok(vec![]),
-        _ => Err(err(format!(
-            "git config falhou: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))),
+        _ => Err(err(Msg::GitConfigFailed {
+            detail: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        })),
     }
 }
 
@@ -386,11 +388,11 @@ fn run_probe() -> io::Result<Probe> {
             .args(args)
             .output()
     };
-    let unsupported = |note: &str| {
+    let unsupported = |note: Msg| {
         Ok(Probe {
             runs: false,
             format: false,
-            note: note.into(),
+            note: note.to_string(),
         })
     };
     for args in [
@@ -399,12 +401,12 @@ fn run_probe() -> io::Result<Probe> {
         &["config", "--local", "hook.probe.event", "post-checkout"],
     ] {
         if !run(args)?.status.success() {
-            return unsupported("o git não aceita hooks nomeados na configuração");
+            return unsupported(Msg::GitRejectsNamedHooks);
         }
     }
     let hook = run(&["hook", "run", "post-checkout"])?;
     if !hook.status.success() || !dir.join("ran").exists() {
-        return unsupported("o git não executa hooks nomeados da configuração");
+        return unsupported(Msg::GitSkipsNamedHooks);
     }
     let list = |expected: &[u8]| -> io::Result<bool> {
         let out = run(&["hook", "list", "-z", "post-checkout"])?;
@@ -431,7 +433,10 @@ fn probe() -> &'static Probe {
         run_probe().unwrap_or_else(|e| Probe {
             runs: false,
             format: false,
-            note: format!("não foi possível usar o git: {e}"),
+            note: Msg::GitUnusable {
+                detail: e.to_string(),
+            }
+            .to_string(),
         })
     })
 }
@@ -488,7 +493,7 @@ fn destination() -> io::Result<Destination> {
     let path = match env("GIT_CONFIG_GLOBAL") {
         Some(path) => PathBuf::from(path),
         None => {
-            let home = PathBuf::from(env("HOME").ok_or_else(|| err("HOME não está definido"))?);
+            let home = PathBuf::from(env("HOME").ok_or_else(|| err(Msg::HomeNotSet))?);
             let user = home.join(".gitconfig");
             let xdg = env("XDG_CONFIG_HOME")
                 .map_or_else(|| home.join(".config"), PathBuf::from)
@@ -511,9 +516,9 @@ fn destination() -> io::Result<Destination> {
 fn identity(path: &Path) -> io::Result<Option<(u64, u64)>> {
     match fs::symlink_metadata(path) {
         Ok(m) if m.is_file() => Ok(Some((m.dev(), m.ino()))),
-        Ok(_) => Err(err(format!(
-            "O alvo da configuração do Git não é um arquivo comum: {path:?}. Nenhuma alteração."
-        ))),
+        Ok(_) => Err(err(Msg::GitConfigTargetNotRegular {
+            path: path.to_path_buf(),
+        })),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -537,16 +542,16 @@ impl Pin {
     fn acquire(expected: &OsStr, expected_target: &OsStr) -> io::Result<Pin> {
         let current = destination()?;
         if current.path.as_os_str() != expected {
-            return Err(err(format!(
-                "O destino da configuração do Git mudou: esperado {expected:?}, agora {:?}. Nenhuma alteração.",
-                current.path
-            )));
+            return Err(err(Msg::DestinationChanged {
+                expected: PathBuf::from(expected),
+                now: current.path,
+            }));
         }
         if current.target.as_os_str() != expected_target {
-            return Err(err(format!(
-                "O alvo da configuração do Git mudou: esperado {expected_target:?}, agora {:?}. Nenhuma alteração.",
-                current.target
-            )));
+            return Err(err(Msg::TargetChanged {
+                expected: PathBuf::from(expected_target),
+                now: current.target,
+            }));
         }
         let id = identity(&current.target)?;
         Ok(Pin {
@@ -561,10 +566,10 @@ impl Pin {
     fn resolves(&self) -> io::Result<()> {
         let current = destination()?;
         if current.path != self.dest.path || current.target != self.dest.target {
-            return Err(err(format!(
-                "O alvo da configuração do Git mudou durante a operação: esperado {:?}, agora {:?}. Nenhuma alteração confiável.",
-                self.dest.target, current.target
-            )));
+            return Err(err(Msg::TargetChangedDuringOperation {
+                expected: self.dest.target.clone(),
+                now: current.target,
+            }));
         }
         Ok(())
     }
@@ -573,10 +578,9 @@ impl Pin {
     fn check(&self) -> io::Result<()> {
         self.resolves()?;
         if identity(&self.dest.target)? != self.id {
-            return Err(err(format!(
-                "O arquivo de configuração do Git foi substituído durante a operação: {:?}. Nenhuma alteração confiável.",
-                self.dest.target
-            )));
+            return Err(err(Msg::ConfigFileReplacedDuringOperation {
+                path: self.dest.target.clone(),
+            }));
         }
         Ok(())
     }
@@ -634,7 +638,7 @@ type Item = (Vec<u8>, Option<Vec<u8>>);
 type Check<'a> = dyn Fn(&[Item], &[Item]) -> bool + 'a;
 
 fn cstring(bytes: &[u8]) -> io::Result<CString> {
-    CString::new(bytes).map_err(|_| err("Nome de arquivo inválido"))
+    CString::new(bytes).map_err(|_| err(Msg::InvalidFileName))
 }
 
 fn open_at(dir: &File, name: &CStr, flags: libc::c_int, mode: u32) -> io::Result<File> {
@@ -679,9 +683,7 @@ fn stat_at(dir: &File, name: &CStr) -> io::Result<Id> {
         };
     }
     if st.st_mode & libc::S_IFMT != libc::S_IFREG {
-        return Err(err(
-            "O alvo da configuração do Git deixou de ser um arquivo comum. Nenhuma alteração confiável.",
-        ));
+        return Err(err(Msg::TargetNoLongerRegular));
     }
     Ok(Some((st.st_dev as u64, st.st_ino)))
 }
@@ -705,14 +707,13 @@ impl Drop for LockFile<'_> {
     }
 }
 
-const SWAPPED: &str =
-    "O arquivo de configuração do Git foi substituído durante a operação. Nenhuma alteração.";
-
 // Opens a file's parent directory once, without following a symlink at its
 // end, and proves that the descriptor is the directory the path names now.
 fn open_dir(file: &Path) -> io::Result<File> {
     let Some(parent) = file.parent() else {
-        return Err(err(format!("Caminho de configuração inválido: {file:?}")));
+        return Err(err(Msg::InvalidConfigPath {
+            path: file.to_path_buf(),
+        }));
     };
     let dir = OpenOptions::new()
         .read(true)
@@ -720,7 +721,7 @@ fn open_dir(file: &Path) -> io::Result<File> {
         .open(parent)?;
     let (seen, opened) = (fs::metadata(parent)?, dir.metadata()?);
     if (seen.dev(), seen.ino()) != (opened.dev(), opened.ino()) {
-        return Err(err(SWAPPED));
+        return Err(err(Msg::ConfigFileReplaced));
     }
     Ok(dir)
 }
@@ -736,10 +737,9 @@ fn list_items(file: &Path) -> io::Result<Vec<Item>> {
         .args(["--no-includes", "--list", "-z"])
         .output()?;
     if !out.status.success() {
-        return Err(err(format!(
-            "git config falhou: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
+        return Err(err(Msg::GitConfigFailed {
+            detail: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        }));
     }
     let mut parts: Vec<_> = out.stdout.split(|&b| b == 0).collect();
     parts.pop();
@@ -777,7 +777,7 @@ fn validate(old: &[u8], new: &[u8], check: &Check) -> io::Result<()> {
     } else {
         Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "A nova configuração do Git não preserva as chaves existentes. Nenhuma alteração.",
+            Msg::ConfigDropsKeys,
         ))
     }
 }
@@ -874,7 +874,9 @@ fn edit_with(
     edit: &mut Edit,
 ) -> io::Result<Option<Written>> {
     let Some(base) = file.file_name() else {
-        return Err(err(format!("Caminho de configuração inválido: {file:?}")));
+        return Err(err(Msg::InvalidConfigPath {
+            path: file.to_path_buf(),
+        }));
     };
     valid()?;
     let name = cstring(base.as_bytes())?;
@@ -891,10 +893,10 @@ fn edit_with(
     )
     .map_err(|e| {
         if e.kind() == io::ErrorKind::AlreadyExists {
-            err(format!(
-                "Outra operação está em andamento: {} existe, o Git pode estar editando {file:?}. Nenhuma alteração.",
-                String::from_utf8_lossy(lock_name.as_bytes())
-            ))
+            err(Msg::ConfigLockHeld {
+                lock: String::from_utf8_lossy(lock_name.as_bytes()).into_owned(),
+                file: file.to_path_buf(),
+            })
         } else {
             e
         }
@@ -913,19 +915,19 @@ fn edit_with(
         Ok(current) => {
             let meta = current.metadata()?;
             if !meta.is_file() || id != Some((meta.dev(), meta.ino())) {
-                return Err(err(SWAPPED));
+                return Err(err(Msg::ConfigFileReplaced));
             }
             let mut data = Vec::new();
             current.take(CONFIG_CAP + 1).read_to_end(&mut data)?;
             if data.len() as u64 > CONFIG_CAP {
-                return Err(err(format!(
-                    "Arquivo de configuração maior que o esperado: {file:?}"
-                )));
+                return Err(err(Msg::ConfigTooLarge {
+                    file: file.to_path_buf(),
+                }));
             }
             (data, Some(meta.mode() & 0o7777))
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound && id.is_none() => (Vec::new(), None),
-        Err(_) => return Err(err(SWAPPED)),
+        Err(_) => return Err(err(Msg::ConfigFileReplaced)),
     };
     let Some(new) = edit(&old)? else {
         return Ok(None);
@@ -941,7 +943,7 @@ fn edit_with(
     between();
     valid()?;
     if stat_at(dir, &name)? != id {
-        return Err(err(SWAPPED));
+        return Err(err(Msg::ConfigFileReplaced));
     }
     // SAFETY: valid descriptor and NUL terminated names, both in the directory.
     let renamed = unsafe {
@@ -957,7 +959,7 @@ fn edit_with(
     }
     guard.armed = false;
     let _ = dir.sync_all();
-    let id = stat_at(dir, &name)?.ok_or_else(|| err(SWAPPED))?;
+    let id = stat_at(dir, &name)?.ok_or_else(|| err(Msg::ConfigFileReplaced))?;
     Ok(Some(Written {
         id,
         original,
@@ -979,7 +981,9 @@ fn edit_with(
 // and rename do, it cannot close) the window for an editor saving in place.
 fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
     let Some(base) = file.file_name() else {
-        return Err(err(format!("Caminho de configuração inválido: {file:?}")));
+        return Err(err(Msg::InvalidConfigPath {
+            path: file.to_path_buf(),
+        }));
     };
     let name = cstring(base.as_bytes())?;
     let mut lock_bytes = base.as_bytes().to_vec();
@@ -993,10 +997,10 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
     )
     .map_err(|e| {
         if e.kind() == io::ErrorKind::AlreadyExists {
-            err(format!(
-                "Outra operação está em andamento: {} existe, o Git pode estar editando {file:?}.",
-                String::from_utf8_lossy(lock_name.as_bytes())
-            ))
+            err(Msg::ConfigLockHeldOnUndo {
+                lock: String::from_utf8_lossy(lock_name.as_bytes()).into_owned(),
+                file: file.to_path_buf(),
+            })
         } else {
             e
         }
@@ -1012,15 +1016,15 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
         libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK,
         0,
     )
-    .map_err(|_| err(SWAPPED))?;
+    .map_err(|_| err(Msg::ConfigFileReplaced))?;
     let meta = current.metadata()?;
     if !meta.is_file() || written.id != (meta.dev(), meta.ino()) {
-        return Err(err(SWAPPED));
+        return Err(err(Msg::ConfigFileReplaced));
     }
     let changed = || {
-        err(format!(
-            "O arquivo {file:?} mudou depois da nossa alteração e foi deixado como está."
-        ))
+        err(Msg::ChangedAfterOurEdit {
+            file: file.to_path_buf(),
+        })
     };
     // Reads from the start through the open descriptor, so the same inode is
     // compared each time.
@@ -1044,7 +1048,7 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
             return Err(changed());
         }
         if stat_at(dir, &name)? != Some(written.id) {
-            return Err(err(SWAPPED));
+            return Err(err(Msg::ConfigFileReplaced));
         }
         // SAFETY: valid descriptor and NUL terminated name, in the directory.
         if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
@@ -1063,7 +1067,7 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
         return Err(changed());
     }
     if stat_at(dir, &name)? != Some(written.id) {
-        return Err(err(SWAPPED));
+        return Err(err(Msg::ConfigFileReplaced));
     }
     // SAFETY: valid descriptor and NUL terminated names, both in the directory.
     let renamed = unsafe {
@@ -1079,7 +1083,9 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
     }
     guard.armed = false;
     let _ = dir.sync_all();
-    stat_at(dir, &name)?.map(Some).ok_or_else(|| err(SWAPPED))
+    stat_at(dir, &name)?
+        .map(Some)
+        .ok_or_else(|| err(Msg::ConfigFileReplaced))
 }
 
 // A config value in Git's quoting, from raw bytes.
@@ -1249,31 +1255,29 @@ fn strip_blocks(data: &[u8], block: &[u8]) -> (Vec<u8>, usize) {
 // The destination must never be the fragment itself or anything in the data
 // directory: the fragment is rewritten, and including a file in
 // itself loops.
-fn alias_reason(dest: &Destination) -> io::Result<Option<String>> {
+fn alias_reason(dest: &Destination) -> io::Result<Option<Msg>> {
     let fragment = fragment_path()?;
     let raw = data_dir()?;
     let canonical = fragment.parent().map(Path::to_path_buf).unwrap_or_default();
     for path in [dest.path.as_path(), dest.resolved()] {
         if same_file(path, &fragment) || path.starts_with(&canonical) || path.starts_with(&raw) {
-            return Ok(Some(
-                "O destino da configuração do Git é o fragmento do hook ou está no diretório de dados do mac-apfs-tool".into(),
-            ));
+            return Ok(Some(Msg::AliasIsFragment));
         }
     }
     if let (Ok(a), Ok(b)) = (fs::metadata(dest.resolved()), fs::metadata(&fragment))
         && a.dev() == b.dev()
         && a.ino() == b.ino()
     {
-        return Ok(Some(
-            "O destino da configuração do Git é um link para o fragmento do hook".into(),
-        ));
+        return Ok(Some(Msg::AliasLinksFragment));
     }
     Ok(None)
 }
 
 fn refuse_alias(dest: &Destination) -> io::Result<()> {
     match alias_reason(dest)? {
-        Some(reason) => Err(err(format!("{reason}. Nenhuma alteração."))),
+        Some(reason) => Err(err(Msg::Unchanged {
+            reason: reason.to_string(),
+        })),
         None => Ok(()),
     }
 }
@@ -1283,7 +1287,7 @@ fn refuse_alias(dest: &Destination) -> io::Result<()> {
 enum Fragment {
     Absent,
     Ours(Vec<u8>),
-    Foreign(&'static str),
+    Foreign(Msg),
 }
 
 // The file at the fragment path is ours when it is a regular single-link file
@@ -1293,19 +1297,17 @@ fn inspect_fragment(fragment: &Path, registered: bool) -> io::Result<Fragment> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Fragment::Absent),
         Err(e) => return Err(e),
         Ok(m) if !m.is_file() || m.nlink() != 1 => {
-            return Ok(Fragment::Foreign(
-                "não é um arquivo comum com um único link",
-            ));
+            return Ok(Fragment::Foreign(Msg::ForeignNotRegular));
         }
         Ok(_) => {}
     }
     let Ok(data) = read_owned(fragment, FRAGMENT_CAP) else {
-        return Ok(Fragment::Foreign("não pode ser lido com segurança"));
+        return Ok(Fragment::Foreign(Msg::ForeignUnreadable));
     };
     if registered || data.starts_with(HEADER.as_bytes()) {
         Ok(Fragment::Ours(data))
     } else {
-        Ok(Fragment::Foreign("não foi escrito pelo mac-apfs-tool"))
+        Ok(Fragment::Foreign(Msg::ForeignNotOurs))
     }
 }
 
@@ -1315,9 +1317,9 @@ fn write_fragment(dir: &Path, text: &str, registered: bool) -> io::Result<Option
         Fragment::Absent => None,
         Fragment::Ours(data) => Some(data),
         Fragment::Foreign(why) => {
-            return Err(err(format!(
-                "O caminho do fragmento contém um arquivo que o mac-apfs-tool não escreveu ({why}). Nenhuma alteração."
-            )));
+            return Err(err(Msg::FragmentForeignRefused {
+                why: why.to_string(),
+            }));
         }
     };
     write_atomic(dir, FRAGMENT, text.as_bytes())?;
@@ -1464,18 +1466,15 @@ fn gather(
         }
     }
     if facts.direct > 1 {
-        push_once(
-            &mut facts.conflicts,
-            "O include do fragmento aparece mais de uma vez".into(),
-        );
+        push_once(&mut facts.conflicts, Msg::IncludeAppearsTwice.to_string());
     }
     if facts.aliases > 0 {
         push_once(
             &mut facts.conflicts,
-            format!(
-                "Outra entrada include ou includeIf em {} aponta para o fragmento. Remova-a manualmente",
-                target.display()
-            ),
+            Msg::OtherIncludeEntry {
+                target: shown(target),
+            }
+            .to_string(),
         );
     }
     let all = match config_entries(&[OsStr::new("--global")], true, ENTRIES) {
@@ -1486,21 +1485,26 @@ fn gather(
                 facts.indirect = true;
                 push_once(
                     &mut facts.conflicts,
-                    "O fragmento é alcançado por outro arquivo incluído e o Git não consegue lê-lo"
-                        .into(),
+                    Msg::FragmentReachedUnreadable.to_string(),
                 );
             } else {
-                facts
-                    .notes
-                    .push(format!("O Git não consegue ler o fragmento: {e}"));
+                facts.notes.push(
+                    Msg::GitCannotReadFragment {
+                        detail: e.to_string(),
+                    }
+                    .to_string(),
+                );
             }
             return Ok(());
         }
-        Err(e) if e.to_string().starts_with("git config falhou") => {
+        Err(e) if matches!(msg::message(&e), Some(Msg::GitConfigFailed { .. })) => {
             facts.effective_error = Some(e.to_string());
             push_once(
                 &mut facts.conflicts,
-                format!("O Git não consegue ler a configuração global: {e}"),
+                Msg::GitCannotReadGlobal {
+                    detail: e.to_string(),
+                }
+                .to_string(),
             );
             return Ok(());
         }
@@ -1527,11 +1531,12 @@ fn gather(
         if old {
             push_once(
                 &mut facts.conflicts,
-                format!(
-                    "Um hook chamado {LEGACY_NAME}, de uma versão anterior, está configurado em {} ({})",
-                    String::from_utf8_lossy(&entry.origin),
-                    entry.key
-                ),
+                Msg::LegacyHook {
+                    name: LEGACY_NAME.to_owned(),
+                    origin: String::from_utf8_lossy(&entry.origin).into_owned(),
+                    key: entry.key.clone(),
+                }
+                .to_string(),
             );
         } else if prefix
             .as_ref()
@@ -1541,24 +1546,24 @@ fn gather(
         } else {
             push_once(
                 &mut facts.conflicts,
-                format!(
-                    "Chave de terceiros {} em {}",
-                    entry.key,
-                    String::from_utf8_lossy(&entry.origin)
-                ),
+                Msg::ForeignKey {
+                    key: entry.key.clone(),
+                    origin: String::from_utf8_lossy(&entry.origin).into_owned(),
+                }
+                .to_string(),
             );
         }
     }
     if routes.values().any(|&n| n > 1) {
         push_once(
             &mut facts.conflicts,
-            "O fragmento é incluído mais de uma vez, por mais de um caminho".into(),
+            Msg::FragmentIncludedByManyRoutes.to_string(),
         );
     }
     if facts.direct == 0 && facts.indirect {
         push_once(
             &mut facts.conflicts,
-            "O fragmento é alcançado por outro arquivo incluído".into(),
+            Msg::FragmentReachedByOther.to_string(),
         );
     }
     if has_enabled && let Some(name) = name {
@@ -1599,7 +1604,7 @@ fn read_state(dest: &Destination) -> io::Result<(Status, Facts)> {
     let probe = probe();
     let aliased = alias.is_some();
     if let Some(reason) = alias {
-        facts.conflicts.push(reason);
+        facts.conflicts.push(reason.to_string());
     } else if let Err(e) = gather(dest, &fragment, name.as_deref(), &mut facts) {
         if probe.runs {
             return Err(e);
@@ -1610,9 +1615,12 @@ fn read_state(dest: &Destination) -> io::Result<(Status, Facts)> {
         match inspect_fragment(&fragment, facts.direct > 0)? {
             Fragment::Absent => {}
             Fragment::Ours(data) => facts.fragment = Some(data),
-            Fragment::Foreign(why) => facts.conflicts.push(format!(
-                "O caminho do fragmento contém um arquivo que o mac-apfs-tool não escreveu ({why})"
-            )),
+            Fragment::Foreign(why) => facts.conflicts.push(
+                Msg::FragmentForeignConflict {
+                    why: why.to_string(),
+                }
+                .to_string(),
+            ),
         }
     }
     let current = name.as_ref().map(|n| fragment_text(n, &exe));
@@ -1629,9 +1637,7 @@ fn read_state(dest: &Destination) -> io::Result<(Status, Facts)> {
         || facts.fragment.as_deref() != current.as_deref().map(str::as_bytes)
     {
         if !facts.broken {
-            facts
-                .notes
-                .push("O fragmento está ausente ou difere do que este executável escreve".into());
+            facts.notes.push(Msg::FragmentStale.to_string());
         }
         "stale"
     } else if !facts.enabled {
@@ -1663,7 +1669,7 @@ fn print(status: &Status) -> io::Result<()> {
 // A state read that could not use Git must not look like "nothing to do".
 fn require_git(facts: &Facts) -> io::Result<()> {
     match &facts.git_error {
-        Some(e) => Err(err(format!("não foi possível usar o git: {e}"))),
+        Some(e) => Err(err(Msg::GitUnusable { detail: e.clone() })),
         None => Ok(()),
     }
 }
@@ -1677,14 +1683,13 @@ fn install(expected: &OsStr, expected_target: &OsStr) -> io::Result<()> {
     // Resolved once, under the lock. This file is the only one read or written.
     let mut pin = Pin::acquire(expected, expected_target)?;
     refuse_alias(&pin.dest)?;
-    let name = hook_name(&dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
+    let name = hook_name(&dir, true)?.ok_or_else(|| err(Msg::CannotCreateHookId))?;
     let (before, facts) = read_state(&pin.dest)?;
     if matches!(before.state, "unsupported" | "conflict") {
-        return Err(err(format!(
-            "Não é possível instalar o hook global ({}): {}. Nenhuma alteração.",
-            before.state,
-            before.reasons.join("; ")
-        )));
+        return Err(err(Msg::CannotInstall {
+            state: before.state.to_owned(),
+            reasons: before.reasons.join("; "),
+        }));
     }
     let fragment = dir.join(FRAGMENT);
     let previous = write_fragment(
@@ -1714,20 +1719,21 @@ fn install(expected: &OsStr, expected_target: &OsStr) -> io::Result<()> {
             let undone = if added { pin.undo() } else { Ok(()) };
             restore_fragment(&dir, previous);
             let failure = match other {
-                Ok(after) => format!(
-                    "O hook global está {} após a instalação: {}",
-                    after.state,
-                    after.reasons.join("; ")
-                ),
+                Ok(after) => Msg::HookStateAfterInstall {
+                    state: after.state.to_owned(),
+                    reasons: after.reasons.join("; "),
+                }
+                .to_string(),
                 Err(e) => e.to_string(),
             };
-            Err(err(match undone {
-                Ok(()) => failure,
-                Err(e) => format!(
-                    "{failure} Não foi possível desfazer a alteração em {}: {e}",
-                    pin.dest.target.display()
-                ),
-            }))
+            Err(match undone {
+                Ok(()) => io::Error::other(failure),
+                Err(e) => err(Msg::UndoFailed {
+                    failure,
+                    target: shown(&pin.dest.target),
+                    cause: e.to_string(),
+                }),
+            })
         }
     }
 }
@@ -1748,9 +1754,7 @@ fn remove(expected: &OsStr, expected_target: &OsStr) -> io::Result<()> {
     require_git(&facts)?;
     let mut kept = false;
     if facts.direct == 0 && facts.indirect {
-        return Err(err(
-            "O fragmento é alcançado por outro arquivo incluído. Remova esse include manualmente.",
-        ));
+        return Err(err(Msg::FragmentReachedRemoveManually));
     }
     if facts.direct > 0 {
         // Only the block the app wrote goes. An include the user edited or
@@ -1760,17 +1764,16 @@ fn remove(expected: &OsStr, expected_target: &OsStr) -> io::Result<()> {
         pin.edit(&removes(&before.fragment), &mut |old| {
             let (rest, found) = strip_blocks(old, &block);
             if found == 0 || direct > found {
-                return Err(err(format!(
-                    "O include do fragmento em {} não é o bloco escrito pelo mac-apfs-tool (conflict). Remova o include manualmente. Nenhuma alteração.",
-                    before.destination_target.display()
-                )));
+                return Err(err(Msg::IncludeNotOurBlock {
+                    target: shown(&before.destination_target),
+                }));
             }
             Ok(Some(rest))
         })?;
         let (_, after) = read_state(&pin.dest)?;
         pin.check()?;
         if after.direct != 0 {
-            return Err(err("O include do fragmento ainda está presente"));
+            return Err(err(Msg::IncludeStillPresent));
         }
         // The fragment is never deleted: another route to it may exist, and a
         // file with no hook in it is harmless there. It is rewritten only when
@@ -1784,10 +1787,7 @@ fn remove(expected: &OsStr, expected_target: &OsStr) -> io::Result<()> {
     }
     let (mut status, _) = read_state(&pin.dest)?;
     if kept {
-        push_once(
-            &mut status.reasons,
-            "O arquivo do hook não é do app e foi mantido.".into(),
-        );
+        push_once(&mut status.reasons, Msg::HookFileKept.to_string());
     }
     print(&status)
 }
@@ -1800,9 +1800,9 @@ fn repair() -> io::Result<()> {
     let (_, facts) = read_state(&dest)?;
     require_git(&facts)?;
     if facts.direct == 0 {
-        return Err(err("O hook global não está instalado. Nenhuma alteração."));
+        return Err(err(Msg::NotInstalledUnchanged));
     }
-    let name = hook_name(&dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
+    let name = hook_name(&dir, true)?.ok_or_else(|| err(Msg::CannotCreateHookId))?;
     write_fragment(&dir, &fragment_text(&name, &executable()?), true)?;
     print(&read_state(&dest)?.0)
 }
@@ -1821,10 +1821,9 @@ fn local_includes(root: &Path, path: &Path) -> io::Result<bool> {
     match out.status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
-        _ => Err(err(format!(
-            "git config falhou: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))),
+        _ => Err(err(Msg::GitConfigFailed {
+            detail: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        })),
     }
 }
 
@@ -1837,7 +1836,9 @@ fn ensure_exclusion_file(dir: &Path, name: &str) -> io::Result<PathBuf> {
     let text = exclusion_text(name);
     match fs::symlink_metadata(&path) {
         Ok(m) if !m.is_file() || m.nlink() != 1 => {
-            return Err(err(format!("Tipo de arquivo inseguro: {path:?}")));
+            return Err(err(Msg::UnsafeFileType {
+                path: path.to_path_buf(),
+            }));
         }
         Ok(_) => {
             let current = read_owned(&path, FRAGMENT_CAP)?;
@@ -1845,9 +1846,7 @@ fn ensure_exclusion_file(dir: &Path, name: &str) -> io::Result<PathBuf> {
                 return Ok(path);
             }
             if !current.starts_with(EXCLUDE_HEADER.as_bytes()) {
-                return Err(err(format!(
-                    "O arquivo de exclusão {path:?} não foi escrito pelo mac-apfs-tool (conflict). Nenhuma alteração."
-                )));
+                return Err(err(Msg::ExclusionFileNotOurs { path }));
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -1897,9 +1896,7 @@ impl Local {
                 if resolve(config) == *config {
                     Ok(())
                 } else {
-                    Err(err(
-                        "A configuração local do repositório mudou durante a operação. Nenhuma alteração.",
-                    ))
+                    Err(err(Msg::LocalConfigChanged))
                 }
             },
             &|| {},
@@ -1927,22 +1924,17 @@ impl Local {
     }
 }
 
-const OVERRIDDEN: &str =
-    "Uma configuração local mantém o hook ativo neste repositório. Nenhuma alteração.";
-const UNVERIFIED: &str =
-    "Não foi possível confirmar que a exclusão vale neste repositório. Nenhuma alteração.";
-
 // Whether the exclusion is in force now. Only a clear answer is a success: the
 // hook still running (`covered`, `stale`) or an answer that could not be had
 // (`unknown`, a failed read) is not. `partial` is: some worktree is meant to
 // keep it on and the app keeps its marker.
-fn verify(repo: &repo::Repository, path: &Path, roots: &[PathBuf]) -> Result<(), &'static str> {
+fn verify(repo: &repo::Repository, path: &Path, roots: &[PathBuf]) -> Result<(), Msg> {
     if !matches!(local_includes(&repo.trees[0].path, path), Ok(true)) {
-        return Err(UNVERIFIED);
+        return Err(Msg::ExclusionUnverified);
     }
     match coverage(roots) {
-        "covered" | "stale" => Err(OVERRIDDEN),
-        "unknown" => Err(UNVERIFIED),
+        "covered" | "stale" => Err(Msg::LocalSettingKeepsHook),
+        "unknown" => Err(Msg::ExclusionUnverified),
         _ => Ok(()),
     }
 }
@@ -1970,9 +1962,10 @@ fn exclude(repo: &repo::Repository, dir: &Path, name: &str, roots: &[PathBuf]) -
         let undone = local.undo();
         return Err(match undone {
             Ok(()) => err(message),
-            Err(e) => err(format!(
-                "{message} Não foi possível desfazer o include: {e}"
-            )),
+            Err(e) => err(Msg::ExcludeUndoFailed {
+                message: message.to_string(),
+                cause: e.to_string(),
+            }),
         });
     }
     Ok(())
@@ -1991,11 +1984,10 @@ fn include(repo: &repo::Repository, dir: &Path, name: &str) -> io::Result<()> {
     // content still list the include: that is refused before the write, so the
     // file is never half fixed.
     let manual = || {
-        err(format!(
-            "O include de exclusão não pôde ser removido por inteiro. Remova manualmente o include de {} em {}. Nenhuma alteração.",
-            path.display(),
-            config.display()
-        ))
+        err(Msg::ExclusionNotRemovable {
+            path: shown(&path),
+            config: shown(&config),
+        })
     };
     let mut wrote = false;
     Local::new(config.clone())?
@@ -2019,11 +2011,10 @@ fn include(repo: &repo::Repository, dir: &Path, name: &str) -> io::Result<()> {
         if !wrote {
             return Err(manual());
         }
-        return Err(err(format!(
-            "O include de exclusão voltou a {} durante a operação (outra alteração). Remova manualmente o include de {}.",
-            config.display(),
-            path.display()
-        )));
+        return Err(err(Msg::ExclusionIncludeReturned {
+            config: shown(&config),
+            path: shown(&path),
+        }));
     }
     Ok(())
 }
@@ -2037,9 +2028,7 @@ fn repository(action: &str, path: &Path) -> io::Result<()> {
             Some((app_lock(&dir)?, dir))
         }
         "track" if !existing.is_dir() => {
-            return Err(err(
-                "O hook global não está instalado. Nada foi registrado.",
-            ));
+            return Err(err(Msg::NotInstalledNothingRegistered));
         }
         "track" | "untrack" if existing.is_dir() => {
             let dir = ensure_data_dir()?;
@@ -2056,17 +2045,16 @@ fn repository(action: &str, path: &Path) -> io::Result<()> {
     match action {
         "track" => {
             if !opted_in()? {
-                return Err(err(
-                    "O hook global não está instalado. Nada foi registrado.",
-                ));
+                return Err(err(Msg::NotInstalledNothingRegistered));
             }
             repo::track(&repo)?;
         }
         "untrack" => repo::untrack(&repo)?,
         "exclude" => {
-            let (_, dir) = guard.as_ref().ok_or_else(|| err(crate::USAGE))?;
-            let name =
-                hook_name(dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
+            let (_, dir) = guard
+                .as_ref()
+                .ok_or_else(|| io::Error::other(crate::USAGE))?;
+            let name = hook_name(dir, true)?.ok_or_else(|| err(Msg::CannotCreateHookId))?;
             let roots: Vec<_> = repo.trees.iter().map(|t| t.path.clone()).collect();
             // Disabled by the user already: nothing to add, nothing to undo.
             if coverage(&roots) != "user-disabled" {
@@ -2079,7 +2067,9 @@ fn repository(action: &str, path: &Path) -> io::Result<()> {
             }
         }
         _ => {
-            let (_, dir) = guard.as_ref().ok_or_else(|| err(crate::USAGE))?;
+            let (_, dir) = guard
+                .as_ref()
+                .ok_or_else(|| io::Error::other(crate::USAGE))?;
             if let Some(name) = hook_name(dir, false)? {
                 include(&repo, dir, &name)?;
             }
@@ -2420,7 +2410,7 @@ fn trim_eol(mut bytes: &[u8]) -> &[u8] {
 fn read_link_file(path: &Path) -> io::Result<Vec<u8>> {
     let meta = fs::metadata(path)?;
     if !meta.is_file() || meta.len() > 64 * 1024 {
-        return Err(err("Arquivo de diretório Git inesperado"));
+        return Err(err(Msg::UnexpectedGitDirFile));
     }
     fs::read(path)
 }
@@ -2444,7 +2434,7 @@ fn git_dir_of(cwd: &Path) -> io::Result<PathBuf> {
         .strip_prefix(b"gitdir: ")
         .map(trim_eol)
         .filter(|t| !t.is_empty())
-        .ok_or_else(|| err("Arquivo .git inesperado"))?;
+        .ok_or_else(|| err(Msg::UnexpectedDotGit))?;
     Ok(cwd.join(OsStr::from_bytes(target)))
 }
 
@@ -2558,7 +2548,7 @@ fn locked_queue(dir: &Path, exclusive: bool, wait: Duration) -> io::Result<File>
             Err(TryLockError::WouldBlock) if start.elapsed() < wait => {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(TryLockError::WouldBlock) => return Err(err("A fila de descoberta está ocupada")),
+            Err(TryLockError::WouldBlock) => return Err(err(Msg::QueueBusy)),
             Err(TryLockError::Error(e)) => return Err(e),
         }
     }
@@ -2568,7 +2558,7 @@ fn read_queue(dir: &Path) -> io::Result<Vec<Record>> {
     match open_safe(&dir.join(QUEUE), false) {
         Ok(file) => Ok(read_all(&file, QUEUE_CAP)?
             .map(|data| parse_queue(&data))
-            .ok_or_else(|| err("A fila de descoberta é maior que o esperado"))?),
+            .ok_or_else(|| err(Msg::QueueTooLarge))?),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(e),
     }
@@ -2650,7 +2640,7 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
         (Some("discovered"), Some("drop"), 4 | 5) => {
             discovered("drop", Some(&args[3]), args.get(4).map(OsString::as_os_str))
         }
-        _ => Err(err(crate::USAGE)),
+        _ => Err(io::Error::other(crate::USAGE)),
     }
 }
 
@@ -2831,7 +2821,7 @@ mod tests {
             if resolve(&link) == approved {
                 Ok(())
             } else {
-                Err(err("moved"))
+                Err(io::Error::other("moved"))
             }
         };
         let e = edit_pinned(
@@ -2864,7 +2854,7 @@ mod tests {
             fs::write(&file, "theirs\n").unwrap();
         };
         let e = edit_pinned(&file, id, &|| Ok(()), &swap, &mut append("[x]\n")).unwrap_err();
-        assert!(e.to_string().contains("substituído"), "{e}");
+        assert!(e.to_string().contains("replaced"), "{e}");
         assert_eq!(fs::read_to_string(&file).unwrap(), "theirs\n");
         assert!(!dir.0.join("c.cfg.lock").exists());
     }
@@ -2878,7 +2868,7 @@ mod tests {
         let id = identity(&file).unwrap();
         let e = edit_pinned(&file, id, &|| Ok(()), &|| {}, &mut append("[x]\n")).unwrap_err();
         assert!(
-            e.to_string().contains("Outra operação está em andamento"),
+            e.to_string().contains("Another operation is in progress"),
             "{e}"
         );
         assert_eq!(fs::read(dir.0.join("c.cfg.lock")).unwrap(), b"git");
@@ -3014,17 +3004,17 @@ mod tests {
         };
         // A check that refuses.
         let e = run(&mut append("[x]\n"), &|_, _| false).unwrap_err();
-        assert!(e.to_string().contains("não preserva"), "{e}");
+        assert!(e.to_string().contains("does not preserve"), "{e}");
         // New content that Git cannot read.
         let e = run(&mut append("[x\n"), &|_, _| true).unwrap_err();
-        assert!(e.to_string().contains("git config falhou"), "{e}");
+        assert!(e.to_string().contains("git config failed"), "{e}");
         // A change of an existing value, even if Git can read it.
         let e = run(
             &mut |_| Ok(Some(b"[a]\n\tk = two\n".to_vec())),
             &appends(Path::new("/p")),
         )
         .unwrap_err();
-        assert!(e.to_string().contains("não preserva"), "{e}");
+        assert!(e.to_string().contains("does not preserve"), "{e}");
         assert_eq!(fs::read_to_string(&file).unwrap(), original);
         assert!(!dir.0.join("c.cfg.lock").exists());
         // An old content that Git cannot read is not rewritten either.
@@ -3042,7 +3032,7 @@ mod tests {
             &mut append("[x]\n"),
         )
         .unwrap_err();
-        assert!(e.to_string().contains("git config falhou"), "{e}");
+        assert!(e.to_string().contains("git config failed"), "{e}");
         assert_eq!(fs::read_to_string(&broken).unwrap(), "[a\n");
         assert!(!dir.0.join("broken.cfg.lock").exists());
     }
@@ -3123,7 +3113,7 @@ mod tests {
                 )
             })
             .unwrap_err();
-        assert!(e.to_string().contains("substituído"), "{e}");
+        assert!(e.to_string().contains("replaced"), "{e}");
         // Through the held descriptor, the edited file is the one restored.
         let undone = edit_in(
             &held,
@@ -3244,7 +3234,7 @@ mod tests {
         changed.extend_from_slice(b"[theirs]\n");
         fs::write(&file, &changed).unwrap();
         let e = restore_in(&held, &file, &written).unwrap_err();
-        assert!(e.to_string().contains("mudou depois"), "{e}");
+        assert!(e.to_string().contains("changed after"), "{e}");
         assert_eq!(fs::read(&file).unwrap(), changed);
         assert!(!scratch.0.join("c.cfg.lock").exists());
 
@@ -3255,7 +3245,7 @@ mod tests {
         fs::remove_file(&file).unwrap();
         fs::write(&file, &content).unwrap();
         let e = restore_in(&held, &file, &written).unwrap_err();
-        assert!(e.to_string().contains("substituído"), "{e}");
+        assert!(e.to_string().contains("replaced"), "{e}");
         assert_eq!(fs::read(&file).unwrap(), content);
 
         // A file the write created is removed again.

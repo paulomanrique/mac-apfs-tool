@@ -1,4 +1,5 @@
 //! Repository protocol shared by the macOS app and the standalone CLI.
+use crate::msg::{Msg, err};
 use crate::scan;
 use crate::worktree::{git, read};
 use serde::Serialize;
@@ -43,9 +44,7 @@ fn git_path(root: &Path, arg: &str) -> io::Result<PathBuf> {
 pub(crate) fn discover(root: &Path) -> io::Result<Repository> {
     let root = root.canonicalize()?;
     if git_path(&root, "--show-toplevel")? != root {
-        return Err(io::Error::other(
-            "Selecione a raiz do repositório ou de uma worktree.",
-        ));
+        return Err(err(Msg::SelectRepositoryRoot));
     }
     let common = git_path(&root, "--git-common-dir")?;
     let mut repo = Repository {
@@ -69,9 +68,9 @@ pub(crate) fn discover(root: &Path) -> io::Result<Repository> {
         let raw = fields
             .next()
             .and_then(|s| s.strip_prefix("worktree "))
-            .ok_or_else(|| io::Error::other("Invalid Git worktree record"))?;
+            .ok_or_else(|| err(Msg::InvalidWorktreeRecord))?;
         if fields.clone().any(|f| f == "bare") {
-            return Err(io::Error::other("Repositórios bare não são suportados."));
+            return Err(err(Msg::BareUnsupported));
         }
         let path = PathBuf::from(raw);
         if !path.join(".git").try_exists()? && !repo.trees.is_empty() {
@@ -83,7 +82,7 @@ pub(crate) fn discover(root: &Path) -> io::Result<Repository> {
             || git_path(&path, "--git-common-dir")? != repo.common
             || repo.trees.iter().any(|tree| tree.path == path)
         {
-            return Err(io::Error::other(format!("Worktree inválida: {path:?}")));
+            return Err(err(Msg::InvalidWorktree { path }));
         }
         let meta = path.metadata()?;
         scope.update(&[0]);
@@ -104,7 +103,7 @@ pub(crate) fn discover(root: &Path) -> io::Result<Repository> {
         match custom.status.code() {
             Some(0) => repo.hooks = "custom",
             Some(1) => (),
-            _ => return Err(io::Error::other("Falha ao verificar core.hooksPath")),
+            _ => return Err(err(Msg::HooksPathCheckFailed)),
         }
         repo.trees.push(Tree {
             path,
@@ -113,7 +112,7 @@ pub(crate) fn discover(root: &Path) -> io::Result<Repository> {
         });
     }
     if !repo.trees.iter().any(|t| t.path == root) {
-        return Err(io::Error::other("Worktree não registrada."));
+        return Err(err(Msg::WorktreeNotRegistered));
     }
     repo.scope = scope.finalize().to_hex().to_string();
     Ok(repo)
@@ -210,22 +209,18 @@ fn hooks(repo: &mut Repository, action: &str) -> io::Result<()> {
         return Ok(());
     }
     if matches!(repo.hooks, "custom" | "conflict") {
-        return Err(io::Error::other(
-            "Hooks personalizados ou existentes preservados. Nenhuma alteração.",
-        ));
+        return Err(err(Msg::HooksPreserved));
     }
     match action {
         "install" => {
             if stale {
-                return Err(io::Error::other(
-                    "Remova os hooks antigos antes de reinstalar.",
-                ));
+                return Err(err(Msg::RemoveStaleHooks));
             }
             let exe = std::env::current_exe()?.canonicalize()?;
             let body = script(
                 HEADER,
                 exe.to_str()
-                    .ok_or_else(|| io::Error::other("Invalid executable path"))?,
+                    .ok_or_else(|| err(Msg::InvalidExecutablePath))?,
             );
             if !dir.try_exists()? {
                 fs::create_dir(&dir)?;
@@ -264,7 +259,7 @@ pub(crate) fn touch(marker: &Path, create: bool) -> io::Result<()> {
         .open(marker)?;
     let meta = file.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 || meta.len() != 0 {
-        return Err(io::Error::other("Unexpected mac-apfs-tool marker"));
+        return Err(err(Msg::UnexpectedMarker));
     }
     file.set_modified(std::time::SystemTime::now())
 }
@@ -343,9 +338,7 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
         let roots: Vec<_> = repo.trees.iter().map(|t| t.path.clone()).collect();
         if let Some(scope) = expected {
             if scope.to_str() != Some(&repo.scope) {
-                return Err(io::Error::other(
-                    "As worktrees mudaram. Atualize a análise antes de confirmar.",
-                ));
+                return Err(err(Msg::WorktreesChanged));
             }
             repo.replaced = scan::repository(&roots, scan::Pass::Prepare)?.replaced;
         }

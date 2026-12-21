@@ -23,6 +23,7 @@ struct Env {
     gc: PathBuf,
     explicit: bool,
     path: Option<String>,
+    lang: Option<&'static str>,
 }
 
 impl Env {
@@ -44,6 +45,7 @@ impl Env {
             root,
             explicit: true,
             path: None,
+            lang: None,
         }
     }
 
@@ -73,6 +75,9 @@ impl Env {
         }
         if let Some(path) = &self.path {
             c.env("PATH", path);
+        }
+        if let Some(lang) = self.lang {
+            c.env("MAC_APFS_TOOL_LANG", lang);
         }
         c
     }
@@ -480,7 +485,7 @@ fn a_changed_destination_is_refused_and_nothing_changes() {
             "--target",
             &seen,
         ]);
-        fails(&out, "destino da configuração do Git mudou");
+        fails(&out, "Git config destination changed");
     }
     assert!(!e.fragment().exists());
     assert_eq!(fs::read(&xdg).unwrap(), b"");
@@ -494,7 +499,7 @@ fn a_changed_destination_is_refused_and_nothing_changes() {
         "--target",
         "/nowhere",
     ]);
-    fails(&out, "destino da configuração do Git mudou");
+    fails(&out, "Git config destination changed");
     let out = e.cli(&["hooks", "global", "install"]);
     assert!(!out.status.success());
     // --target is required.
@@ -518,7 +523,7 @@ fn foreign_keys_conflict_but_removal_still_works() {
     assert_eq!(status["state"], "conflict");
     let reasons = status["reasons"].to_string();
     assert!(
-        reasons.contains(&format!("Chave de terceiros hook.{name}.event")),
+        reasons.contains(&format!("Third-party key hook.{name}.event")),
         "{reasons}"
     );
     let out = e.action("install");
@@ -545,11 +550,15 @@ fn duplicate_and_indirect_registrations_are_conflicts() {
     );
     let status = e.status();
     assert_eq!(status["state"], "conflict");
-    assert!(status["reasons"].to_string().contains("mais de uma vez"));
+    assert!(
+        status["reasons"]
+            .to_string()
+            .contains("appears more than once")
+    );
     fails(&e.action("install"), "conflict");
     // The second copy is not the app's block: nothing is removed.
     let before = fs::read(&e.gc).unwrap();
-    fails(&e.remove(), "Remova o include manualmente");
+    fails(&e.remove(), "Remove the include manually");
     assert_eq!(fs::read(&e.gc).unwrap(), before);
     assert!(
         fs::read_to_string(e.fragment())
@@ -567,10 +576,10 @@ fn duplicate_and_indirect_registrations_are_conflicts() {
     assert!(
         status["reasons"]
             .to_string()
-            .contains("outro arquivo incluído")
+            .contains("reached through another included file")
     );
     fails(&e.action("install"), "conflict");
-    fails(&e.remove(), "outro arquivo incluído");
+    fails(&e.remove(), "reached through another included file");
 }
 
 #[test]
@@ -580,16 +589,16 @@ fn a_busy_app_lock_stops_mutations_but_not_status() {
     fs::set_permissions(&e.data, fs::Permissions::from_mode(0o700)).unwrap();
     let held = File::create(e.data.join("hooks.lock")).unwrap();
     held.lock().unwrap();
-    fails(&e.action("install"), "Outra operação está em andamento");
-    fails(&e.action("remove"), "Outra operação está em andamento");
+    fails(&e.action("install"), "Another operation is in progress");
+    fails(&e.action("remove"), "Another operation is in progress");
     fails(
         &e.cli(&["hooks", "global", "repair"]),
-        "Outra operação está em andamento",
+        "Another operation is in progress",
     );
     let repo = e.repo("repo");
     fails(
         &e.cli_in(&repo, &["hooks", "exclude", "."]),
-        "Outra operação está em andamento",
+        "Another operation is in progress",
     );
     assert!(!e.gc.exists());
     assert_eq!(e.status()["state"], "missing");
@@ -1029,10 +1038,7 @@ fn unsafe_queue_files_are_refused_without_blocking_git() {
     e.git(&repo, &["checkout", "-q", "-b", "b"]);
     assert!(start.elapsed() < Duration::from_secs(5));
     settle();
-    fails(
-        &e.cli(&["hooks", "discovered", "list"]),
-        "Tipo de arquivo inseguro",
-    );
+    fails(&e.cli(&["hooks", "discovered", "list"]), "Unsafe file type");
     fs::remove_file(&queue).unwrap();
 
     let lock = e.data.join("discovered.lock");
@@ -1331,7 +1337,7 @@ fn track_is_gated_on_opt_in_and_untrack_respects_local_scripts() {
     let repo = e.repo("repo");
     fails(
         &e.cli_in(&repo, &["hooks", "track", "."]),
-        "não está instalado",
+        "is not installed",
     );
     assert!(!marker(&repo).exists());
 
@@ -1479,7 +1485,10 @@ fn a_destination_that_aliases_the_fragment_is_never_written() {
     fs::write(e.fragment(), mine).unwrap();
     e.gc = e.fragment();
     let reasons = e.status()["reasons"].to_string();
-    assert!(reasons.contains("diretório de dados"), "{reasons}");
+    assert!(
+        reasons.contains("mac-apfs-tool data directory"),
+        "{reasons}"
+    );
     refused(&e, &e.fragment());
 
     // Anywhere inside the data directory.
@@ -1580,7 +1589,7 @@ fn a_retargeted_symlink_is_refused_and_writes_go_to_the_pinned_target() {
             "--target",
             first.to_str().unwrap(),
         ]);
-        fails(&out, "alvo da configuração do Git mudou");
+        fails(&out, "Git config target changed");
     }
     assert_eq!(fs::read(&first).unwrap(), b"");
     assert_eq!(fs::read(&second).unwrap(), b"");
@@ -1682,7 +1691,7 @@ fn a_legacy_fixed_name_elsewhere_is_reported_as_a_conflict() {
     );
     let status = e.status();
     assert_eq!(status["state"], "conflict");
-    assert!(status["reasons"].to_string().contains("versão anterior"));
+    assert!(status["reasons"].to_string().contains("earlier version"));
 }
 
 #[test]
@@ -1746,7 +1755,11 @@ fn a_second_include_route_is_a_conflict_and_removal_leaves_the_fragment_inert() 
     );
     let status = e.status();
     assert_eq!(status["state"], "conflict", "{status}");
-    assert!(status["reasons"].to_string().contains("mais de uma vez"));
+    assert!(
+        status["reasons"]
+            .to_string()
+            .contains("included more than once")
+    );
     fails(&e.action("install"), "conflict");
 
     let removed: Value = serde_json::from_str(&ok(e.remove())).unwrap();
@@ -1878,7 +1891,7 @@ fn a_foreign_global_key_does_not_open_the_track_gate_and_track_takes_the_lock() 
     assert_eq!(e.status()["state"], "conflict");
     fails(
         &e.cli_in(&repo, &["hooks", "track", "."]),
-        "não está instalado",
+        "is not installed",
     );
     assert!(!marker(&repo).exists());
 
@@ -1894,7 +1907,7 @@ fn a_foreign_global_key_does_not_open_the_track_gate_and_track_takes_the_lock() 
     assert_eq!(e.status()["state"], "conflict");
     fails(
         &e.cli_in(&repo, &["hooks", "track", "."]),
-        "não está instalado",
+        "is not installed",
     );
     assert!(!marker(&repo).exists());
     e.git(
@@ -1909,7 +1922,7 @@ fn a_foreign_global_key_does_not_open_the_track_gate_and_track_takes_the_lock() 
     for action in ["track", "untrack"] {
         fails(
             &e.cli_in(&repo, &["hooks", action, "."]),
-            "Outra operação está em andamento",
+            "Another operation is in progress",
         );
     }
     assert!(!marker(&repo).exists());
@@ -1984,7 +1997,7 @@ fn a_symlink_introduced_after_the_status_is_never_written_through() {
             "--target",
             &dest,
         ]);
-        fails(&out, "alvo da configuração do Git mudou");
+        fails(&out, "Git config target changed");
     }
     assert_eq!(
         fs::read_to_string(&elsewhere).unwrap(),
@@ -2018,7 +2031,7 @@ fn a_retarget_before_the_write_is_detected_and_nothing_is_written() {
         "--target",
         &dest,
     ]);
-    fails(&out, "durante a operação");
+    fails(&out, "during the operation");
     assert_eq!(
         fs::read_to_string(&elsewhere).unwrap(),
         "[user]\n\tname = keep\n",
@@ -2092,7 +2105,7 @@ fn a_git_lock_file_blocks_the_write_and_is_left_alone() {
     fs::write(&e.gc, mine).unwrap();
     let lock = e.root.join("gitconfig.lock");
     fs::write(&lock, "git is editing").unwrap();
-    fails(&e.action("install"), "Outra operação está em andamento");
+    fails(&e.action("install"), "Another operation is in progress");
     assert_eq!(fs::read_to_string(&e.gc).unwrap(), mine);
     assert_eq!(fs::read(&lock).unwrap(), b"git is editing");
     assert!(!e.fragment().exists(), "the fragment is restored");
@@ -2101,7 +2114,7 @@ fn a_git_lock_file_blocks_the_write_and_is_left_alone() {
     e.install();
     let installed = fs::read(&e.gc).unwrap();
     fs::write(&lock, "git is editing").unwrap();
-    fails(&e.remove(), "Outra operação está em andamento");
+    fails(&e.remove(), "Another operation is in progress");
     assert_eq!(fs::read(&e.gc).unwrap(), installed);
     assert_eq!(fs::read(&lock).unwrap(), b"git is editing");
     fs::remove_file(&lock).unwrap();
@@ -2119,7 +2132,7 @@ fn a_hand_edited_include_is_a_conflict_and_nothing_changes() {
     fs::write(&e.gc, &edited).unwrap();
     let fragment = fs::read(e.fragment()).unwrap();
     assert_eq!(e.status()["state"], "installed");
-    fails(&e.remove(), "Remova o include manualmente");
+    fails(&e.remove(), "Remove the include manually");
     assert_eq!(fs::read_to_string(&e.gc).unwrap(), edited);
     assert_eq!(fs::read(e.fragment()).unwrap(), fragment, "not made inert");
     assert_eq!(e.status()["state"], "installed");
@@ -2134,7 +2147,7 @@ fn an_inert_fragment_that_is_not_registered_is_missing_and_repair_refuses() {
     let status = e.status();
     assert_eq!(status["state"], "missing", "{status}");
     assert!(status["reasons"].as_array().unwrap().is_empty());
-    fails(&e.cli(&["hooks", "global", "repair"]), "não está instalado");
+    fails(&e.cli(&["hooks", "global", "repair"]), "is not installed");
     assert_inert(&e);
     // Registered again by hand, it is stale and repair writes the hook back.
     fs::write(&e.gc, global_block(&e)).unwrap();
@@ -2221,7 +2234,7 @@ fn exclusion_that_cannot_win_is_undone_and_fails() {
     let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
     fails(
         &out,
-        "Uma configuração local mantém o hook ativo neste repositório. Nenhuma alteração.",
+        "A local setting keeps the hook active in this repository. Nothing was changed.",
     );
     assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
     assert!(local_includes(&e, &repo).is_empty());
@@ -2268,7 +2281,7 @@ fn an_exclusion_file_that_is_not_ours_is_never_replaced() {
     let before = fs::read(local_config(&repo)).unwrap();
     fails(
         &e.cli_in(&repo, &["hooks", "exclude", "."]),
-        "não foi escrito pelo mac-apfs-tool",
+        "was not written by mac-apfs-tool",
     );
     assert_eq!(fs::read(&file).unwrap(), b"mine\n");
     assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
@@ -2581,7 +2594,7 @@ fn removal_keeps_a_fragment_without_our_header_and_says_so() {
     assert!(
         removed["reasons"]
             .to_string()
-            .contains("O arquivo do hook não é do app e foi mantido."),
+            .contains("The hook file does not belong to the app and was kept."),
         "{removed}"
     );
     let config = fs::read_to_string(&e.gc).unwrap();
@@ -2668,7 +2681,7 @@ fn include_fails_on_a_lock_and_changes_neither_the_config_nor_the_marker() {
     fs::write(&lock, "git is editing").unwrap();
     fails(
         &e.cli_in(&repo, &["hooks", "include", "."]),
-        "Outra operação está em andamento",
+        "Another operation is in progress",
     );
     assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
     assert_eq!(fs::read(&lock).unwrap(), b"git is editing");
@@ -2694,7 +2707,7 @@ fn an_exclusion_that_is_already_present_must_still_win() {
     let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
     fails(
         &out,
-        "Uma configuração local mantém o hook ativo neste repositório. Nenhuma alteração.",
+        "A local setting keeps the hook active in this repository. Nothing was changed.",
     );
     // The include was not added by this call: it stays.
     assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
@@ -2714,7 +2727,7 @@ fn an_exclusion_that_cannot_be_confirmed_is_undone_and_fails() {
         "if [ \"$1\" = hook ] && [ \"$2\" = list ]; then exit 2; fi",
     );
     let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
-    fails(&out, "Não foi possível confirmar que a exclusão vale");
+    fails(&out, "Could not confirm that the exclusion applies");
     assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
     assert!(local_includes(&e, &repo).is_empty());
     assert!(!local_config(&repo).with_extension("lock").exists());
@@ -2768,12 +2781,9 @@ fn include_never_writes_a_partial_fix() {
     let out = e.cli_in(&repo, &["hooks", "include", "."]);
     assert!(!out.status.success(), "{out:?}");
     let message = String::from_utf8_lossy(&out.stderr).to_string();
-    assert!(
-        message.contains("Remova manualmente o include"),
-        "{message}"
-    );
+    assert!(message.contains("Remove the include of"), "{message}");
     assert!(message.contains(file.to_str().unwrap()), "{message}");
-    assert!(message.contains("Nenhuma alteração"), "{message}");
+    assert!(message.contains("Nothing was changed"), "{message}");
     assert_eq!(fs::read(&config).unwrap(), before, "byte for byte");
     assert!(!repo.join(".git/config.lock").exists());
     assert!(!marker(&repo).exists(), "the marker state is unchanged");
@@ -2792,7 +2802,7 @@ fn include_never_writes_a_partial_fix() {
     assert!(!out.status.success(), "{out:?}");
     let message = String::from_utf8_lossy(&out.stderr).to_string();
     assert!(
-        message.contains("Nenhuma alteração") && !message.contains("durante a operação"),
+        message.contains("Nothing was changed") && !message.contains("during the operation"),
         "{message}"
     );
     assert_eq!(fs::read_to_string(&config).unwrap(), only_inline);
@@ -2839,7 +2849,7 @@ fn exclude_restores_the_original_bytes_when_git_is_gone_after_the_write() {
     let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
     assert!(!out.status.success(), "{out:?}");
     let message = String::from_utf8_lossy(&out.stderr).to_string();
-    assert!(message.contains("Não foi possível confirmar"), "{message}");
+    assert!(message.contains("Could not confirm"), "{message}");
     assert!(!message.contains("desfazer"), "the undo worked: {message}");
     assert_eq!(fs::read(&config).unwrap(), before, "exact original bytes");
     assert!(!repo.join(".git/config.lock").exists());
@@ -2861,7 +2871,7 @@ fn a_failed_undo_of_exclude_is_reported_and_the_changed_file_is_left_alone() {
     let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
     assert!(!out.status.success(), "{out:?}");
     let message = String::from_utf8_lossy(&out.stderr).to_string();
-    assert!(message.contains("Não foi possível desfazer"), "{message}");
+    assert!(message.contains("Could not undo"), "{message}");
     let text = fs::read_to_string(&config).unwrap();
     assert!(text.contains("[theirs]"), "their change stays: {text}");
     assert!(
@@ -2931,7 +2941,7 @@ fn a_failed_undo_of_install_is_part_of_its_error() {
     ]);
     assert!(!out.status.success(), "{out:?}");
     let message = String::from_utf8_lossy(&out.stderr).to_string();
-    assert!(message.contains("Não foi possível desfazer"), "{message}");
+    assert!(message.contains("Could not undo"), "{message}");
     assert!(message.contains(&target), "{message}");
     let text = fs::read_to_string(&e.gc).unwrap();
     assert!(
@@ -2939,4 +2949,113 @@ fn a_failed_undo_of_install_is_part_of_its_error() {
         "{text}"
     );
     assert!(!e.root.join("gitconfig.lock").exists());
+}
+
+// The language comes only from MAC_APFS_TOOL_LANG: Portuguese for any value
+// that starts with `pt` in any case, English for everything else.
+#[test]
+fn a_hook_conflict_reason_is_portuguese_with_pt_br() {
+    let mut e = Env::new();
+    e.install();
+    let name = e.name();
+    let foreign = e.root.join("foreign.cfg");
+    fs::write(&foreign, format!("[hook \"{name}\"]\n\tevent = pre-push\n")).unwrap();
+    let mut config = fs::OpenOptions::new().append(true).open(&e.gc).unwrap();
+    writeln!(config, "[include]\n\tpath = {}", foreign.display()).unwrap();
+    drop(config);
+
+    let english = e.status();
+    e.lang = Some("pt-BR");
+    let status = e.status();
+    // Identifiers stay the same; only the prose changes.
+    assert_eq!(status["state"], "conflict");
+    assert_eq!(status["state"], english["state"]);
+    assert_eq!(status["name"], english["name"]);
+    let reasons = status["reasons"].to_string();
+    assert!(
+        reasons.contains(&format!("Chave de terceiros hook.{name}.event")),
+        "{reasons}"
+    );
+    assert!(!reasons.contains("Third-party"), "{reasons}");
+    assert_ne!(reasons, english["reasons"].to_string());
+}
+
+#[test]
+fn an_exclude_failure_is_portuguese_with_pt_br() {
+    let mut e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let before = fs::read(local_config(&repo)).unwrap();
+    e.wrapper(
+        "nolist",
+        "if [ \"$1\" = hook ] && [ \"$2\" = list ]; then exit 2; fi",
+    );
+    e.lang = Some("pt-BR");
+    let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
+    fails(
+        &out,
+        "Não foi possível confirmar que a exclusão vale neste repositório. Nenhuma alteração.",
+    );
+    assert_eq!(fs::read(local_config(&repo)).unwrap(), before);
+}
+
+#[test]
+fn a_repository_error_is_portuguese_with_pt_br() {
+    let mut e = Env::new();
+    let repo = e.repo("repo");
+    let sub = repo.join("sub");
+    fs::create_dir(&sub).unwrap();
+    fails(
+        &e.cli_in(&sub, &["repo", "inspect", "."]),
+        "Select the root of the repository or of a worktree.",
+    );
+    e.lang = Some("pt-BR");
+    fails(
+        &e.cli_in(&sub, &["repo", "inspect", "."]),
+        "Selecione a raiz do repositório ou de uma worktree.",
+    );
+}
+
+#[test]
+fn the_language_variable_is_read_by_prefix_and_anything_else_is_english() {
+    let mut e = Env::new();
+    let repo = e.repo("repo");
+    let sub = repo.join("sub");
+    fs::create_dir(&sub).unwrap();
+    let english = "Select the root of the repository or of a worktree.";
+    let portuguese = "Selecione a raiz do repositório ou de uma worktree.";
+    for (value, expected) in [
+        ("pt", portuguese),
+        ("pt_BR", portuguese),
+        ("pt-BR", portuguese),
+        ("PT", portuguese),
+        ("Pt_br.UTF-8", portuguese),
+        ("en", english),
+        ("fr", english),
+        ("", english),
+        ("xpt", english),
+    ] {
+        e.lang = Some(value);
+        let out = e.cli_in(&sub, &["repo", "inspect", "."]);
+        fails(&out, expected);
+        let other = if expected == english {
+            portuguese
+        } else {
+            english
+        };
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains(other),
+            "{value:?}"
+        );
+    }
+    // LANG and LC_* are not read.
+    e.lang = None;
+    let out = e
+        .cmd(BIN, &sub)
+        .env("LANG", "pt_BR.UTF-8")
+        .env("LC_ALL", "pt_BR.UTF-8")
+        .args(["repo", "inspect", "."])
+        .output()
+        .unwrap();
+    fails(&out, english);
 }

@@ -1,3 +1,4 @@
+use crate::msg::{Msg, err};
 use std::ffi::CString;
 use std::fmt;
 use std::fs::{File, Metadata, OpenOptions};
@@ -21,7 +22,10 @@ pub struct NotLocalFile(pub PathBuf);
 
 impl fmt::Display for NotLocalFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "not a local regular file: {:?}", self.0)
+        let message = Msg::NotLocalFile {
+            path: self.0.clone(),
+        };
+        write!(f, "{message}")
     }
 }
 
@@ -66,7 +70,7 @@ pub fn stream(file: &File) -> io::Result<u64> {
     }
     let id = u64::from_ne_bytes(out[4..].try_into().unwrap());
     if u32::from_ne_bytes(out[..4].try_into().unwrap()) != 12 || id == 0 {
-        return Err(io::Error::other("APFS clone IDs unavailable"));
+        return Err(err(Msg::CloneIdsUnavailable));
     }
     Ok(id)
 }

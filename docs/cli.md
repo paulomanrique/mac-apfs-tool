@@ -265,6 +265,22 @@ left alone. For a custom hook manager, invoke the absolute path to
 `mac-apfs-tool hook` from the checkout root in both events and preserve the
 original hook's exit status. Custom installations remain marked as custom.
 
+## Language
+
+User-facing messages are in English by default. Set `MAC_APFS_TOOL_LANG` to a
+value that starts with `pt` (case-insensitive: `pt`, `pt-BR`, `pt_BR`, `PT`) to
+get Brazilian Portuguese; any other value, or none, keeps English. `LANG` and
+`LC_*` are not read. The variable is read once per process.
+
+Only human text is translated: error messages on standard error, the
+`reasons` strings and other prose inside JSON, and the sentences of the plain
+progress lines on standard error. JSON keys and identifier values (`installed`,
+`missing`, `conflict`, `stale`, the coverage values, `excluded_by_app` and so
+on), the `phase` names of the progress stream (`Reading directory`, ...), the
+`key=value` report lines of `scan` and `dedup` and this usage text stay
+unchanged and in English. Git's own error output is passed through as Git
+wrote it. The `mac-apfs-tool hook` process stays silent in every language.
+
 ## Global Git hook (opt-in)
 
 One named hook in the user's global Git configuration tells mac-apfs-tool
@@ -349,8 +365,8 @@ directory. A symlink, a hard-linked file or a file without the header is a
 `conflict` and is left alone. `remove` rewrites the fragment only when it
 removed our registration in that call and the file carries the header; a file
 without it may hold the user's own settings that another config still
-includes, so it stays byte for byte and the status reports "O arquivo do hook
-não é do app e foi mantido." in `reasons`.
+includes, so it stays byte for byte and the status reports "The hook file
+does not belong to the app and was kept." in `reasons`.
 
 ### The hook command
 
@@ -447,8 +463,8 @@ itself, never through `git config` and never through the destination path:
 1. It opens the target's parent directory once (`O_DIRECTORY|O_NOFOLLOW`) and
    keeps the descriptor; every later step is relative to it.
 2. It takes Git's own lock, `NAME.lock`, with `O_CREAT|O_EXCL|O_NOFOLLOW`. If it
-   exists, Git (or another tool) is editing and the action fails with "Outra
-   operação está em andamento" and leaves that lock alone.
+   exists, Git (or another tool) is editing and the action fails with "Another
+   operation is in progress" and leaves that lock alone.
 3. It reads the target by name without following a symlink and requires the
    device and inode that were approved.
 4. Git must read the old and the new content (`git config --file COPY
@@ -482,8 +498,8 @@ then the pathname's identity, are checked once more right before the rename
 is not compared); like Git's own lock and rename, this narrows but cannot
 close the window for an editor that saves in place at that moment. A file that
 changed since (or was replaced) is left alone and the failure is reported:
-`install` appends "Não foi possível desfazer a alteração em <file>" to its
-error, `hooks exclude` "Não foi possível desfazer o include".
+`install` appends "Could not undo the change in <file>: <cause>" to its
+error, `hooks exclude` "Could not undo the include: <cause>".
 
 Before any write, `install`, `remove` and `repair` refuse (the state is a
 `conflict` whose reason says so) when the destination or its resolved target is
@@ -554,11 +570,11 @@ fragment.
   it reads the coverage, and only a clear answer is a success: if the hook is
   still `covered` (or `stale`) in every worktree, because something with a
   higher priority such as a worktree-scoped setting keeps it on, it removes the
-  block again (through the descriptor of the first edit) and fails with "Uma
-  configuração local mantém o hook ativo neste repositório. Nenhuma alteração.";
+  block again (through the descriptor of the first edit) and fails with "A
+  local setting keeps the hook active in this repository. Nothing was changed.";
   if the include cannot be read back, or the coverage is `unknown` (Git could
-  not be asked), it also removes the block and fails with "Não foi possível
-  confirmar que a exclusão vale neste repositório. Nenhuma alteração.". When
+  not be asked), it also removes the block and fails with "Could not
+  confirm that the exclusion applies to this repository. Nothing was changed.". When
   the include was already there, `exclude` runs the same check and fails the
   same way, but leaves the include in place: this call did not add it.
   It then removes the marker (`untrack`) only when the resulting coverage is
@@ -572,8 +588,8 @@ fragment.
   content must list no `include.path` equal to that path, and every other entry
   unchanged; when a copy is out of reach of a line-based edit (the path on the
   `[include]` header's own line, a continued value) nothing is written, the
-  file and the marker stay as they were, and it fails with "Remova manualmente
-  o include de <path> em <config>. Nenhuma alteração.". A concurrent `config.lock` makes it fail with nothing changed, and without
+  file and the marker stay as they were, and it fails with "The exclusion include could not be removed completely. Remove the
+  include of <path> from <config> manually. Nothing was changed.". A concurrent `config.lock` makes it fail with nothing changed, and without
   tracking. It checks with a read that none remains and fails otherwise, before
   it tracks. It
   removes nothing else, never deletes the exclusion file, and tracks when the

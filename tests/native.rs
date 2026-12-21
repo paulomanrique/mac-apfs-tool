@@ -34,6 +34,7 @@ fn run(root: &Path, bin: &str, args: &[&str]) -> Output {
     cmd.current_dir(root)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env_remove("MAC_APFS_TOOL_LANG")
         .args(args)
         .output()
         .unwrap()
@@ -666,6 +667,7 @@ fn run_threads(root: &Path, args: &[&str], threads: Option<&str>) -> String {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env_remove("MAC_APFS_TOOL_THREADS")
+        .env_remove("MAC_APFS_TOOL_LANG")
         .args(args);
     if let Some(threads) = threads {
         cmd.env("MAC_APFS_TOOL_THREADS", threads);

@@ -1,4 +1,5 @@
 use crate::apfs;
+use crate::msg::{Msg, err};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
@@ -42,7 +43,10 @@ pub(crate) fn git(root: &Path) -> Command {
 fn execute(cmd: &mut Command) -> io::Result<()> {
     let status = cmd.status()?;
     if !status.success() {
-        return Err(io::Error::other(format!("{cmd:?} returned {status}")));
+        return Err(err(Msg::CommandFailed {
+            command: format!("{cmd:?}"),
+            status: status.to_string(),
+        }));
     }
     Ok(())
 }
@@ -189,7 +193,7 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
     let dest = parent.join(
         target
             .file_name()
-            .ok_or_else(|| io::Error::other("expected a new directory name"))?,
+            .ok_or_else(|| err(Msg::ExpectedDirectoryName))?,
     );
     let unused = match fs::symlink_metadata(&dest) {
         Ok(_) => false,
@@ -197,24 +201,20 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     if !unused || dest.starts_with(&src) {
-        return Err(io::Error::other(
-            "choose an unused path outside the source worktree",
-        ));
+        return Err(err(Msg::ChooseUnusedPath));
     }
     if src.metadata()?.dev() != parent.metadata()?.dev() {
-        return Err(io::Error::other(
-            "source and destination must be on the same APFS volume",
-        ));
+        return Err(err(Msg::SameVolume));
     }
     if read(&src, &["rev-parse", "--show-prefix"])? != b"\n" {
-        return Err(io::Error::other("REPO must be a working tree root"));
+        return Err(err(Msg::RepoMustBeRoot));
     }
     if read(
         &src,
         &["config", "--bool", "--default=false", "core.sparseCheckout"],
     )? == b"true\n"
     {
-        return Err(io::Error::other("sparse checkout is unsupported"));
+        return Err(err(Msg::SparseCheckoutUnsupported));
     }
     let mut rest = &args[2..];
     let mut rev = OsStr::new("HEAD");
@@ -241,8 +241,9 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
         .collect();
     execute(add.arg(&dest).arg(rev))?;
     populate(&src, &dest, &tracked).map_err(|e| {
-        io::Error::other(format!(
-            "{e}. Worktree retained at {dest:?}. Inspect it with git worktree list before cleanup."
-        ))
+        err(Msg::WorktreeRetained {
+            cause: e.to_string(),
+            path: dest.clone(),
+        })
     })
 }

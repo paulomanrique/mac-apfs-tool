@@ -1,4 +1,5 @@
 use crate::apfs;
+use crate::msg::{Msg, err};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, Metadata};
@@ -32,7 +33,10 @@ struct Changed(PathBuf);
 
 impl fmt::Display for Changed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "file changed during scan: {:?}", self.0)
+        let message = Msg::FileChangedDuringScan {
+            path: self.0.clone(),
+        };
+        write!(f, "{message}")
     }
 }
 
@@ -358,9 +362,11 @@ fn collect(
     });
     if progress.is_some() && tree.is_none() {
         eprintln!(
-            "Inventory complete  files={} skipped={}  Grouping by size",
-            result.files.len(),
-            result.skipped
+            "{}",
+            Msg::InventoryComplete {
+                files: result.files.len(),
+                skipped: result.skipped,
+            }
         );
     }
     Ok(())
@@ -641,7 +647,7 @@ fn analyze<'a>(
             p.pass.is_empty()
         };
         if plain {
-            eprintln!("Checking APFS clones and comparing contents  same_size_files={candidates}");
+            eprintln!("{}", Msg::ComparingStarted { candidates });
         }
     }
 
@@ -768,7 +774,7 @@ fn analyze<'a>(
         let result = compare(entries[seed], entries[other], policy);
         resolved(progress);
         match result? {
-            Cmp::Differs => Err(io::Error::other("byte comparison disagrees with hash")),
+            Cmp::Differs => Err(err(Msg::ByteComparisonDisagrees)),
             outcome => Ok(outcome),
         }
     })?;
@@ -849,7 +855,12 @@ pub fn run(root: &Path, mode: Mode) -> io::Result<()> {
         Mode::Scan => {}
     }
     let start = Instant::now();
-    eprintln!("Scanning {root:?} (read-only)");
+    eprintln!(
+        "{}",
+        Msg::Scanning {
+            root: root.to_owned()
+        }
+    );
     let state = Tracker::new(Progress {
         phase: "Opening directory",
         path: root.to_owned(),
@@ -874,7 +885,12 @@ pub fn run(root: &Path, mode: Mode) -> io::Result<()> {
         let last = state.lock().clone();
         last.show(start.elapsed());
     })?;
-    eprintln!("Scan complete in {:.2}s", start.elapsed().as_secs_f64());
+    eprintln!(
+        "{}",
+        Msg::ScanComplete {
+            secs: format!("{:.2}", start.elapsed().as_secs_f64())
+        }
+    );
     Ok(())
 }
 
@@ -913,7 +929,12 @@ fn audit(root: &Path, watch: bool, progress: Updates<'_>) -> io::Result<()> {
             if !watch || !transient(&e) {
                 return Err(e);
             }
-            eprintln!("Tree changed during scan, retrying next interval ({e})");
+            eprintln!(
+                "{}",
+                Msg::TreeChangedRetrying {
+                    cause: e.to_string()
+                }
+            );
         }
         if !watch {
             return Ok(());
@@ -986,7 +1007,7 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
         || !apfs::equal(&original, &candidate)?
         || apfs::stream(&candidate)? != apfs::stream(&source)?
     {
-        return Err(io::Error::other("clone content or metadata changed"));
+        return Err(err(Msg::CloneChanged));
     }
     apfs::barrier(&candidate)?;
     // Record the affected name before exchange. A stopped run never reuses
@@ -999,7 +1020,7 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
     apfs::barrier_dir(stage)?;
     victim.validate(&original)?;
     if Stamp::from(&fs::symlink_metadata(victim.path)?) != victim.stamp {
-        return Err(io::Error::other("target changed before exchange"));
+        return Err(err(Msg::TargetChangedBeforeExchange));
     }
     apfs::swap(&temp, victim.path)?;
     // A competing rename could have displaced a different object. Preserve
@@ -1012,16 +1033,14 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
         || !same_metadata(&old, &installed)
         || !apfs::equal(&apfs::open(&temp)?, &apfs::open(victim.path)?)?
     {
-        return Err(io::Error::other("post-exchange verification failed"));
+        return Err(err(Msg::PostExchangeVerificationFailed));
     }
     if !ordinary(&original)?
         || apfs::safe_attrs(&original)? != apfs::safe_attrs(&candidate)?
         || Stamp::from(&fs::symlink_metadata(&temp)?) != Stamp::from(&displaced)
         || Stamp::from(&fs::symlink_metadata(victim.path)?) != Stamp::from(&installed)
     {
-        return Err(io::Error::other(
-            "files changed during post-exchange verification",
-        ));
+        return Err(err(Msg::FilesChangedDuringVerification));
     }
     fs::remove_file(temp)?;
     fs::remove_file(marker)?;
@@ -1030,7 +1049,7 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
 
 fn offline_stage(root: &Path) -> io::Result<PathBuf> {
     if fs::symlink_metadata(root)?.is_symlink() {
-        return Err(io::Error::other("expected a directory, not a symlink"));
+        return Err(err(Msg::ExpectedDirectoryNotSymlink));
     }
     let root = root.canonicalize()?;
     let home = std::env::var_os("HOME")
@@ -1043,16 +1062,14 @@ fn offline_stage(root: &Path) -> io::Result<PathBuf> {
             c.as_os_str().as_bytes().eq_ignore_ascii_case(b".git") || reserved(c.as_os_str())
         })
     {
-        return Err(io::Error::other(
-            "choose a specific inactive data directory",
-        ));
+        return Err(err(Msg::ChooseInactiveDirectory));
     }
     let stage = root.join(".mac-apfs-tool-exchange");
     for pending in [&stage, &root.join(".vdisk-exchange")] {
         if pending.try_exists()? {
-            return Err(io::Error::other(format!(
-                "inspect previous exchange at {pending:?} before continuing"
-            )));
+            return Err(err(Msg::InspectPreviousExchange {
+                path: pending.to_path_buf(),
+            }));
         }
     }
     Ok(stage)
@@ -1105,10 +1122,11 @@ fn apply(
                 created[victim.tree] = true;
             }
             let changed = replace(group[0], victim, stage).map_err(|e| {
-                io::Error::other(format!(
-                    "{e}. Stopped at {:?}. Inspect both the target and {stage:?} before continuing.",
-                    victim.path
-                ))
+                err(Msg::StoppedAt {
+                    cause: e.to_string(),
+                    path: victim.path.to_path_buf(),
+                    stage: stage.clone(),
+                })
             })?;
             if changed {
                 replaced += 1;
@@ -1252,7 +1270,7 @@ mod tests {
     fn only_changes_a_tree_can_explain_are_omittable() {
         let changed = io::Error::other(Changed(PathBuf::from("x")));
         assert!(omittable(&changed));
-        assert!(changed.to_string().starts_with("file changed during scan"));
+        assert!(changed.to_string().starts_with("File changed during scan"));
         assert!(omittable(&io::Error::other(apfs::NotLocalFile(
             PathBuf::from("x")
         ))));
@@ -1267,7 +1285,7 @@ mod tests {
         // The OS uses Interrupted too; it is not this tool's "changed" signal.
         assert!(!omittable(&io::Error::from(io::ErrorKind::Interrupted)));
         assert!(!omittable(&io::Error::from_raw_os_error(libc::EIO)));
-        assert!(!omittable(&io::Error::other("APFS clone IDs unavailable")));
+        assert!(!omittable(&err(Msg::CloneIdsUnavailable)));
         let eof = io::Error::from(io::ErrorKind::UnexpectedEof);
         assert!(!tolerated(Policy::Tolerant, &eof));
         assert!(tolerated_read(Policy::Tolerant, &eof));
