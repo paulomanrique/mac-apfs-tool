@@ -2854,7 +2854,7 @@ mod tests {
             fs::write(&file, "theirs\n").unwrap();
         };
         let e = edit_pinned(&file, id, &|| Ok(()), &swap, &mut append("[x]\n")).unwrap_err();
-        assert!(e.to_string().contains("replaced"), "{e}");
+        assert!(crate::msg::english(&e).contains("replaced"), "{e}");
         assert_eq!(fs::read_to_string(&file).unwrap(), "theirs\n");
         assert!(!dir.0.join("c.cfg.lock").exists());
     }
@@ -2868,7 +2868,7 @@ mod tests {
         let id = identity(&file).unwrap();
         let e = edit_pinned(&file, id, &|| Ok(()), &|| {}, &mut append("[x]\n")).unwrap_err();
         assert!(
-            e.to_string().contains("Another operation is in progress"),
+            crate::msg::english(&e).contains("Another operation is in progress"),
             "{e}"
         );
         assert_eq!(fs::read(dir.0.join("c.cfg.lock")).unwrap(), b"git");
@@ -3004,17 +3004,17 @@ mod tests {
         };
         // A check that refuses.
         let e = run(&mut append("[x]\n"), &|_, _| false).unwrap_err();
-        assert!(e.to_string().contains("does not preserve"), "{e}");
+        assert!(crate::msg::english(&e).contains("does not preserve"), "{e}");
         // New content that Git cannot read.
         let e = run(&mut append("[x\n"), &|_, _| true).unwrap_err();
-        assert!(e.to_string().contains("git config failed"), "{e}");
+        assert!(crate::msg::english(&e).contains("git config failed"), "{e}");
         // A change of an existing value, even if Git can read it.
         let e = run(
             &mut |_| Ok(Some(b"[a]\n\tk = two\n".to_vec())),
             &appends(Path::new("/p")),
         )
         .unwrap_err();
-        assert!(e.to_string().contains("does not preserve"), "{e}");
+        assert!(crate::msg::english(&e).contains("does not preserve"), "{e}");
         assert_eq!(fs::read_to_string(&file).unwrap(), original);
         assert!(!dir.0.join("c.cfg.lock").exists());
         // An old content that Git cannot read is not rewritten either.
@@ -3032,7 +3032,7 @@ mod tests {
             &mut append("[x]\n"),
         )
         .unwrap_err();
-        assert!(e.to_string().contains("git config failed"), "{e}");
+        assert!(crate::msg::english(&e).contains("git config failed"), "{e}");
         assert_eq!(fs::read_to_string(&broken).unwrap(), "[a\n");
         assert!(!dir.0.join("broken.cfg.lock").exists());
     }
@@ -3113,7 +3113,7 @@ mod tests {
                 )
             })
             .unwrap_err();
-        assert!(e.to_string().contains("replaced"), "{e}");
+        assert!(crate::msg::english(&e).contains("replaced"), "{e}");
         // Through the held descriptor, the edited file is the one restored.
         let undone = edit_in(
             &held,
@@ -3234,7 +3234,7 @@ mod tests {
         changed.extend_from_slice(b"[theirs]\n");
         fs::write(&file, &changed).unwrap();
         let e = restore_in(&held, &file, &written).unwrap_err();
-        assert!(e.to_string().contains("changed after"), "{e}");
+        assert!(crate::msg::english(&e).contains("changed after"), "{e}");
         assert_eq!(fs::read(&file).unwrap(), changed);
         assert!(!scratch.0.join("c.cfg.lock").exists());
 
@@ -3245,7 +3245,7 @@ mod tests {
         fs::remove_file(&file).unwrap();
         fs::write(&file, &content).unwrap();
         let e = restore_in(&held, &file, &written).unwrap_err();
-        assert!(e.to_string().contains("replaced"), "{e}");
+        assert!(crate::msg::english(&e).contains("replaced"), "{e}");
         assert_eq!(fs::read(&file).unwrap(), content);
 
         // A file the write created is removed again.

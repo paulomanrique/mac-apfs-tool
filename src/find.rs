@@ -43,8 +43,12 @@ enum Probe {
     /// No `.git` entry: an ordinary directory.
     Absent,
     Root(Root),
-    /// A `.git` entry that is not a repository or worktree root we can use:
-    /// a submodule, a broken pointer, a symlink or a unreadable entry.
+    /// A submodule checkout. It is neither listed nor counted: it belongs to
+    /// the repository that contains it.
+    Submodule,
+    /// A `.git` entry that may hide a repository the walk cannot use: a broken
+    /// pointer, a symlink, a `.git` directory without `HEAD`, an unreadable
+    /// entry or a path JSON cannot carry. It is counted.
     Skip,
 }
 
@@ -70,22 +74,62 @@ fn read_small(path: &Path) -> Option<Vec<u8>> {
     (data.len() as u64 <= POINTER_LIMIT).then_some(data)
 }
 
-/// Reads a `.git` pointer file and returns the common directory of the linked
-/// worktree it names. A gitdir without `commondir` is not a linked worktree.
-fn linked_common(dir: &Path, pointer: &Path) -> Option<PathBuf> {
-    let data = read_small(pointer)?;
-    let line = data.split(|&b| b == b'\n').next()?;
-    let target = line.strip_prefix(b"gitdir:")?.trim_ascii();
+/// What a `.git` pointer file leads to.
+enum Pointer {
+    /// A linked worktree, with its canonical common directory.
+    Linked(PathBuf),
+    /// A git directory without `commondir`: a submodule, which is not a
+    /// repository the walk was asked to find.
+    Submodule,
+    /// A pointer that cannot be followed to a usable git directory.
+    Unusable,
+}
+
+/// Drops trailing `\n` and `\r` bytes and nothing else, as Git does.
+fn strip_line_end(mut data: &[u8]) -> &[u8] {
+    while let [rest @ .., b'\n' | b'\r'] = data {
+        data = rest;
+    }
+    data
+}
+
+/// Reads a `.git` pointer file the way Git does: the whole file, minus trailing
+/// line ends, must be `gitdir: ` followed by the path (which may hold any byte
+/// but NUL, a newline included). The named git directory is a linked worktree
+/// when it has a `commondir`, which is resolved against it.
+fn follow_pointer(dir: &Path, pointer: &Path) -> Pointer {
+    let Some(data) = read_small(pointer) else {
+        return Pointer::Unusable;
+    };
+    let Some(target) = strip_line_end(&data).strip_prefix(b"gitdir: ") else {
+        return Pointer::Unusable;
+    };
     if target.is_empty() {
-        return None;
+        return Pointer::Unusable;
     }
-    let gitdir = dir.join(OsStr::from_bytes(target)).canonicalize().ok()?;
-    let common = read_small(&gitdir.join("commondir"))?;
-    let common = common.trim_ascii_end();
+    let Ok(gitdir) = dir.join(OsStr::from_bytes(target)).canonicalize() else {
+        return Pointer::Unusable;
+    };
+    if !gitdir.is_dir() {
+        return Pointer::Unusable;
+    }
+    let commondir = gitdir.join("commondir");
+    match fs::symlink_metadata(&commondir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Pointer::Submodule,
+        Err(_) => return Pointer::Unusable,
+        Ok(_) => (),
+    }
+    let Some(common) = read_small(&commondir) else {
+        return Pointer::Unusable;
+    };
+    let common = strip_line_end(&common);
     if common.is_empty() {
-        return None;
+        return Pointer::Unusable;
     }
-    gitdir.join(OsStr::from_bytes(common)).canonicalize().ok()
+    match gitdir.join(OsStr::from_bytes(common)).canonicalize() {
+        Ok(common) => Pointer::Linked(common),
+        Err(_) => Pointer::Unusable,
+    }
 }
 
 fn probe(dir: &Path) -> Probe {
@@ -96,13 +140,16 @@ fn probe(dir: &Path) -> Probe {
         Err(_) => return Probe::Skip,
     };
     let (common, linked) = if meta.is_dir() {
-        // A directory that Git would not accept has no HEAD.
-        let common = fs::symlink_metadata(git.join("HEAD"))
-            .ok()
-            .and_then(|_| git.canonicalize().ok());
-        (common, false)
+        // Git accepts a directory whose HEAD is a file or a symlink.
+        let has_head = fs::symlink_metadata(git.join("HEAD"))
+            .is_ok_and(|head| head.is_file() || head.file_type().is_symlink());
+        (has_head.then(|| git.canonicalize().ok()).flatten(), false)
     } else if meta.is_file() {
-        (linked_common(dir, &git), true)
+        match follow_pointer(dir, &git) {
+            Pointer::Linked(common) => (Some(common), true),
+            Pointer::Submodule => return Probe::Submodule,
+            Pointer::Unusable => (None, true),
+        }
     } else {
         (None, false)
     };
@@ -160,6 +207,7 @@ impl Walk {
             let path = entry.path();
             match probe(&path) {
                 Probe::Root(root) => self.found.push(root),
+                Probe::Submodule => (),
                 Probe::Skip => self.skipped += 1,
                 Probe::Absent if depth + 1 < MAX_DEPTH => self.visit(&path, depth + 1),
                 Probe::Absent => (),
@@ -181,6 +229,7 @@ fn report(dir: &Path) -> io::Result<Report> {
     };
     match probe(&dir) {
         Probe::Root(root) => walk.found.push(root),
+        Probe::Submodule => (),
         Probe::Skip => walk.skipped += 1,
         Probe::Absent => walk.visit(&dir, 0),
     }

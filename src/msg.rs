@@ -52,6 +52,13 @@ pub(crate) fn message(e: &io::Error) -> Option<&Msg> {
     e.get_ref().and_then(|inner| inner.downcast_ref::<Msg>())
 }
 
+/// The English text of an error made by `err`, or its own text otherwise, so
+/// unit tests do not depend on the language of the process.
+#[cfg(test)]
+pub(crate) fn english(e: &io::Error) -> String {
+    message(e).map_or_else(|| e.to_string(), |m| m.text_in(Lang::En))
+}
+
 /// A path as `Display` prints it, for the messages that do not quote it.
 pub(crate) fn shown(path: &Path) -> String {
     path.display().to_string()
@@ -245,7 +252,7 @@ messages! {
         "Análise concluída em {secs}s";
     InventoryComplete { files: usize, skipped: usize } =>
         "Inventory complete  files={files} skipped={skipped}  Grouping by size",
-        "Inventário concluído  files={files} skipped={skipped}  Grouping by size";
+        "Inventário concluído  files={files} skipped={skipped}  Agrupando por tamanho";
     ComparingStarted { candidates: usize } =>
         "Checking APFS clones and comparing contents  same_size_files={candidates}",
         "Verificando clones APFS e comparando o conteúdo  same_size_files={candidates}";

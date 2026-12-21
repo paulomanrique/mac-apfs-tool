@@ -1270,7 +1270,11 @@ mod tests {
     fn only_changes_a_tree_can_explain_are_omittable() {
         let changed = io::Error::other(Changed(PathBuf::from("x")));
         assert!(omittable(&changed));
-        assert!(changed.to_string().starts_with("File changed during scan"));
+        // Whatever the process language, it is the scan's "changed" message.
+        let message = Msg::FileChangedDuringScan {
+            path: PathBuf::from("x"),
+        };
+        assert_eq!(changed.to_string(), message.to_string());
         assert!(omittable(&io::Error::other(apfs::NotLocalFile(
             PathBuf::from("x")
         ))));

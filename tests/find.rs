@@ -6,8 +6,9 @@ use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 const BIN: &str = env!("CARGO_BIN_EXE_mac-apfs-tool");
 
@@ -99,12 +100,28 @@ impl Env {
         path
     }
 
+    /// Runs `repo find DIR` and fails the test, instead of hanging, when the
+    /// command does not exit within ten seconds.
     fn find(&self, dir: &Path) -> Output {
-        self.cmd(BIN, &self.root)
+        let mut child = self
+            .cmd(BIN, &self.root)
             .args(["repo", "find"])
             .arg(dir)
-            .output()
-            .unwrap()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("repo find did not exit within 10 seconds");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child.wait_with_output().unwrap()
     }
 
     fn json(&self, dir: &Path) -> Value {
@@ -223,9 +240,10 @@ fn a_submodule_is_not_listed() {
         env.json(&env.root.join("parent")),
         report(&[entry(&app)], 0)
     );
-    // Asked directly, a submodule checkout is skipped and counted.
-    assert_eq!(env.json(&app.join("sub")), report(&[], 1));
-    // A submodule checkout found by the walk is skipped and counted too.
+    // Asked directly, a submodule checkout is not a repository to list, and it
+    // is not a possibly missed one either, so it is not counted.
+    assert_eq!(env.json(&app.join("sub")), report(&[], 0));
+    // A submodule checkout found by the walk is left out the same way.
     let gitdir = app.join(".git/modules/sub");
     assert!(gitdir.is_dir());
     let loose = env.dir("loose/sub");
@@ -234,7 +252,7 @@ fn a_submodule_is_not_listed() {
         format!("gitdir: {}\n", gitdir.display()),
     )
     .unwrap();
-    assert_eq!(env.json(&env.root.join("loose")), report(&[], 1));
+    assert_eq!(env.json(&env.root.join("loose")), report(&[], 0));
 }
 
 #[test]
@@ -294,11 +312,13 @@ fn unparseable_git_entries_and_unreadable_folders_are_counted() {
     )
     .unwrap();
     fs::create_dir(env.dir("parent/headless").join(".git")).unwrap();
+    // A directory named HEAD is not a HEAD file.
+    fs::create_dir_all(env.dir("parent/headdir").join(".git/HEAD")).unwrap();
     let locked = env.dir("parent/locked");
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
     let found = env.json(&parent);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(found, report(&[entry(&good)], 4));
+    assert_eq!(found, report(&[entry(&good)], 5));
 }
 
 #[test]
@@ -336,8 +356,26 @@ fn it_never_runs_git() {
     let parent = env.dir("parent");
     let main = env.repo("parent/main");
     env.worktree(&main, "parent/wt");
-    env.path = Some(env.dir("empty-path"));
+    // A `git` that records every call comes first on PATH.
+    let shim = env.dir("shim");
+    let marker = env.root.join("git-was-run");
+    let script = shim.join("git");
+    fs::write(
+        &script,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit 1\n", marker.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut path = shim.into_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    env.path = Some(PathBuf::from(path));
+    // The shim is the `git` a child process finds, so it can see a run.
+    env.cmd("git", &env.root).arg("status").output().unwrap();
+    assert!(marker.exists(), "the shim is not first on PATH");
+    fs::remove_file(&marker).unwrap();
     assert_eq!(env.json(&parent), report(&[entry(&main)], 0));
+    assert!(!marker.exists(), "repo find ran git");
 }
 
 #[test]
@@ -394,4 +432,59 @@ fn a_commondir_that_is_a_fifo_or_too_big_is_skipped_without_waiting() {
     let start = std::time::Instant::now();
     assert_eq!(env.json(&parent), report(&[entry(&good)], 2));
     assert!(start.elapsed() < std::time::Duration::from_secs(5));
+}
+
+/// Moves the administrative directory of the linked worktree at `wt` (of
+/// `main`) to a new name and returns its new path.
+fn move_admin_dir(main: &Path, wt: &Path, name: &str) -> PathBuf {
+    let gitdir = fs::read_to_string(wt.join(".git")).unwrap();
+    let old = PathBuf::from(gitdir.trim().strip_prefix("gitdir: ").unwrap());
+    let new = main.join(".git/worktrees").join(name);
+    fs::rename(&old, &new).unwrap();
+    new
+}
+
+#[test]
+fn a_gitdir_path_with_a_newline_is_followed_as_git_does() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let wt = env.worktree(&main, "only/wt");
+    let admin = move_admin_dir(&main, &wt, "with\nnewline");
+    assert!(admin.to_str().unwrap().contains('\n'));
+    let expected = report(&[json!({"root": wt, "common": main.join(".git")})], 0);
+    fs::write(wt.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    assert_eq!(env.json(&env.root.join("only")), expected);
+    // Only trailing line ends are stripped, CRLF included; one inside stays.
+    fs::write(wt.join(".git"), format!("gitdir: {}\r\n", admin.display())).unwrap();
+    assert_eq!(env.json(&env.root.join("only")), expected);
+    fs::write(wt.join(".git"), format!("gitdir: {}", admin.display())).unwrap();
+    assert_eq!(env.json(&env.root.join("only")), expected);
+}
+
+#[test]
+fn a_commondir_with_trailing_line_ends_is_followed() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let wt = env.worktree(&main, "only/wt");
+    let gitdir = fs::read_to_string(wt.join(".git")).unwrap();
+    let gitdir = PathBuf::from(gitdir.trim().strip_prefix("gitdir: ").unwrap());
+    fs::write(gitdir.join("commondir"), "../..\r\n").unwrap();
+    assert_eq!(
+        env.json(&env.root.join("only")),
+        report(&[json!({"root": wt, "common": main.join(".git")})], 0)
+    );
+}
+
+#[test]
+fn a_pointer_without_the_space_after_the_colon_is_unparseable() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let wt = env.worktree(&main, "only/wt");
+    let gitdir = fs::read_to_string(wt.join(".git")).unwrap();
+    let gitdir = gitdir.trim().strip_prefix("gitdir: ").unwrap();
+    // The target is a real linked worktree directory, so only the prefix is wrong.
+    fs::write(wt.join(".git"), format!("gitdir:{gitdir}\n")).unwrap();
+    assert_eq!(env.json(&env.root.join("only")), report(&[], 1));
+    fs::write(env.dir("only/x").join(".git"), "gitdir:/x\n").unwrap();
+    assert_eq!(env.json(&env.root.join("only/x")), report(&[], 1));
 }
