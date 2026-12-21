@@ -207,6 +207,8 @@ struct FoundRepositories: Decodable, Sendable {
         let common: String
     }
     let repositories: [Entry]
+    // Folders or Git entries that could not be read: repositories may be missing.
+    let skipped: Int
 }
 
 struct DiscoveryList: Decodable, Sendable {
@@ -766,23 +768,41 @@ final class Store: ObservableObject {
     // all its worktrees, including those outside the folder.
     func addFolders(_ folders: [String]) async {
         guard busy == nil else { return }
-        var roots: [String] = []
+        // The walk is read-only, so it can be cancelled like a refresh (a folder
+        // on a stalled volume would otherwise keep the app busy).
+        let token = CancelToken()
+        batch = token
+        canCancel = true
+        cancelling = false
+        var found: [(root: String, common: String)] = []
+        var cancelled = false
         for folder in folders {
             busy = String(localized: "Looking for repositories in \((folder as NSString).lastPathComponent)…")
             do {
-                let found = try await native.request(["repo", "find", folder], as: FoundRepositories.self)
-                if found.repositories.isEmpty {
-                    errors[folder] = String(localized: "No Git repositories found in this folder.")
-                } else {
-                    errors[folder] = nil
-                    roots += found.repositories.map(\.root).filter { !roots.contains($0) }
+                let list = try await native.request(["repo", "find", folder], as: FoundRepositories.self, cancel: token)
+                errors[folder] = nil
+                if list.repositories.isEmpty && list.skipped == 0 {
+                    errors[folder] = String(localized: "No Git repositories found in this folder. To add a single repository, choose its root folder.")
+                } else if list.skipped > 0 {
+                    errors[folder] = String(localized: "Some items in this folder couldn't be read, so repositories may be missing.")
                 }
+                for entry in list.repositories where !found.contains(where: { $0.root == entry.root }) {
+                    found.append((entry.root, entry.common))
+                }
+            } catch is ScanCancelled {
+                cancelled = true
+                break
             } catch {
                 errors[folder] = error.localizedDescription
             }
         }
-        busy = nil
-        if !roots.isEmpty { await add(roots) }
+        batch = nil
+        canCancel = false
+        cancelling = false
+        // A cancelled search adds nothing. Otherwise each root must still belong
+        // to the repository the walk saw, or it is not added.
+        if cancelled || found.isEmpty { busy = nil; return }
+        await adding(found.map(\.root), expected: { _, root in found.first { $0.root == root }?.common })
     }
 
     // `expectingCommon` is for a repository found by the global hook: the folder
@@ -805,14 +825,23 @@ final class Store: ObservableObject {
     @discardableResult
     func add(_ candidates: [String], expectingCommon: String? = nil) async -> [AddResult] {
         guard busy == nil else { return candidates.map { _ in .busy } }
+        return await adding(candidates, expected: { _, _ in expectingCommon })
+    }
+
+    // `expected(repo, candidate)` names the common directory the candidate must
+    // still have, if any. The caller has checked that nothing else is running;
+    // the store stays busy until the last candidate is done.
+    @discardableResult
+    private func adding(_ candidates: [String],
+                        expected want: (Repo, String) -> String?) async -> [AddResult] {
         defer { busy = nil }
         // Tracking depends on the status: never decide without it.
         if globalHook == nil {
             busy = String(localized: "Checking the global Git hook…")
             await loadGlobal()
         }
-        func expected(_ repo: Repo) throws {
-            if let expectingCommon, canonicalPath(repo.common) != canonicalPath(expectingCommon) {
+        func expected(_ repo: Repo, _ path: String) throws {
+            if let common = want(repo, path), canonicalPath(repo.common) != canonicalPath(common) {
                 throw CommonChanged()
             }
         }
@@ -822,13 +851,13 @@ final class Store: ObservableObject {
             do {
                 var repo = try await native.run(["repo", "inspect", path])
                 errors[path] = nil
-                try expected(repo)
+                try expected(repo, path)
                 // A forget of this repository may still be untracking it. What is
                 // tracked and added is the answer after it, so that one is checked.
                 if let pending = pendingUntrack.removeValue(forKey: canonicalPath(repo.common)) {
                     await pending.value
                     repo = try await native.run(["repo", "inspect", path])
-                    try expected(repo)
+                    try expected(repo, path)
                 }
                 // With the global hook in place, a repository without its marker
                 // gets one, unless its effective coverage keeps it out.

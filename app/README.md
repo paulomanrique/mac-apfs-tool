@@ -15,8 +15,9 @@ to move it out of the build directory, do that before installing hooks.
 ## First run
 
 1. Choose trusted Git repositories, or folders that contain them. For each
-   folder the app runs `repo find`, which lists one root per repository at any
-   depth (hidden folders and `node_modules` are skipped) and folds worktrees into
+   folder the app runs `repo find`, which lists one root per repository up to
+   eight levels deep (hidden folders and `node_modules` are skipped; a warning
+   says when unreadable items may hide some) and folds worktrees into
    their repository. Each repository is then added with all its registered
    worktrees, including those outside the folder. Selecting any linked worktree
    registers the same repository once. mac-apfs-tool stores the primary paths in

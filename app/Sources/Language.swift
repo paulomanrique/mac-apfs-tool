@@ -55,6 +55,8 @@ final class LanguageModel: ObservableObject {
     @Published var choice: LanguageChoice {
         didSet { if choice != oldValue { setting.apply(choice) } }
     }
+    // Why the last restart did not happen, shown under the button.
+    @Published var restartFailure: String?
 
     var needsRestart: Bool { choice != launched }
 
@@ -73,19 +75,31 @@ enum Relaunch {
         return configuration
     }
 
-    // The store stays busy from the click until the app quits, so no
-    // deduplication can start while the new instance launches. A failed launch
-    // keeps the running app and frees it again.
-    @MainActor
-    static func now(_ store: Store) {
-        guard store.busy == nil else { return }
-        store.busy = String(localized: "Restarting…")
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
-            Task { @MainActor in
-                guard error == nil else { store.busy = nil; return }
-                NSApplication.shared.terminate(nil)
+    // Starts the app at the URL and answers the launch error, if any.
+    typealias Launcher = @MainActor (URL, NSWorkspace.OpenConfiguration) async -> String?
+
+    static let workspace: Launcher = { url, configuration in
+        await withCheckedContinuation { done in
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+                done.resume(returning: error?.localizedDescription)
             }
         }
+    }
+
+    // The store stays busy from the click until the app quits, so no
+    // deduplication can start while the new instance launches. A failed launch
+    // keeps the running app, frees it again and answers why.
+    @MainActor
+    static func now(_ store: Store, launch: Launcher = workspace,
+                    quit: @MainActor () -> Void = { NSApplication.shared.terminate(nil) }) async -> String? {
+        guard store.busy == nil else { return nil }
+        store.busy = String(localized: "Restarting…")
+        if let error = await launch(Bundle.main.bundleURL, configuration) {
+            store.busy = nil
+            return String(localized: "Couldn't restart: \(error)")
+        }
+        quit()
+        return nil
     }
 }
 
@@ -105,8 +119,12 @@ struct LanguageSettings: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("The new language applies after the app restarts.")
                         .foregroundStyle(.secondary)
-                    Button("Restart now") { Relaunch.now(store) }
+                    Button("Restart now") { Task { language.restartFailure = await Relaunch.now(store) } }
                         .disabled(store.busy != nil)
+                    if let failure = language.restartFailure {
+                        Text(failure).font(.caption).foregroundStyle(Color.amber)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }

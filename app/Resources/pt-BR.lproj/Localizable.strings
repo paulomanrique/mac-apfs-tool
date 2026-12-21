@@ -161,7 +161,6 @@
 /* Store: picker and busy */
 "Choose Git repositories you trust, or folders that contain them." = "Selecione repositórios Git de confiança ou pastas que os contenham.";
 "Looking for repositories in %@…" = "Procurando repositórios em %@…";
-"No Git repositories found in this folder." = "Nenhum repositório Git encontrado nesta pasta.";
 "Checking the global Git hook…" = "Verificando o hook global do Git…";
 "Finding worktrees for %@…" = "Localizando worktrees de %@…";
 "Registering %@ with the global hook…" = "Registrando %@ no hook global…";
@@ -202,3 +201,6 @@
 "The new language applies after the app restarts." = "O novo idioma será aplicado depois que o app for reiniciado.";
 "Restart now" = "Reiniciar agora";
 "Restarting…" = "Reiniciando…";
+"No Git repositories found in this folder. To add a single repository, choose its root folder." = "Nenhum repositório Git encontrado nesta pasta. Para adicionar um único repositório, escolha a pasta raiz dele.";
+"Some items in this folder couldn't be read, so repositories may be missing." = "Alguns itens desta pasta não puderam ser lidos; pode haver repositórios faltando.";
+"Couldn't restart: %@" = "Não foi possível reiniciar: %@";

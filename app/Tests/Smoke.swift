@@ -188,7 +188,16 @@ struct Smoke {
         await store.addFolders([root, lone.path])
         precondition(store.repos.count == 2 && store.repos.map(\.trees.count) == [3, 2])
         precondition(store.errors.keys.sorted() == [lone.path]
-                     && store.errors[lone.path] == tr("No Git repositories found in this folder."))
+                     && store.errors[lone.path] == tr("No Git repositories found in this folder. To add a single repository, choose its root folder."))
+        store.errors[lone.path] = nil
+        // An unreadable child may hide a repository: the folder says so.
+        let locked = lone.appendingPathComponent("locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        await store.addFolders([lone.path])
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+        precondition(store.repos.count == 2 && store.busy == nil
+                     && store.errors[lone.path] == tr("Some items in this folder couldn't be read, so repositories may be missing."))
         store.errors[lone.path] = nil
         // A worktree chosen on its own adds nothing new.
         await store.addFolders([root + "/wt 1"])
@@ -334,6 +343,25 @@ struct Smoke {
         precondition(LanguageModel(setting: setting).choice == .english && !LanguageModel(setting: setting).needsRestart)
         // The relaunch opens a second instance before the running one quits.
         precondition(Relaunch.configuration.createsNewApplicationInstance)
+        // A failed launch keeps the app, frees it and says why; a good one quits,
+        // with the store still busy so nothing starts in between.
+        var quits = 0
+        var launched: NSWorkspace.OpenConfiguration?
+        let failed = await Relaunch.now(store, launch: { _, configuration in
+            launched = configuration
+            precondition(store.busy == tr("Restarting…"))
+            return "denied"
+        }, quit: { quits += 1 })
+        precondition(failed == tr("Couldn't restart: %@", "denied") && quits == 0 && store.busy == nil)
+        precondition(launched?.createsNewApplicationInstance == true)
+        let restarted = await Relaunch.now(store, launch: { _, _ in nil }, quit: { quits += 1 })
+        precondition(restarted == nil)
+        precondition(quits == 1 && store.busy == tr("Restarting…"))
+        // Busy: no second launch.
+        let again = await Relaunch.now(store, launch: { _, _ in preconditionFailure("launched while busy") },
+                                       quit: { quits += 1 })
+        precondition(again == nil && quits == 1)
+        store.busy = nil
 
         // The CLI always learns the language the app resolved; a test may override it.
         let fake = sandbox.appendingPathComponent("echo-language")
