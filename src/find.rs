@@ -85,17 +85,25 @@ enum Pointer {
     Unusable,
 }
 
-/// Drops trailing `\n` and `\r` bytes and nothing else, as Git does.
-fn strip_line_end(mut data: &[u8]) -> &[u8] {
+/// Drops trailing `\n` and `\r` bytes and nothing else, as Git does, and ends
+/// the text at a NUL, where Git's C string ends.
+fn strip_line_end(data: &[u8]) -> &[u8] {
+    let mut data = data.split(|&b| b == 0).next().unwrap_or_default();
     while let [rest @ .., b'\n' | b'\r'] = data {
         data = rest;
     }
     data
 }
 
+/// Git accepts a git directory whose `HEAD` is a file or a symlink.
+fn has_head(gitdir: &Path) -> bool {
+    fs::symlink_metadata(gitdir.join("HEAD"))
+        .is_ok_and(|head| head.is_file() || head.file_type().is_symlink())
+}
+
 /// Reads a `.git` pointer file the way Git does: the whole file, minus trailing
 /// line ends, must be `gitdir: ` followed by the path (which may hold any byte
-/// but NUL, a newline included). The named git directory is a linked worktree
+/// up to a NUL, a newline included). The named git directory is a linked worktree
 /// when it has a `commondir`, which is resolved against it.
 fn follow_pointer(dir: &Path, pointer: &Path) -> Pointer {
     let Some(data) = read_small(pointer) else {
@@ -110,12 +118,21 @@ fn follow_pointer(dir: &Path, pointer: &Path) -> Pointer {
     let Ok(gitdir) = dir.join(OsStr::from_bytes(target)).canonicalize() else {
         return Pointer::Unusable;
     };
-    if !gitdir.is_dir() {
+    if !gitdir.is_dir() || !has_head(&gitdir) {
         return Pointer::Unusable;
     }
     let commondir = gitdir.join("commondir");
     match fs::symlink_metadata(&commondir) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Pointer::Submodule,
+        // Only an absorbed submodule (under a `modules` directory of its
+        // superproject's git directory) is left out silently. Any other git
+        // directory without `commondir` may be a repository: it is counted.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return if gitdir.components().any(|c| c.as_os_str() == "modules") {
+                Pointer::Submodule
+            } else {
+                Pointer::Unusable
+            };
+        }
         Err(_) => return Pointer::Unusable,
         Ok(_) => (),
     }
@@ -127,8 +144,8 @@ fn follow_pointer(dir: &Path, pointer: &Path) -> Pointer {
         return Pointer::Unusable;
     }
     match gitdir.join(OsStr::from_bytes(common)).canonicalize() {
-        Ok(common) => Pointer::Linked(common),
-        Err(_) => Pointer::Unusable,
+        Ok(common) if common.is_dir() && has_head(&common) => Pointer::Linked(common),
+        _ => Pointer::Unusable,
     }
 }
 
@@ -140,10 +157,10 @@ fn probe(dir: &Path) -> Probe {
         Err(_) => return Probe::Skip,
     };
     let (common, linked) = if meta.is_dir() {
-        // Git accepts a directory whose HEAD is a file or a symlink.
-        let has_head = fs::symlink_metadata(git.join("HEAD"))
-            .is_ok_and(|head| head.is_file() || head.file_type().is_symlink());
-        (has_head.then(|| git.canonicalize().ok()).flatten(), false)
+        (
+            has_head(&git).then(|| git.canonicalize().ok()).flatten(),
+            false,
+        )
     } else if meta.is_file() {
         match follow_pointer(dir, &git) {
             Pointer::Linked(common) => (Some(common), true),

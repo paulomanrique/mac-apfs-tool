@@ -112,16 +112,36 @@ impl Env {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
+        // Both pipes are drained while the deadline runs, so a large report
+        // cannot block the child on a full pipe.
+        fn drain(
+            mut pipe: impl std::io::Read + Send + 'static,
+        ) -> std::thread::JoinHandle<Vec<u8>> {
+            std::thread::spawn(move || {
+                let mut data = Vec::new();
+                pipe.read_to_end(&mut data).unwrap();
+                data
+            })
+        }
+        let stdout = drain(child.stdout.take().unwrap());
+        let stderr = drain(child.stderr.take().unwrap());
         let deadline = Instant::now() + Duration::from_secs(10);
-        while child.try_wait().unwrap().is_none() {
+        let status = loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                break status;
+            }
             if Instant::now() >= deadline {
                 let _ = child.kill();
                 let _ = child.wait();
                 panic!("repo find did not exit within 10 seconds");
             }
             std::thread::sleep(Duration::from_millis(10));
+        };
+        Output {
+            status,
+            stdout: stdout.join().unwrap(),
+            stderr: stderr.join().unwrap(),
         }
-        child.wait_with_output().unwrap()
     }
 
     fn json(&self, dir: &Path) -> Value {
@@ -487,4 +507,55 @@ fn a_pointer_without_the_space_after_the_colon_is_unparseable() {
     assert_eq!(env.json(&env.root.join("only")), report(&[], 1));
     fs::write(env.dir("only/x").join(".git"), "gitdir:/x\n").unwrap();
     assert_eq!(env.json(&env.root.join("only/x")), report(&[], 1));
+}
+
+#[test]
+fn a_pointer_into_an_ordinary_directory_is_counted_not_taken_for_a_submodule() {
+    let env = Env::new();
+    let empty = env.dir("meta/empty");
+    fs::write(
+        env.dir("parent/odd").join(".git"),
+        format!("gitdir: {}\n", empty.display()),
+    )
+    .unwrap();
+    assert_eq!(env.json(&env.root.join("parent")), report(&[], 1));
+}
+
+#[test]
+fn a_broken_worktree_pointer_cannot_hide_a_valid_sibling() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let good = env.worktree(&main, "parent/b-good");
+    // An administrative directory with a commondir to the same repository but
+    // no HEAD sorts first and must not stand for the repository.
+    let admin = env.dir("meta/broken");
+    fs::write(
+        admin.join("commondir"),
+        format!("{}\n", main.join(".git").display()),
+    )
+    .unwrap();
+    fs::write(
+        env.dir("parent/a-broken").join(".git"),
+        format!("gitdir: {}\n", admin.display()),
+    )
+    .unwrap();
+    assert_eq!(
+        env.json(&env.root.join("parent")),
+        report(&[json!({"root": good, "common": main.join(".git")})], 1)
+    );
+}
+
+#[test]
+fn a_pointer_ends_at_a_nul_as_in_git() {
+    let env = Env::new();
+    let main = env.repo("away/main");
+    let wt = env.worktree(&main, "parent/wt");
+    let pointer = fs::read(wt.join(".git")).unwrap();
+    let mut with_nul = pointer.strip_suffix(b"\n").unwrap_or(&pointer).to_vec();
+    with_nul.extend_from_slice(b"\0trailing junk\n");
+    fs::write(wt.join(".git"), with_nul).unwrap();
+    assert_eq!(
+        env.json(&env.root.join("parent")),
+        report(&[json!({"root": wt, "common": main.join(".git")})], 0)
+    );
 }

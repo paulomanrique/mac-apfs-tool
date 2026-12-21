@@ -780,6 +780,8 @@ final class Store: ObservableObject {
             busy = String(localized: "Looking for repositories in \((folder as NSString).lastPathComponent)…")
             do {
                 let list = try await native.request(["repo", "find", folder], as: FoundRepositories.self, cancel: token)
+                // A cancel that lands after the child finished still wins.
+                if token.isCancelled || Task.isCancelled { cancelled = true; break }
                 errors[folder] = nil
                 if list.repositories.isEmpty && list.skipped == 0 {
                     errors[folder] = String(localized: "No Git repositories found in this folder. To add a single repository, choose its root folder.")
@@ -801,8 +803,12 @@ final class Store: ObservableObject {
         cancelling = false
         // A cancelled search adds nothing. Otherwise each root must still belong
         // to the repository the walk saw, or it is not added.
-        if cancelled || found.isEmpty { busy = nil; return }
-        await adding(found.map(\.root), expected: { _, root in found.first { $0.root == root }?.common })
+        if cancelled || token.isCancelled || Task.isCancelled || found.isEmpty { busy = nil; return }
+        // Both paths come canonical from the CLI, so they are compared as given:
+        // resolving them again could follow a link to another repository.
+        await adding(found.map(\.root), expected: { _, root in
+            found.first { $0.root == root }.map { (common: $0.common, exact: true) }
+        })
     }
 
     // `expectingCommon` is for a repository found by the global hook: the folder
@@ -825,15 +831,16 @@ final class Store: ObservableObject {
     @discardableResult
     func add(_ candidates: [String], expectingCommon: String? = nil) async -> [AddResult] {
         guard busy == nil else { return candidates.map { _ in .busy } }
-        return await adding(candidates, expected: { _, _ in expectingCommon })
+        return await adding(candidates, expected: { _, _ in expectingCommon.map { (common: $0, exact: false) } })
     }
 
     // `expected(repo, candidate)` names the common directory the candidate must
-    // still have, if any. The caller has checked that nothing else is running;
+    // still have, if any, and whether to compare it exactly as given (paths the CLI
+    // already canonicalized) or after resolving both. The caller has checked that nothing else is running;
     // the store stays busy until the last candidate is done.
     @discardableResult
     private func adding(_ candidates: [String],
-                        expected want: (Repo, String) -> String?) async -> [AddResult] {
+                        expected want: (Repo, String) -> (common: String, exact: Bool)?) async -> [AddResult] {
         defer { busy = nil }
         // Tracking depends on the status: never decide without it.
         if globalHook == nil {
@@ -841,9 +848,10 @@ final class Store: ObservableObject {
             await loadGlobal()
         }
         func expected(_ repo: Repo, _ path: String) throws {
-            if let common = want(repo, path), canonicalPath(repo.common) != canonicalPath(common) {
-                throw CommonChanged()
-            }
+            guard let want = want(repo, path) else { return }
+            let same = want.exact ? repo.common == want.common
+                : canonicalPath(repo.common) == canonicalPath(want.common)
+            if !same { throw CommonChanged() }
         }
         var results: [AddResult] = []
         for path in candidates {
