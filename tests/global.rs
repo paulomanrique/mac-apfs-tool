@@ -2779,6 +2779,25 @@ fn include_never_writes_a_partial_fix() {
     assert!(!marker(&repo).exists(), "the marker state is unchanged");
     assert_eq!(local_includes(&e, &repo).len(), 2);
 
+    // Only the copy on the header's line: nothing is written, and the message
+    // is the "no change" one, not a concurrent edit.
+    let block_only = String::from_utf8(before.clone()).unwrap();
+    let inline = format!("[include] path = \"{}\"\n", file.display());
+    let start = block_only.find("[include]\n").expect("our block");
+    let end = block_only[start..].find(&inline).unwrap() + start;
+    let only_inline = format!("{}{}", &block_only[..start], &block_only[end..]);
+    fs::write(&config, &only_inline).unwrap();
+    assert_eq!(local_includes(&e, &repo).len(), 1);
+    let out = e.cli_in(&repo, &["hooks", "include", "."]);
+    assert!(!out.status.success(), "{out:?}");
+    let message = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        message.contains("Nenhuma alteração") && !message.contains("durante a operação"),
+        "{message}"
+    );
+    assert_eq!(fs::read_to_string(&config).unwrap(), only_inline);
+    fs::write(&config, &before).unwrap();
+
     // Once the user removes that line by hand, the rest goes.
     fs::write(
         &config,

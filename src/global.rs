@@ -1040,11 +1040,11 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
         return Err(changed());
     }
     let Some((original, _)) = &written.original else {
-        if stat_at(dir, &name)? != Some(written.id) {
-            return Err(err(SWAPPED));
-        }
         if !unchanged()? {
             return Err(changed());
+        }
+        if stat_at(dir, &name)? != Some(written.id) {
+            return Err(err(SWAPPED));
         }
         // SAFETY: valid descriptor and NUL terminated name, in the directory.
         if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
@@ -1058,12 +1058,12 @@ fn restore_in(dir: &File, file: &Path, written: &Written) -> io::Result<Id> {
     lock.write_all(original)?;
     lock.sync_all()?;
     drop(lock);
+    // Slowest check first; the pathname identity last, right before the rename.
+    if !unchanged()? || current.metadata()?.permissions().mode() & 0o7777 != mode {
+        return Err(changed());
+    }
     if stat_at(dir, &name)? != Some(written.id) {
         return Err(err(SWAPPED));
-    }
-    let now = current.metadata()?;
-    if !unchanged()? || now.permissions().mode() & 0o7777 != mode {
-        return Err(changed());
     }
     // SAFETY: valid descriptor and NUL terminated names, both in the directory.
     let renamed = unsafe {
@@ -1997,11 +1997,13 @@ fn include(repo: &repo::Repository, dir: &Path, name: &str) -> io::Result<()> {
             config.display()
         ))
     };
+    let mut wrote = false;
     Local::new(config.clone())?
         .edit(&removes_all(&path), &mut |old| {
             let (rest, blocks) = strip_blocks(old, &block);
             let (rest, plain) = strip_plain_includes(&rest, &path);
-            Ok((blocks + plain > 0).then_some(rest))
+            wrote = blocks + plain > 0;
+            Ok(wrote.then_some(rest))
         })
         .map_err(|e| {
             if e.kind() == io::ErrorKind::InvalidData {
@@ -2010,9 +2012,13 @@ fn include(repo: &repo::Repository, dir: &Path, name: &str) -> io::Result<()> {
                 e
             }
         })?;
-    // The edit is written by now: something that put the include back since
-    // then is not "no change".
+    // Still listed after no write: a copy the line-based edit cannot reach
+    // (say, on the section header's own line), and nothing changed. Listed
+    // after a write: something put it back since, which is not "no change".
     if local_includes(root, &path)? {
+        if !wrote {
+            return Err(manual());
+        }
         return Err(err(format!(
             "O include de exclusão voltou a {} durante a operação (outra alteração). Remova manualmente o include de {}.",
             config.display(),

@@ -433,9 +433,10 @@ the exact bytes it replaced and the bytes it wrote. The undo takes the lock,
 requires that the file still has the identity and the content that were
 written, and writes the original bytes back without asking Git anything, since
 known good prior content needs no validation. The file keeps its current mode,
-so a permission tightened since the write stays tightened. Identity, content
-and mode are checked once more right before the rename (or the unlink of a file
-the write created); like Git's own lock and rename, this narrows but cannot
+so a permission tightened since the write stays tightened. Content and mode,
+then the pathname's identity, are checked once more right before the rename
+(content and identity before the unlink of a file the write created; its mode
+is not compared); like Git's own lock and rename, this narrows but cannot
 close the window for an editor that saves in place at that moment. A file that
 changed since (or was replaced) is left alone and the failure is reported:
 `install` appends "Não foi possível desfazer a alteração em <file>" to its
