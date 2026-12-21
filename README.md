@@ -1,0 +1,75 @@
+# mac-apfs-tool
+
+Inspect duplicate files across Git worktrees and share identical contents
+using [native APFS clones](https://developer.apple.com/documentation/xcode/reducing-your-app-s-disk-usage).
+The Rust CLI and SwiftUI app work directly with ordinary macOS directories.
+No mounted volume, kernel extension or background service is required.
+
+![mac-apfs-tool showing logical size, existing sharing and potential savings for two test repositories](docs/dashboard.png)
+
+**Experimental.** Start with a read-only scan. Consolidation replaces files
+and requires a backup and inactive worktrees. Read the
+[offline safeguards](docs/cli.md#consolidate-existing-copies-offline) first.
+
+## Build and open
+
+Use macOS 14 or later with local APFS storage, Apple Command Line Tools,
+Git with `git hook run`, and Rust via rustup. The repository pins Rust 1.90.
+Python 3 is used by the desktop smoke test and the APFS experiment.
+
+```sh
+git clone https://github.com/paulomanrique/mac-apfs-tool.git
+cd mac-apfs-tool
+./build.sh
+open target/release/mac-apfs-tool.app
+```
+
+The build produces a locally signed desktop app and a standalone CLI.
+The interface is in Brazilian Portuguese. Select one or more trusted checkout
+roots to discover their registered worktrees, including those outside the
+selected folders. Independent clones of a remote are separate repositories.
+
+## Command line
+
+For a CLI-only build, run `cargo build --release --locked`.
+
+```sh
+tool=target/release/mac-apfs-tool
+"$tool" --help
+"$tool" scan ~/Code/project
+"$tool" repo scan ~/Code/project
+"$tool" hooks status ~/Code/project
+```
+
+- `scan` audits a directory and reports progress on stderr. `watch` repeats
+  the inventory every minute. Both leave files untouched.
+- `repo scan` returns JSON with per-worktree totals. Scans include ignored
+  dependencies and exclude Git metadata.
+- `worktree` creates a Git worktree, verifying eligible clones against
+  Git's actual checkout before publishing them.
+- Optional per-repository `post-checkout` and `post-merge` hooks signal
+  the desktop app to refresh. They never run consolidation.
+
+## What the numbers mean
+
+If 20 copies of a file share one APFS stream, the dashboard counts 19 copies
+as shared. Editing one clone keeps the others independent. Removing one
+checkout leaves the other copies intact. Use Git's worktree commands to
+manage linked checkouts and keep the shared Git repository available.
+
+Potential savings count matching logical bytes before lock and metadata checks.
+Physical space reclaimed varies with snapshots, partial block sharing and
+clones outside the scan. The app shows current estimates, not a lifetime total.
+
+## Guides and verification
+
+- [Desktop setup and progress](app/README.md)
+- [CLI commands, hook management and recovery](docs/cli.md)
+- [Reproducible APFS experiment](experiments/macos-apfs-worktrees/README.md)
+
+After building, run `cargo test --release --locked` and `./test.sh` on APFS.
+The tests create disposable repositories.
+
+## License
+
+[The Unlicense](LICENSE)

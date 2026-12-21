@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+export MACOSX_DEPLOYMENT_TARGET=14.0
+cargo build --locked --release
+app=target/release/mac-apfs-tool.app
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" target/mac-apfs-tool.iconset
+swiftc -parse-as-library app/Sources/Store.swift app/Sources/Design.swift app/Tools/Icon.swift -o target/mac-apfs-tool-icon
+target/mac-apfs-tool-icon
+iconutil -c icns target/mac-apfs-tool.iconset -o "$app/Contents/Resources/mac-apfs-tool.icns"
+cp app/Info.plist "$app/Contents/"
+cp target/release/mac-apfs-tool target/mac-apfs-tool-native-next
+mv target/mac-apfs-tool-native-next "$app/Contents/MacOS/mac-apfs-tool"
+swiftc -parse-as-library -O app/Sources/*.swift -o target/mac-apfs-tool-next
+mv target/mac-apfs-tool-next "$app/Contents/MacOS/MacAPFSTool"
+codesign --force --sign - "$app"
+echo "open $app"
