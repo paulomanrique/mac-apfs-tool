@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-export MACOSX_DEPLOYMENT_TARGET=14.0
 cargo build --locked --release
+# Scope the app deployment target to Swift, leaving Rust host macros on their default target.
+export MACOSX_DEPLOYMENT_TARGET=14.0
 app=target/release/mac-apfs-tool.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" target/mac-apfs-tool.iconset
 swiftc -parse-as-library app/Sources/Store.swift app/Sources/Design.swift app/Tools/Icon.swift -o target/mac-apfs-tool-icon
