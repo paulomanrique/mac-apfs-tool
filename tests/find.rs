@@ -575,6 +575,46 @@ fn a_copied_worktree_pointer_is_counted_and_the_real_checkout_listed() {
 }
 
 #[test]
+fn submodules_of_a_linked_worktree_or_a_separate_git_dir_are_not_counted() {
+    let env = Env::new();
+    let lib = env.repo("src/lib");
+    let add = |superproject: &Path| {
+        env.git(
+            superproject,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                lib.to_str().unwrap(),
+                "sub",
+            ],
+        )
+    };
+    // Git keeps a linked worktree's submodules in .git/worktrees/<wt>/modules.
+    let main = env.repo("away/main");
+    let linked = env.worktree(&main, "parent/linked");
+    add(&linked);
+    assert_eq!(env.json(&linked.join("sub")), report(&[], 0));
+    // And a separate git dir's submodules in <git dir>/modules.
+    let separate = env.dir("parent/separate");
+    let metadata = env.root.join("metadata");
+    env.git(
+        &env.root,
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            metadata.to_str().unwrap(),
+            separate.to_str().unwrap(),
+        ],
+    );
+    add(&separate);
+    assert_eq!(env.json(&separate.join("sub")), report(&[], 0));
+}
+
+#[test]
 fn a_separate_git_dir_under_a_modules_folder_is_counted_not_dropped() {
     let env = Env::new();
     let work = env.dir("parent/project");

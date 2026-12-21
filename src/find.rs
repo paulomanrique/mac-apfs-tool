@@ -110,13 +110,17 @@ fn is_common_dir(common: &Path) -> bool {
     common.join("objects").is_dir() && common.join("refs").is_dir()
 }
 
-/// An absorbed submodule's git directory lives in its superproject's store,
-/// `<superproject>/.git/modules/<name>` (nested for nested submodules).
+/// An absorbed submodule's git directory lives in a `modules` folder of its
+/// superproject's git directory: `.git/modules/<name>`, but also
+/// `.git/worktrees/<wt>/modules/<name>` for a linked worktree,
+/// `<separate-git-dir>/modules/<name>`, and nested for nested submodules.
 fn in_submodule_store(gitdir: &Path) -> bool {
-    let parts: Vec<_> = gitdir.components().map(|c| c.as_os_str()).collect();
-    parts
-        .windows(2)
-        .any(|w| w[0] == ".git" && w[1] == "modules")
+    gitdir.ancestors().skip(1).any(|store| {
+        store.file_name().is_some_and(|name| name == "modules")
+            && store.parent().is_some_and(|owner| {
+                has_head(owner) && (is_common_dir(owner) || owner.join("commondir").is_file())
+            })
+    })
 }
 
 /// Git accepts a git directory whose `HEAD` is a file or a symlink.
