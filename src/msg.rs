@@ -168,6 +168,9 @@ messages! {
     UnexpectedMarker =>
         "Unexpected mac-apfs-tool marker",
         "Marcador inesperado do mac-apfs-tool";
+    NotADirectory { path: PathBuf } =>
+        "Not a directory: {path:?}",
+        "Não é uma pasta: {path:?}";
     WorktreesChanged =>
         "The worktrees changed. Refresh the analysis before confirming.",
         "As worktrees mudaram. Atualize a análise antes de confirmar.";

@@ -4,6 +4,7 @@
 //! fast on a folder with hundreds of repositories. It reports one root per
 //! repository. The app runs `repo inspect` on that root, which lists every
 //! worktree of the repository wherever it lives.
+use crate::msg::{Msg, err};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -153,7 +154,7 @@ fn report(dir: &Path) -> io::Result<Report> {
     let dir = dir.canonicalize()?;
     let meta = fs::metadata(&dir)?;
     if !meta.is_dir() {
-        return Err(io::Error::other(format!("Not a directory: {dir:?}")));
+        return Err(err(Msg::NotADirectory { path: dir }));
     }
     let mut walk = Walk {
         dev: meta.dev(),
