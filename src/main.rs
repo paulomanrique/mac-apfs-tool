@@ -22,7 +22,7 @@ const USAGE: &str = "Usage on macOS:
   mac-apfs-tool hooks global repair
   mac-apfs-tool hooks exclude|include|track|untrack REPO
   mac-apfs-tool hooks discovered list|clear
-  mac-apfs-tool hooks discovered drop COMMON_DIR
+  mac-apfs-tool hooks discovered drop COMMON_DIR [ROOT]
   mac-apfs-tool hook [ARGS]
   mac-apfs-tool worktree REPO NEW_PATH [REVISION] [-b NEW_BRANCH]
 
