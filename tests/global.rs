@@ -109,8 +109,17 @@ impl Env {
             .unwrap();
         let status: Value = serde_json::from_slice(&out.stdout).unwrap();
         let dest = status["destination"].as_str().unwrap();
+        let target = status["destination_target"].as_str().unwrap();
         self.cmd(bin, &self.root)
-            .args(["hooks", "global", "install", "--destination", dest])
+            .args([
+                "hooks",
+                "global",
+                "install",
+                "--destination",
+                dest,
+                "--target",
+                target,
+            ])
             .output()
             .unwrap()
     }
@@ -119,9 +128,24 @@ impl Env {
         serde_json::from_str(&ok(self.install_with(BIN))).unwrap()
     }
 
+    // `install` or `remove` with the destination and target the status shows.
+    fn action(&self, action: &str) -> Output {
+        let status = self.status();
+        let dest = status["destination"].as_str().unwrap();
+        let target = status["destination_target"].as_str().unwrap();
+        self.cli(&[
+            "hooks",
+            "global",
+            action,
+            "--destination",
+            dest,
+            "--target",
+            target,
+        ])
+    }
+
     fn remove(&self) -> Output {
-        let dest = self.destination();
-        self.cli(&["hooks", "global", "remove", "--destination", &dest])
+        self.action("remove")
     }
 
     fn git_raw(&self, dir: &Path, args: &[&str]) -> Output {
@@ -245,7 +269,7 @@ fn install_status_remove_round_trip() {
     let status = e.status();
     assert_eq!(status["state"], "missing");
     assert_eq!(status["destination"], e.gc.to_str().unwrap());
-    assert!(status["destination_target"].is_null());
+    assert_eq!(status["destination_target"], status["destination"]);
     assert!(status["name"].is_null(), "no id before the first install");
     assert_eq!(status["reasons"].as_array().unwrap().len(), 0);
     assert!(
@@ -427,17 +451,36 @@ fn a_changed_destination_is_refused_and_nothing_changes() {
     assert_eq!(seen, xdg.to_str().unwrap());
     // The user creates ~/.gitconfig after the app read the status.
     File::create(&user).unwrap();
-    let out = e.cli(&["hooks", "global", "install", "--destination", &seen]);
-    fails(&out, "destino da configuração do Git mudou");
-    let out = e.cli(&["hooks", "global", "remove", "--destination", &seen]);
-    fails(&out, "destino da configuração do Git mudou");
+    for action in ["install", "remove"] {
+        let out = e.cli(&[
+            "hooks",
+            "global",
+            action,
+            "--destination",
+            &seen,
+            "--target",
+            &seen,
+        ]);
+        fails(&out, "destino da configuração do Git mudou");
+    }
     assert!(!e.fragment().exists());
     assert_eq!(fs::read(&xdg).unwrap(), b"");
     assert_eq!(fs::read(&user).unwrap(), b"");
-    let out = e.cli(&["hooks", "global", "install", "--destination", "/nowhere"]);
+    let out = e.cli(&[
+        "hooks",
+        "global",
+        "install",
+        "--destination",
+        "/nowhere",
+        "--target",
+        "/nowhere",
+    ]);
     fails(&out, "destino da configuração do Git mudou");
     let out = e.cli(&["hooks", "global", "install"]);
     assert!(!out.status.success());
+    // --target is required.
+    let out = e.cli(&["hooks", "global", "install", "--destination", &seen]);
+    fails(&out, "Usage");
 }
 
 #[test]
@@ -459,13 +502,7 @@ fn foreign_keys_conflict_but_removal_still_works() {
         reasons.contains(&format!("Chave de terceiros hook.{name}.event")),
         "{reasons}"
     );
-    let out = e.cli(&[
-        "hooks",
-        "global",
-        "install",
-        "--destination",
-        &e.destination(),
-    ]);
+    let out = e.action("install");
     fails(&out, "conflict");
     assert_eq!(fs::read(e.fragment()).unwrap(), before);
 
@@ -490,16 +527,7 @@ fn duplicate_and_indirect_registrations_are_conflicts() {
     let status = e.status();
     assert_eq!(status["state"], "conflict");
     assert!(status["reasons"].to_string().contains("mais de uma vez"));
-    fails(
-        &e.cli(&[
-            "hooks",
-            "global",
-            "install",
-            "--destination",
-            &e.destination(),
-        ]),
-        "conflict",
-    );
+    fails(&e.action("install"), "conflict");
     assert_eq!(
         serde_json::from_str::<Value>(&ok(e.remove())).unwrap()["state"],
         "missing"
@@ -517,16 +545,7 @@ fn duplicate_and_indirect_registrations_are_conflicts() {
             .to_string()
             .contains("outro arquivo incluído")
     );
-    fails(
-        &e.cli(&[
-            "hooks",
-            "global",
-            "install",
-            "--destination",
-            &e.destination(),
-        ]),
-        "conflict",
-    );
+    fails(&e.action("install"), "conflict");
     fails(&e.remove(), "outro arquivo incluído");
 }
 
@@ -537,15 +556,8 @@ fn a_busy_app_lock_stops_mutations_but_not_status() {
     fs::set_permissions(&e.data, fs::Permissions::from_mode(0o700)).unwrap();
     let held = File::create(e.data.join("hooks.lock")).unwrap();
     held.lock().unwrap();
-    let dest = e.destination();
-    fails(
-        &e.cli(&["hooks", "global", "install", "--destination", &dest]),
-        "Outra operação está em andamento",
-    );
-    fails(
-        &e.cli(&["hooks", "global", "remove", "--destination", &dest]),
-        "Outra operação está em andamento",
-    );
+    fails(&e.action("install"), "Outra operação está em andamento");
+    fails(&e.action("remove"), "Outra operação está em andamento");
     fails(
         &e.cli(&["hooks", "global", "repair"]),
         "Outra operação está em andamento",
@@ -1044,6 +1056,19 @@ fn a_held_queue_lock_never_delays_git() {
     assert_eq!(e.queue().len(), 0, "nothing was appended while it was held");
 }
 
+fn local_includes(e: &Env, repo: &Path) -> Vec<String> {
+    let out = e.git_raw(repo, &["config", "--local", "--get-all", "include.path"]);
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+fn local_value(e: &Env, repo: &Path, key: &str) -> String {
+    String::from_utf8(e.git_raw(repo, &["config", "--local", "--get", key]).stdout).unwrap()
+}
+
 #[test]
 fn exclude_and_include_round_trip() {
     let e = Env::new();
@@ -1051,20 +1076,27 @@ fn exclude_and_include_round_trip() {
     let repo = e.repo("repo");
     let tracked = e.json_in(&repo, &["hooks", "track", "."]);
     assert_eq!(tracked["global"], "covered");
+    assert_eq!(tracked["excluded_by_app"], false);
     let name = e.name();
     let enabled = format!("hook.{name}.enabled");
-    let local = |key: &str| {
-        e.git_raw(&repo, &["config", "--local", "--get", key])
-            .stdout
-    };
+    let file = e.data.join(format!("exclude-{name}.gitconfig"));
 
     let excluded = e.json_in(&repo, &["hooks", "exclude", "."]);
     assert_eq!(excluded["global"], "excluded");
-    assert_eq!(local(&enabled), b"false\n");
+    assert_eq!(excluded["excluded_by_app"], true);
     assert_eq!(
-        local("mac-apfs-tool.excluded"),
-        format!("{name}\n").as_bytes()
+        fs::read_to_string(&file).unwrap(),
+        format!(
+            "# mac-apfs-tool: per-repository exclusion of the global Git hook. Included from a repository's local configuration by the app; do not edit.\n[hook \"{name}\"]\n\tenabled = false\n"
+        )
     );
+    assert_eq!(mode(&file), 0o600);
+    assert_eq!(local_includes(&e, &repo), [file.to_str().unwrap()]);
+    assert!(
+        local_value(&e, &repo, &enabled).is_empty(),
+        "the user's own configuration is never written"
+    );
+    assert!(local_value(&e, &repo, "mac-apfs-tool.excluded").is_empty());
     assert!(!marker(&repo).exists());
     e.git(&repo, &["checkout", "-q", "-b", "feature"]);
     settle();
@@ -1074,15 +1106,19 @@ fn exclude_and_include_round_trip() {
         0,
         "an excluded repository is not rediscovered"
     );
-    assert_eq!(
-        e.json_in(&repo, &["hooks", "status", "."])["global"],
-        "excluded"
-    );
+    let status = e.json_in(&repo, &["hooks", "status", "."]);
+    assert_eq!(status["global"], "excluded");
+    assert_eq!(status["excluded_by_app"], true);
+
+    // Excluding again adds nothing.
+    e.json_in(&repo, &["hooks", "exclude", "."]);
+    assert_eq!(local_includes(&e, &repo).len(), 1);
 
     let included = e.json_in(&repo, &["hooks", "include", "."]);
     assert_eq!(included["global"], "covered");
-    assert!(local(&enabled).is_empty());
-    assert!(local("mac-apfs-tool.excluded").is_empty());
+    assert_eq!(included["excluded_by_app"], false);
+    assert!(local_includes(&e, &repo).is_empty());
+    assert!(file.is_file(), "the exclusion file is never deleted");
     assert!(marker(&repo).is_file());
     age(&marker(&repo));
     e.git(&repo, &["checkout", "-q", "-b", "second"]);
@@ -1096,83 +1132,86 @@ fn a_users_own_enabled_false_is_preserved() {
     let repo = e.repo("repo");
     let enabled = e.key("enabled");
     e.git(&repo, &["config", "--local", &enabled, "false"]);
-    assert_eq!(
-        e.json_in(&repo, &["hooks", "status", "."])["global"],
-        "user-disabled"
-    );
+    let status = e.json_in(&repo, &["hooks", "status", "."]);
+    assert_eq!(status["global"], "user-disabled");
+    assert_eq!(status["excluded_by_app"], false);
     let out = e.json_in(&repo, &["hooks", "include", "."]);
     assert_eq!(out["global"], "user-disabled");
     assert_eq!(e.git(&repo, &["config", "--local", &enabled]), "false\n");
-    // Excluding on top of it writes nothing: no tag is made, so nothing that
-    // include does later can erase the user's own setting.
+    // Excluding on top of a disabled hook adds nothing.
     let out = e.json_in(&repo, &["hooks", "exclude", "."]);
     assert_eq!(out["global"], "user-disabled");
-    assert!(
-        e.git_raw(&repo, &["config", "--local", "mac-apfs-tool.excluded"])
-            .stdout
-            .is_empty()
-    );
+    assert_eq!(out["excluded_by_app"], false);
+    assert!(local_includes(&e, &repo).is_empty());
     let out = e.json_in(&repo, &["hooks", "include", "."]);
     assert_eq!(out["global"], "user-disabled");
     assert_eq!(e.git(&repo, &["config", "--local", &enabled]), "false\n");
 }
 
 #[test]
-fn include_leaves_a_changed_or_foreign_exclusion_alone() {
+fn exclude_and_include_never_erase_the_users_enabled_value() {
     let e = Env::new();
     e.install();
     let repo = e.repo("repo");
     let enabled = e.key("enabled");
-    let tag = || {
-        e.git_raw(&repo, &["config", "--local", "mac-apfs-tool.excluded"])
-            .stdout
-    };
-    e.json_in(&repo, &["hooks", "exclude", "."]);
-    // The user turned the hook back on by hand: the tag is no longer ours to
-    // act on, and nothing is deleted.
-    e.git(&repo, &["config", "--local", &enabled, "true"]);
-    e.json_in(&repo, &["hooks", "include", "."]);
-    assert_eq!(e.git(&repo, &["config", "--local", &enabled]), "true\n");
-    assert_eq!(tag(), format!("{}\n", e.name()).as_bytes());
 
-    // A tag from somewhere else (the earlier fixed `true`) is not ours either.
-    e.git(&repo, &["config", "--local", &enabled, "false"]);
+    // The user enabled it on purpose (`On`): exclusion must not overwrite it,
+    // and including must not delete it.
+    e.git(&repo, &["config", "--local", &enabled, "On"]);
+    e.json_in(&repo, &["hooks", "exclude", "."]);
+    assert_eq!(local_value(&e, &repo, &enabled), "On\n");
+    e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(local_value(&e, &repo, &enabled), "On\n");
+
+    // The user edits it to Off while the exclusion is registered: including
+    // leaves their value, and the repository reads as the user's choice.
+    e.json_in(&repo, &["hooks", "exclude", "."]);
+    e.git(&repo, &["config", "--local", &enabled, "Off"]);
+    let out = e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(local_value(&e, &repo, &enabled), "Off\n");
+    assert_eq!(out["global"], "user-disabled");
+    assert_eq!(out["excluded_by_app"], false);
+    assert!(local_includes(&e, &repo).is_empty());
+
+    // Other include.path values are not ours to remove.
+    e.git(&repo, &["config", "--local", "--unset", &enabled]);
     e.git(
         &repo,
-        &["config", "--local", "mac-apfs-tool.excluded", "true"],
+        &[
+            "config",
+            "--local",
+            "--add",
+            "include.path",
+            "/somewhere/else.cfg",
+        ],
     );
-    let out = e.json_in(&repo, &["hooks", "include", "."]);
-    assert_eq!(out["global"], "user-disabled");
-    assert_eq!(e.git(&repo, &["config", "--local", &enabled]), "false\n");
-    assert_eq!(tag(), b"true\n");
+    e.json_in(&repo, &["hooks", "exclude", "."]);
+    e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(local_includes(&e, &repo), ["/somewhere/else.cfg"]);
 }
 
 #[test]
-fn a_failed_tag_write_rolls_the_exclusion_back() {
-    let mut e = Env::new();
+fn excluding_one_worktree_keeps_the_marker_and_the_undo() {
+    let e = Env::new();
     e.install();
     let repo = e.repo("repo");
-    let enabled = e.key("enabled");
-    e.git(&repo, &["config", "--local", &enabled, "true"]);
-    e.wrapper(
-        "tag",
-        "case \"$*\" in *mac-apfs-tool.excluded*) echo boom >&2; exit 1;; esac",
-    );
-    let out = e.cli_in(&repo, &["hooks", "exclude", "."]);
-    fails(&out, "boom");
+    e.git(&repo, &["worktree", "add", "-q", "-b", "wt", "../wt"]);
+    e.json_in(&repo, &["hooks", "track", "."]);
+    // One worktree still runs the hook: it is partial, not excluded.
+    e.git(&repo, &["config", "extensions.worktreeConfig", "true"]);
+    let wt = e.root.join("wt");
+    e.git(&wt, &["config", "--worktree", &e.key("enabled"), "true"]);
+    let out = e.json_in(&repo, &["hooks", "exclude", "."]);
     assert_eq!(
-        e.git(&repo, &["config", "--local", &enabled]),
-        "true\n",
-        "the previous value is restored"
+        out["excluded_by_app"], true,
+        "reported whatever the coverage"
     );
-    e.git(&repo, &["config", "--local", "--unset", &enabled]);
-    fails(&e.cli_in(&repo, &["hooks", "exclude", "."]), "boom");
-    assert!(
-        e.git_raw(&repo, &["config", "--local", &enabled])
-            .stdout
-            .is_empty(),
-        "nothing is left behind"
-    );
+    assert_eq!(out["global"], "partial");
+    assert!(marker(&repo).is_file(), "a worktree still runs the hook");
+    // And the undo stays reachable.
+    let out = e.json_in(&repo, &["hooks", "include", "."]);
+    assert_eq!(out["excluded_by_app"], false);
+    assert!(marker(&repo).is_file());
 }
 
 #[test]
@@ -1220,16 +1259,7 @@ fn unsupported_git_is_reported_and_blocks_install() {
     assert_eq!(status["git_version"], "git version 2.30.0");
     assert_eq!(status["git_path"], fake.join("git").to_str().unwrap());
     assert!(!status["reasons"].as_array().unwrap().is_empty());
-    fails(
-        &e.cli(&[
-            "hooks",
-            "global",
-            "install",
-            "--destination",
-            &e.destination(),
-        ]),
-        "unsupported",
-    );
+    fails(&e.action("install"), "unsupported");
     assert!(!e.fragment().exists() && !e.gc.exists());
 
     // No git at all.
@@ -1307,11 +1337,12 @@ fn track_is_gated_on_opt_in_and_untrack_respects_local_scripts() {
 }
 
 #[test]
-fn repository_json_gains_only_the_global_field() {
+fn repository_json_gains_only_the_global_fields() {
     let e = Env::new();
     let repo = e.repo("repo");
     let before = e.json_in(&repo, &["repo", "inspect", "."]);
     assert_eq!(before["global"], "off");
+    assert_eq!(before["excluded_by_app"], false);
     e.install();
     let after = e.json_in(&repo, &["repo", "inspect", "."]);
     assert_eq!(after["global"], "covered");
@@ -1320,7 +1351,15 @@ fn repository_json_gains_only_the_global_field() {
     assert_eq!(
         keys,
         [
-            "common", "global", "hooks", "missing", "omitted", "replaced", "scope", "signal",
+            "common",
+            "excluded_by_app",
+            "global",
+            "hooks",
+            "missing",
+            "omitted",
+            "replaced",
+            "scope",
+            "signal",
             "trees"
         ]
     );
@@ -1375,7 +1414,16 @@ fn git_configuration_in_the_environment_never_reaches_the_probe_or_the_user_file
 
     // Installing under the same environment writes only the destination.
     let dest = status["destination"].as_str().unwrap();
-    let out = run(&["hooks", "global", "install", "--destination", dest]);
+    let target = status["destination_target"].as_str().unwrap();
+    let out = run(&[
+        "hooks",
+        "global",
+        "install",
+        "--destination",
+        dest,
+        "--target",
+        target,
+    ]);
     assert_eq!(
         serde_json::from_str::<Value>(&ok(out)).unwrap()["state"],
         "installed"
@@ -1395,9 +1443,8 @@ fn a_destination_that_aliases_the_fragment_is_never_written() {
     let mine = "[user]\n\tname = keep\n";
     let refused = |e: &Env, file: &Path| {
         assert_eq!(e.status()["state"], "conflict");
-        let dest = e.destination();
         for action in ["install", "remove"] {
-            let out = e.cli(&["hooks", "global", action, "--destination", &dest]);
+            let out = e.action(action);
             assert!(!out.status.success(), "{out:?}");
         }
         assert!(!e.cli(&["hooks", "global", "repair"]).status.success());
@@ -1435,8 +1482,7 @@ fn a_file_at_the_fragment_path_that_is_not_ours_is_never_replaced_or_deleted() {
     let e = Env::new();
     fs::create_dir(&e.data).unwrap();
     fs::set_permissions(&e.data, fs::Permissions::from_mode(0o700)).unwrap();
-    let dest = e.destination();
-    let install = || e.cli(&["hooks", "global", "install", "--destination", &dest]);
+    let install = || e.action("install");
 
     // Somebody else's file.
     fs::write(e.fragment(), "mine\n").unwrap();
@@ -1583,8 +1629,11 @@ fn the_hook_name_survives_remove_and_reinstall_with_its_exclusions() {
         "excluded"
     );
     assert_eq!(
-        e.git(&repo, &["config", "--local", "mac-apfs-tool.excluded"]),
-        format!("{name}\n")
+        local_includes(&e, &repo),
+        [e.data
+            .join(format!("exclude-{name}.gitconfig"))
+            .to_str()
+            .unwrap()]
     );
     // A damaged id is reported and never silently replaced.
     fs::write(e.data.join("hook-id"), "nonsense\n").unwrap();
@@ -1673,16 +1722,7 @@ fn a_second_include_route_is_a_conflict_and_removal_keeps_the_fragment() {
     let status = e.status();
     assert_eq!(status["state"], "conflict", "{status}");
     assert!(status["reasons"].to_string().contains("mais de uma vez"));
-    fails(
-        &e.cli(&[
-            "hooks",
-            "global",
-            "install",
-            "--destination",
-            &e.destination(),
-        ]),
-        "conflict",
-    );
+    fails(&e.action("install"), "conflict");
 
     let removed: Value = serde_json::from_str(&ok(e.remove())).unwrap();
     assert_eq!(removed["state"], "conflict");
@@ -1877,4 +1917,245 @@ fn enabled_is_read_like_git_and_a_moved_executable_makes_coverage_stale() {
     assert_eq!(e.status()["state"], "stale");
     assert_eq!(e.json(&["hooks", "global", "repair"])["state"], "installed");
     assert_eq!(inspect(), "covered");
+}
+
+// ------------------------------------------------------- second review round
+
+#[test]
+fn a_symlink_introduced_after_the_status_is_never_written_through() {
+    let e = Env::new();
+    let status = e.status();
+    let dest = status["destination"].as_str().unwrap().to_string();
+    // A regular file when the status was read; target equals destination.
+    assert_eq!(status["destination_target"], dest.as_str());
+    fs::write(&e.gc, "").unwrap();
+    let elsewhere = e.root.join("elsewhere.cfg");
+    fs::write(&elsewhere, "[user]\n\tname = keep\n").unwrap();
+    fs::remove_file(&e.gc).unwrap();
+    symlink(&elsewhere, &e.gc).unwrap();
+    for action in ["install", "remove"] {
+        let out = e.cli(&[
+            "hooks",
+            "global",
+            action,
+            "--destination",
+            &dest,
+            "--target",
+            &dest,
+        ]);
+        fails(&out, "alvo da configuração do Git mudou");
+    }
+    assert_eq!(
+        fs::read_to_string(&elsewhere).unwrap(),
+        "[user]\n\tname = keep\n"
+    );
+    assert!(!e.fragment().exists());
+}
+
+#[test]
+fn a_retarget_during_the_write_is_detected_and_rolled_back() {
+    let mut e = Env::new();
+    fs::write(&e.gc, "").unwrap();
+    let elsewhere = e.root.join("elsewhere.cfg");
+    fs::write(&elsewhere, "[user]\n\tname = keep\n").unwrap();
+    // Right before Git adds the include, the destination becomes a symlink.
+    let swap = format!(
+        "case \"$*\" in *\" --add include.path \"*) rm -f '{gc}'; ln -s '{to}' '{gc}';; esac",
+        gc = e.gc.display(),
+        to = elsewhere.display()
+    );
+    e.wrapper("swap", &swap);
+    let out = e.action("install");
+    fails(&out, "durante a operação");
+    assert!(
+        !fs::read_to_string(&elsewhere).unwrap().contains("include"),
+        "the write that went astray was undone"
+    );
+    assert!(!e.fragment().exists(), "the fragment is restored too");
+}
+
+fn fragment_alias(e: &Env) -> PathBuf {
+    let alias = e.root.join("alias.gitconfig");
+    symlink(e.fragment(), &alias).unwrap();
+    alias
+}
+
+#[test]
+fn removal_keeps_the_fragment_while_an_include_if_still_refers_to_it() {
+    let e = Env::new();
+    e.install();
+    let fragment = e.fragment();
+    let mut config = fs::OpenOptions::new().append(true).open(&e.gc).unwrap();
+    writeln!(
+        config,
+        "[includeIf \"gitdir:/nowhere/\"]\n\tpath = {}",
+        fragment.display()
+    )
+    .unwrap();
+    drop(config);
+    let status = e.status();
+    assert_eq!(status["state"], "conflict", "{status}");
+    assert!(status["reasons"].to_string().contains("includeIf"));
+    let removed: Value = serde_json::from_str(&ok(e.remove())).unwrap();
+    assert_eq!(removed["state"], "conflict");
+    assert!(fragment.exists(), "an inactive includeIf still needs it");
+    let config = fs::read_to_string(&e.gc).unwrap();
+    assert!(config.contains("includeIf"), "{config}");
+    assert!(!config.contains("[include]"), "{config}");
+
+    // A relative spelling and a link to the fragment count as well.
+    fs::write(&e.gc, "").unwrap();
+    e.install();
+    let alias = fragment_alias(&e);
+    let mut config = fs::OpenOptions::new().append(true).open(&e.gc).unwrap();
+    writeln!(
+        config,
+        "[includeIf \"gitdir:/nowhere/\"]\n\tpath = {}",
+        alias.display()
+    )
+    .unwrap();
+    drop(config);
+    ok(e.remove());
+    assert!(fragment.exists(), "reached through a link");
+}
+
+#[test]
+fn a_malformed_fragment_reached_through_a_link_is_not_a_hard_failure() {
+    let e = Env::new();
+    e.install();
+    let alias = fragment_alias(&e);
+    // Another file in the chain includes the fragment through the link, and
+    // that is the path Git names when it cannot read it.
+    let other = e.root.join("other.cfg");
+    fs::write(&other, format!("[include]\n\tpath = {}\n", alias.display())).unwrap();
+    e.git(
+        &e.root,
+        &[
+            "config",
+            "--global",
+            "--add",
+            "include.path",
+            other.to_str().unwrap(),
+        ],
+    );
+    fs::write(e.fragment(), "[hook \"x\n\tcommand = =\n[[[\n").unwrap();
+    let status = e.status();
+    assert_ne!(status["state"], "installed");
+    assert!(
+        !status["reasons"].as_array().unwrap().is_empty(),
+        "{status}"
+    );
+    let repaired = e.json(&["hooks", "global", "repair"]);
+    assert!(repaired["state"].is_string());
+    assert!(
+        fs::read_to_string(e.fragment())
+            .unwrap()
+            .starts_with("# mac-apfs-tool")
+    );
+    fs::write(e.fragment(), "[[[\n").unwrap();
+    let removed: Value = serde_json::from_str(&ok(e.remove())).unwrap();
+    assert!(removed["state"].is_string());
+    assert!(e.fragment().exists(), "another route still reaches it");
+}
+
+#[test]
+fn an_unreadable_effective_configuration_keeps_the_fragment() {
+    let e = Env::new();
+    e.install();
+    let broken = e.root.join("broken.cfg");
+    fs::write(&broken, "[[[\n").unwrap();
+    e.git(
+        &e.root,
+        &[
+            "config",
+            "--global",
+            "--add",
+            "include.path",
+            broken.to_str().unwrap(),
+        ],
+    );
+    let status = e.status();
+    assert_eq!(status["state"], "conflict", "{status}");
+    ok(e.remove());
+    assert!(
+        e.fragment().exists(),
+        "with the configuration unreadable nothing proves the fragment is unused"
+    );
+    assert!(
+        !fs::read_to_string(&e.gc)
+            .unwrap()
+            .contains("git-hook.gitconfig")
+    );
+}
+
+#[test]
+fn the_hook_closes_inherited_descriptors_before_anything_else() {
+    use std::io::Read;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::process::CommandExt;
+    let e = Env::new();
+    e.install();
+    let repo = e.repo("repo");
+    let mut fds = [0; 2];
+    // SAFETY: `fds` has room for the two descriptors.
+    assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+    // SAFETY: both descriptors were just created and are owned here.
+    let (mut reader, writer) = unsafe { (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) };
+    let write_fd = writer.as_raw_fd();
+    let mut command = e.cmd("git", &repo);
+    command.args(["checkout", "-q", "-b", "feature"]);
+    // SAFETY: only dup2 runs between fork and exec.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::dup2(write_fd, 9) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let start = Instant::now();
+    let out = command.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    drop(writer);
+    let mut sink = Vec::new();
+    // The hook subshell is the last holder of fd 9, if it kept it.
+    reader.read_to_end(&mut sink).unwrap();
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "the detached hook kept fd 9 for {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn a_dead_queued_worktree_is_replaced_by_the_current_one() {
+    let e = Env::new();
+    e.install();
+    let main = e.repo("main");
+    e.git(&main, &["worktree", "add", "-q", "-b", "one", "../one"]);
+    e.git(&main, &["worktree", "add", "-q", "-b", "two", "../two"]);
+    let one = e.root.join("one");
+    let two = e.root.join("two");
+    hook_in(&e, &one);
+    let queue = e.queue();
+    assert_eq!(queue.len(), 1);
+    assert_eq!(queue[0]["root"], one.to_str().unwrap());
+    let other = e.repo("other");
+    hook_in(&e, &other);
+
+    // The queued root is still a live worktree: the record stays.
+    hook_in(&e, &two);
+    assert_eq!(e.queue()[0]["root"], one.to_str().unwrap());
+
+    // It is deleted: the next sighting takes its place, under the cap, with
+    // the other records untouched.
+    fs::remove_dir_all(&one).unwrap();
+    hook_in(&e, &two);
+    let queue = e.queue();
+    assert_eq!(queue.len(), 2, "{queue:?}");
+    assert_eq!(queue[0]["root"], two.to_str().unwrap());
+    assert_eq!(queue[0]["common"], main.join(".git").to_str().unwrap());
+    assert_eq!(queue[1]["root"], other.to_str().unwrap());
+    let text = fs::read_to_string(e.data.join("discovered.jsonl")).unwrap();
+    assert!(text.ends_with('\n') && text.len() < CAP);
 }

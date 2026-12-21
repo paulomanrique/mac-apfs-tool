@@ -30,6 +30,8 @@ pub(crate) struct Repository {
     omitted: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     global: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    excluded_by_app: Option<bool>,
 }
 
 fn git_path(root: &Path, arg: &str) -> io::Result<PathBuf> {
@@ -56,6 +58,7 @@ pub(crate) fn discover(root: &Path) -> io::Result<Repository> {
         replaced: 0,
         omitted: 0,
         global: None,
+        excluded_by_app: None,
     };
     let listing = read(&root, &["worktree", "list", "--porcelain", "-z"])?;
     let listing = std::str::from_utf8(&listing).map_err(io::Error::other)?;
@@ -296,6 +299,7 @@ pub(crate) fn untrack(repo: &Repository) -> io::Result<()> {
 fn set_coverage(repo: &mut Repository) {
     let roots: Vec<_> = repo.trees.iter().map(|t| t.path.clone()).collect();
     repo.global = Some(crate::global::coverage(&roots));
+    repo.excluded_by_app = Some(crate::global::excluded_by_app(&roots));
 }
 
 /// Repository state with local hook status, optionally with global coverage.

@@ -233,8 +233,8 @@ installed unless you ask for it, and removing it restores the configuration.
 ```sh
 tool=target/release/mac-apfs-tool
 "$tool" hooks global status
-"$tool" hooks global install --destination PATH [--target PATH]   # from status
-"$tool" hooks global remove --destination PATH [--target PATH]
+"$tool" hooks global install --destination PATH --target PATH   # both from status
+"$tool" hooks global remove --destination PATH --target PATH
 "$tool" hooks global repair
 "$tool" hooks exclude|include|track|untrack ~/Code/project
 "$tool" hooks discovered list|clear
@@ -277,6 +277,10 @@ They live in `~/Library/Application Support/mac-apfs-tool/` (mode 0700), or in
 - `hooks.lock` is a non-blocking exclusive lock held by install, remove,
   repair, exclude, include, track and untrack. A busy lock reports "Another
   operation is in progress".
+- `exclude-<name>.gitconfig` (0600) is the per-repository exclusion: a header
+  comment and `[hook "<name>"]` with `enabled = false`. It is written
+  atomically when it is absent or differs and is never deleted, so an include
+  that still points at it keeps working.
 - `discovered.jsonl` and `discovered.lock` are the discovery queue.
 
 Install adds a single `include.path` for the fragment to the global Git
@@ -307,8 +311,10 @@ about 5 ms longer with the hook installed (median 18 ms against 13 ms).
 Move the executable and the state becomes `stale`: run `repair`.
 
 With `MAC_APFS_TOOL_HOOK=global`, `mac-apfs-tool hook [ARGS]` never prints and
-always exits 0. It runs on a worker thread and the process ends after 2
-seconds whatever happened. It starts no Git process:
+always exits 0. Before anything else it closes every file descriptor from 3 up,
+so a pipe Git (or its caller) left open is not held until the process ends. It
+runs on a worker thread and the process ends after 2 seconds whatever
+happened. It starts no Git process:
 
 1. It finds the Git directory from `$GIT_DIR`, or `./.git`: a directory
    (including a symlink to one, as Git accepts it) or a `gitdir:` file. The
@@ -334,7 +340,12 @@ as base64 of its raw bytes in `root_b64` or `common_b64` instead.
 
 - Appending takes a non-blocking lock on `discovered.lock` and skips when it is
   busy. It skips a common directory that is already queued, and anything that
-  would take the file past 256 KiB. The files are opened without following
+  would take the file past 256 KiB. When the common directory is queued but
+  its recorded root no longer exists or is no longer a worktree of that
+  directory (checked from the root's `.git`, not from the environment), the
+  record's root is replaced by the current one in the same locked rewrite, so
+  a deleted worktree cannot keep the repository stuck on a dead path. A live
+  recorded root is left alone. The files are opened without following
   symlinks and must be regular, single-link files, or the hook does nothing.
   Under the lock, a final line without a newline (a torn write) is cut off
   back to the last complete line before the new record is appended, so it is
@@ -353,17 +364,23 @@ as base64 of its raw bytes in `root_b64` or `common_b64` instead.
 The destination is the file `git config --global` writes: `GIT_CONFIG_GLOBAL`
 if it is set, otherwise `~/.gitconfig` if it exists, otherwise
 `$XDG_CONFIG_HOME/git/config` (default `~/.config/git/config`) if it exists,
-otherwise `~/.gitconfig`. `status` reports it as `destination` and, when the
-file or its directory is a symlink, the resolved file as `destination_target`
-(`null` otherwise).
+otherwise `~/.gitconfig`. `status` reports it as `destination` and the fully resolved path of the file
+Git writes as `destination_target`, always a string (equal to `destination`
+for a regular file; a symlink, or a symlinked directory in the path, is
+followed to its end).
 
-`install` and `remove` require `--destination PATH`, take the lock, resolve the
-destination again and refuse, changing nothing, if it no longer matches. With
-`--target PATH` (the `destination_target` from status) they also refuse when
-the resolved target has changed, which closes the window between reading the
-status and writing through a symlink that was retargeted. Without `--target`
-only the destination path is pinned. Every write, rollback and direct read then
-goes to the resolved file with `git config --file`, never to `--global`.
+`install` and `remove` require `--destination PATH --target PATH`, the two
+values from `status`. Under `hooks.lock` the tool resolves the destination once
+and refuses, changing nothing, unless it still resolves to that target. That
+file is then the only one the action reads, writes or rolls back, always with
+`git config --file TARGET`, never `--global`. Immediately before each write it
+checks again that the destination resolves to the target and that the target's
+device and inode are unchanged (it also refuses a target that has become a
+symlink or another kind of file), and after the write it checks once more. If
+something changed, the action stops, undoes its own write through the same path
+and reports the error. A retarget between the final check and Git's own write
+cannot be excluded by any user-space check; it is detected afterwards and
+undone.
 
 Before any write, `install`, `remove` and `repair` refuse (the state is a
 `conflict` whose reason says so) when the destination or its resolved target is
@@ -371,7 +388,7 @@ the fragment, lies inside the data directory, or is the same file as the
 fragment.
 
 `status` returns `state`, `reasons`, `name`, `destination`,
-`destination_target`, `fragment`, `git_path`, `git_version` and `executable`.
+`destination_target` (always present), `fragment`, `git_path`, `git_version` and `executable`.
 `state` is one of:
 
 - `unsupported`: the Git on `PATH` is missing or does not run named hooks from
@@ -382,8 +399,12 @@ fragment.
   destination file, with the current fragment.
 - `stale`: the fragment differs from what this executable would write, is
   gone, or Git cannot expand it (for example a malformed fragment). `reasons`
-  says which. The direct include is found with `--file TARGET --no-includes`, so
-  a broken fragment cannot hide it, and `repair` or `remove` still work.
+  says which. Includes in the destination are read with
+  `git config --file TARGET --no-includes`, so a broken fragment cannot hide
+  them, and `repair` or `remove` still work. When expanding the configuration
+  fails with an error that names a path whose file identity (device and inode)
+  is the fragment's, even through a link or another spelling, that is the
+  fragment failing, not a hard error.
 - `disabled`: installed, but `hook.<name>.enabled` is false globally. Booleans
   are read like Git does (`false`, `no`, `off`, `0` and the empty value are
   false). A value Git cannot parse leaves the hook running, so it counts as
@@ -392,34 +413,45 @@ fragment.
   that does not come from the fragment (the user's own `enabled` is allowed), a
   hook with the earlier fixed name in another file, more than one include, an
   include in a file other than the destination, the fragment reached through
-  another included file, or the same fragment reachable through more than one
-  route (a direct include plus an indirect one).
+  another included file, the same fragment reachable through more than one
+  route (a direct include plus an indirect one), another `include.path` or
+  `includeIf.<condition>.path` in the destination that refers to the fragment
+  by path or by file identity (`~`, a relative path, a link), or an effective
+  configuration Git cannot read for a reason other than the fragment.
 
 - `install` takes the lock, refuses on `unsupported` or `conflict`, writes the
   fragment, adds the include to the resolved file unless it exists, then reads
   the state again, which must be `installed` or `disabled`. On failure it
   removes the include it added and restores the previous fragment.
-- `remove` takes the lock and unsets only the direct include
-  (`--no-includes`, `--fixed-value --unset-all include.path FRAGMENT`). It does
-  not depend on the named-hook probe, works when the fragment is malformed or a
-  foreign key is present, and deletes the fragment only when it is ours and no
-  other route to it remains. If fragment keys are still effective afterwards
-  (another file includes it), the fragment is kept and the result is a
-  `conflict` that says so; remove that include by hand.
+- `remove` takes the lock and unsets only the one direct include
+  (`--fixed-value --unset-all include.path FRAGMENT` on the pinned target). It
+  does not depend on the named-hook probe and works when the fragment is
+  malformed or a foreign key is present. It deletes the fragment only when it
+  is ours and nothing else can reach it: no other `include.path` or `includeIf`
+  entry in the destination that refers to it (an inactive `includeIf` counts),
+  no key still coming from it, no failure reading the effective configuration
+  and no broken expansion. Otherwise the fragment is kept and the result is a
+  `conflict` that says so; remove the other entry by hand.
 - `repair` rewrites only the fragment, for a direct include, with no probe. It
   is what fixes a malformed, outdated or moved-executable fragment.
 
 ### Per repository
 
-- `hooks exclude REPO` first reads the effective local value of
-  `hook.<name>.enabled`. If it is already false the user disabled the hook, so
-  nothing is written and the repository reports `user-disabled`. Otherwise it
-  writes `hook.<name>.enabled=false`, then the tag `mac-apfs-tool.excluded=<name>`
-  in the repository's local configuration; if the tag write fails the first
-  write is rolled back. It then untracks the repository.
-- `hooks include REPO` removes both only when the tag equals the hook name and
-  the value is still false, then tracks. A changed tag, a tag of another name or
-  a value the user changed afterwards is reported and left alone.
+- `hooks exclude REPO` is app-owned and never touches `hook.<name>.enabled` in
+  the user's configuration. If the hook is already disabled there by something
+  else (`user-disabled`) it writes nothing. Otherwise it makes sure
+  `exclude-<name>.gitconfig` exists in the data directory and adds
+  `include.path = <data dir>/exclude-<name>.gitconfig` to the repository's local
+  configuration (once). It then removes the marker (`untrack`) only when the
+  resulting coverage is `excluded`, `user-disabled` or `off`, that is, when no
+  worktree still runs the hook; with one still enabled (`partial`) the marker
+  stays, so refreshes are not lost and `include` remains reachable.
+- `hooks include REPO` removes exactly that one `include.path` value
+  (`--local --fixed-value --unset`) and nothing else, never deletes the
+  exclusion file, and tracks when the hook is installed. A user-written
+  `enabled` value, true or false, is never read, changed or deleted, and other
+  `include.path` values stay. The earlier `mac-apfs-tool.excluded` tag does not
+  exist.
 - `hooks track REPO` creates the marker. It refuses unless our own registration
   is present (the direct include for the fragment in the destination); a
   foreign `hook.<name>.*` key does not count. It holds `hooks.lock` through the
@@ -428,7 +460,10 @@ fragment.
   scripts, custom hook paths or foreign hook files exist.
 
 `repo inspect`, `repo scan`, `hooks status` and these four commands print the
-repository JSON with one extra field, `global`. It is read per worktree from
+repository JSON with two extra fields. `excluded_by_app` is a boolean, always
+present next to `global`: whether the app-owned exclusion include is registered
+in the repository's local configuration, whatever the coverage is. `global` is
+read per worktree from
 `git -C WORKTREE hook list -z EVENT` for both events and from where the
 effective `hook.<name>.command` comes from, and means that commands run in
 those worktrees will notify:
@@ -439,9 +474,10 @@ those worktrees will notify:
 - `stale`: the effective command is ours but its executable is gone or not
   runnable (for example it was moved), so the hook would do nothing.
 - `off`: the hook does not run in any worktree, or no hook id exists yet.
-- `excluded`: disabled in every worktree and tagged by `hooks exclude` with
-  this installation's hook name.
-- `user-disabled`: disabled in every worktree by something else.
+- `excluded`: disabled in every worktree while the app-owned exclusion include
+  is registered (`excluded_by_app`).
+- `user-disabled`: disabled in every worktree by something else (a value the
+  user wrote, for example `hook.<name>.enabled = false`).
 - `partial`: it differs between worktrees or events, for example a
   worktree-scoped override.
 - `unknown`: Git cannot be probed, `hook list` prints a format that is not

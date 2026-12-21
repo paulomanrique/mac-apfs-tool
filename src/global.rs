@@ -19,9 +19,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 // directory. The fixed name below is only recognised to report a conflict.
 const NAME_PREFIX: &str = "mac-apfs-tool-";
 const LEGACY_NAME: &str = "mac-apfs-tool";
-const TAG: &str = "mac-apfs-tool.excluded";
 const HEADER: &str =
     "# mac-apfs-tool: managed global Git hook. Do not edit; the app rewrites this file.\n";
+const EXCLUDE_HEADER: &str = "# mac-apfs-tool: per-repository exclusion of the global Git hook. Included from a repository's local configuration by the app; do not edit.\n";
 const FRAGMENT: &str = "git-hook.gitconfig";
 const HOOK_ID: &str = "hook-id";
 const LOCK: &str = "hooks.lock";
@@ -76,6 +76,16 @@ fn ensure_data_dir() -> io::Result<PathBuf> {
 fn fragment_path() -> io::Result<PathBuf> {
     let dir = data_dir()?;
     Ok(dir.canonicalize().unwrap_or(dir).join(FRAGMENT))
+}
+
+// The app-owned file that disables the hook in one repository. It is named
+// after the installation's hook name and is never deleted.
+fn exclusion_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("exclude-{name}.gitconfig"))
+}
+
+fn exclusion_text(name: &str) -> String {
+    format!("{EXCLUDE_HEADER}[hook \"{name}\"]\n\tenabled = false\n")
 }
 
 // Opens a private regular file without following a final symlink or blocking
@@ -439,14 +449,15 @@ fn probe() -> &'static Probe {
 
 struct Destination {
     path: PathBuf,
-    // The file the writes land in, when it is not `path` itself: a symlink
-    // (followed to its end) or a symlinked directory in the path.
-    target: Option<PathBuf>,
+    // The file every read and write of an action lands in: `path` itself for a
+    // regular file, otherwise the end of the symlink chain (or of a symlinked
+    // directory in the path).
+    target: PathBuf,
 }
 
 impl Destination {
     fn resolved(&self) -> &Path {
-        self.target.as_deref().unwrap_or(&self.path)
+        &self.target
     }
 }
 
@@ -499,30 +510,90 @@ fn destination() -> io::Result<Destination> {
         }
     };
     let path = std::path::absolute(path)?;
-    let resolved = resolve(&path);
-    let target = (resolved != path).then_some(resolved);
+    let target = resolve(&path);
     Ok(Destination { path, target })
 }
 
-// The destination, and its target when the caller pinned one, must still be
-// what the status reported.
-fn pinned(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> {
-    let current = destination()?;
-    if current.path.as_os_str() != expected {
-        return Err(err(format!(
-            "O destino da configuração do Git mudou: esperado {expected:?}, agora {:?}. Nenhuma alteração.",
-            current.path
-        )));
+// The identity of a regular file, or None when nothing is there yet. A symlink
+// or any other kind of file is refused: the writes must land in a file the
+// caller approved.
+fn identity(path: &Path) -> io::Result<Option<(u64, u64)>> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() => Ok(Some((m.dev(), m.ino()))),
+        Ok(_) => Err(err(format!(
+            "O alvo da configuração do Git não é um arquivo comum: {path:?}. Nenhuma alteração."
+        ))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
     }
-    if let Some(wanted) = expected_target
-        && current.resolved().as_os_str() != wanted
-    {
-        return Err(err(format!(
-            "O alvo da configuração do Git mudou: esperado {wanted:?}, agora {:?}. Nenhuma alteração.",
-            current.resolved()
-        )));
+}
+
+// What the caller approved: the destination and the file it resolves to. It is
+// resolved once, under the lock, and that file is the only one an action reads
+// or writes. Every write re-checks that nothing moved underneath it.
+struct Pin {
+    dest: Destination,
+    id: Option<(u64, u64)>,
+}
+
+impl Pin {
+    fn acquire(expected: &OsStr, expected_target: &OsStr) -> io::Result<Pin> {
+        let current = destination()?;
+        if current.path.as_os_str() != expected {
+            return Err(err(format!(
+                "O destino da configuração do Git mudou: esperado {expected:?}, agora {:?}. Nenhuma alteração.",
+                current.path
+            )));
+        }
+        if current.target.as_os_str() != expected_target {
+            return Err(err(format!(
+                "O alvo da configuração do Git mudou: esperado {expected_target:?}, agora {:?}. Nenhuma alteração.",
+                current.target
+            )));
+        }
+        let id = identity(&current.target)?;
+        Ok(Pin { dest: current, id })
     }
-    Ok(())
+
+    // The destination still resolves to the approved file.
+    fn resolves(&self) -> io::Result<()> {
+        let current = destination()?;
+        if current.path != self.dest.path || current.target != self.dest.target {
+            return Err(err(format!(
+                "O alvo da configuração do Git mudou durante a operação: esperado {:?}, agora {:?}. Nenhuma alteração confiável.",
+                self.dest.target, current.target
+            )));
+        }
+        Ok(())
+    }
+
+    // Also the file itself is the one that was seen last.
+    fn check(&self) -> io::Result<()> {
+        self.resolves()?;
+        if identity(&self.dest.target)? != self.id {
+            return Err(err(format!(
+                "O arquivo de configuração do Git foi substituído durante a operação: {:?}. Nenhuma alteração confiável.",
+                self.dest.target
+            )));
+        }
+        Ok(())
+    }
+
+    // One write to the approved file: checked right before and right after.
+    // Git replaces the file on every write, so the new identity is recorded.
+    fn write(&mut self, args: &[&OsStr]) -> io::Result<()> {
+        self.check()?;
+        config_file(&self.dest.target, args)?;
+        self.resolves()?;
+        self.id = identity(&self.dest.target)?;
+        Ok(())
+    }
+
+    // Undoes a write through the same path it went through, without a re-check:
+    // if the path moved meanwhile, the undo follows the write.
+    fn rollback(&self, args: &[&OsStr]) {
+        let _ = config_file(&self.dest.target, args);
+    }
 }
 
 // The destination must never be the fragment itself or anything in the data
@@ -550,8 +621,8 @@ fn alias_reason(dest: &Destination) -> io::Result<Option<String>> {
     Ok(None)
 }
 
-fn refuse_alias() -> io::Result<()> {
-    match alias_reason(&destination()?)? {
+fn refuse_alias(dest: &Destination) -> io::Result<()> {
+    match alias_reason(dest)? {
         Some(reason) => Err(err(format!("{reason}. Nenhuma alteração."))),
         None => Ok(()),
     }
@@ -618,7 +689,7 @@ struct Status {
     reasons: Vec<String>,
     name: Option<String>,
     destination: PathBuf,
-    destination_target: Option<PathBuf>,
+    destination_target: PathBuf,
     fragment: PathBuf,
     git_path: Option<PathBuf>,
     git_version: Option<String>,
@@ -628,6 +699,12 @@ struct Status {
 struct Facts {
     // Direct include.path entries for the fragment in the destination file.
     direct: usize,
+    // Other `include.path` or `includeIf.*.path` entries there that point at the
+    // fragment, by its path or by file identity (a link, a relative path).
+    aliases: usize,
+    // Git could not read the effective global configuration, for a reason that
+    // is not the fragment.
+    effective_error: Option<String>,
     // Keys that come from the fragment are present, by whatever route.
     indirect: bool,
     // Git cannot expand the includes because of the fragment.
@@ -661,6 +738,56 @@ fn effective_enabled(key: &str) -> io::Result<bool> {
     Ok(!(out.status.success() && out.stdout.trim_ascii() == b"false"))
 }
 
+// Every include in the destination file, with or without a condition.
+const INCLUDES: &str = r"^(include|includeif\..*)\.path$";
+
+// Whether an include value names the fragment's file: the same file, however
+// it is spelled (`~`, a relative path, a symlink).
+fn refers_to(value: &[u8], dest: &Destination, fragment: &Path) -> bool {
+    let Ok(wanted) = fs::metadata(fragment) else {
+        return false;
+    };
+    let value = Path::new(OsStr::from_bytes(value));
+    let mut candidates = vec![];
+    if let Ok(rest) = value.strip_prefix("~") {
+        candidates.extend(env("HOME").map(|home| PathBuf::from(home).join(rest)));
+    } else if value.is_absolute() {
+        candidates.push(value.to_path_buf());
+    } else {
+        for base in [dest.path.parent(), dest.target.parent()]
+            .into_iter()
+            .flatten()
+        {
+            candidates.push(base.join(value));
+        }
+    }
+    candidates
+        .iter()
+        .any(|c| fs::metadata(c).is_ok_and(|m| m.dev() == wanted.dev() && m.ino() == wanted.ino()))
+}
+
+// Whether a Git error message names the fragment, by its path or by any path
+// that is the same file (an alias through which another file includes it).
+fn names_fragment(message: &str, fragment: &Path) -> bool {
+    if message.contains(fragment.to_string_lossy().as_ref()) {
+        return true;
+    }
+    let Ok(wanted) = fs::metadata(fragment) else {
+        return false;
+    };
+    let same = |path: &str| {
+        fs::metadata(path.trim()).is_ok_and(|m| m.dev() == wanted.dev() && m.ino() == wanted.ino())
+    };
+    message.lines().any(|line| {
+        line.split_once(" in file ")
+            .is_some_and(|(_, path)| same(path))
+            || line
+                .split('\'')
+                .enumerate()
+                .any(|(i, piece)| i % 2 == 1 && same(piece))
+    })
+}
+
 fn gather(
     dest: &Destination,
     fragment: &Path,
@@ -670,29 +797,40 @@ fn gather(
     let target = dest.resolved();
     // Only the destination file itself, without expanding includes, so that a
     // broken fragment cannot hide its registration.
-    let direct = if target.exists() {
-        config_entries(
-            &[OsStr::new("--file"), target.as_os_str()],
-            false,
-            r"^include\.path$",
-        )?
+    let includes = if target.exists() {
+        config_entries(&[OsStr::new("--file"), target.as_os_str()], false, INCLUDES)?
     } else {
         vec![]
     };
     let wanted = fragment.as_os_str().as_bytes();
-    facts.direct = direct
-        .iter()
-        .filter(|e| e.value.as_deref() == Some(wanted))
-        .count();
+    for entry in &includes {
+        let Some(value) = entry.value.as_deref() else {
+            continue;
+        };
+        if entry.key == "include.path" && value == wanted {
+            facts.direct += 1;
+        } else if value == wanted || refers_to(value, dest, fragment) {
+            facts.aliases += 1;
+        }
+    }
     if facts.direct > 1 {
         push_once(
             &mut facts.conflicts,
             "O include do fragmento aparece mais de uma vez".into(),
         );
     }
+    if facts.aliases > 0 {
+        push_once(
+            &mut facts.conflicts,
+            format!(
+                "Outra entrada include ou includeIf em {} aponta para o fragmento. Remova-a manualmente",
+                target.display()
+            ),
+        );
+    }
     let all = match config_entries(&[OsStr::new("--global")], true, ENTRIES) {
         Ok(all) => all,
-        Err(e) if e.to_string().contains(fragment.to_string_lossy().as_ref()) => {
+        Err(e) if names_fragment(&e.to_string(), fragment) => {
             facts.broken = true;
             if facts.direct == 0 {
                 facts.indirect = true;
@@ -706,6 +844,14 @@ fn gather(
                     .notes
                     .push(format!("O Git não consegue ler o fragmento: {e}"));
             }
+            return Ok(());
+        }
+        Err(e) if e.to_string().starts_with("git config falhou") => {
+            facts.effective_error = Some(e.to_string());
+            push_once(
+                &mut facts.conflicts,
+                format!("O Git não consegue ler a configuração global: {e}"),
+            );
             return Ok(());
         }
         Err(e) => return Err(e),
@@ -771,8 +917,7 @@ fn gather(
     Ok(())
 }
 
-fn read_state() -> io::Result<(Status, Facts)> {
-    let dest = destination()?;
+fn read_state(dest: &Destination) -> io::Result<(Status, Facts)> {
     let fragment = fragment_path()?;
     let exe = executable()?;
     let git_version = git_command()
@@ -783,6 +928,8 @@ fn read_state() -> io::Result<(Status, Facts)> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     let mut facts = Facts {
         direct: 0,
+        aliases: 0,
+        effective_error: None,
         indirect: false,
         broken: false,
         enabled: true,
@@ -798,12 +945,12 @@ fn read_state() -> io::Result<(Status, Facts)> {
             None
         }
     };
-    let alias = alias_reason(&dest)?;
+    let alias = alias_reason(dest)?;
     let probe = probe();
     let aliased = alias.is_some();
     if let Some(reason) = alias {
         facts.conflicts.push(reason);
-    } else if let Err(e) = gather(&dest, &fragment, name.as_deref(), &mut facts) {
+    } else if let Err(e) = gather(dest, &fragment, name.as_deref(), &mut facts) {
         if probe.runs {
             return Err(e);
         }
@@ -873,27 +1020,24 @@ fn require_git(facts: &Facts) -> io::Result<()> {
 
 // ---------------------------------------------------------------- commands
 
-fn unset_include(target: &Path, fragment: &Path) -> io::Result<()> {
-    config_file(
-        target,
-        &[
-            "--fixed-value".as_ref(),
-            "--unset-all".as_ref(),
-            "include.path".as_ref(),
-            fragment.as_os_str(),
-        ],
-    )
+fn unset_include_args(fragment: &Path) -> [&OsStr; 4] {
+    [
+        "--fixed-value".as_ref(),
+        "--unset-all".as_ref(),
+        "include.path".as_ref(),
+        fragment.as_os_str(),
+    ]
 }
 
-fn install(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> {
-    pinned(expected, expected_target)?;
-    refuse_alias()?;
+fn install(expected: &OsStr, expected_target: &OsStr) -> io::Result<()> {
+    Pin::acquire(expected, expected_target)?;
     let dir = ensure_data_dir()?;
     let _lock = app_lock(&dir)?;
-    pinned(expected, expected_target)?;
-    refuse_alias()?;
+    // Resolved once, under the lock. This file is the only one read or written.
+    let mut pin = Pin::acquire(expected, expected_target)?;
+    refuse_alias(&pin.dest)?;
     let name = hook_name(&dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
-    let (before, facts) = read_state()?;
+    let (before, facts) = read_state(&pin.dest)?;
     if matches!(before.state, "unsupported" | "conflict") {
         return Err(err(format!(
             "Não é possível instalar o hook global ({}): {}. Nenhuma alteração.",
@@ -901,7 +1045,6 @@ fn install(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> 
             before.reasons.join("; ")
         )));
     }
-    let target = destination()?.resolved().to_path_buf();
     let fragment = dir.join(FRAGMENT);
     let previous = write_fragment(
         &dir,
@@ -910,23 +1053,24 @@ fn install(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> 
     )?;
     let added = facts.direct == 0;
     let included = if added {
-        config_file(
-            &target,
-            &[
-                "--add".as_ref(),
-                "include.path".as_ref(),
-                fragment.as_os_str(),
-            ],
-        )
+        pin.write(&[
+            "--add".as_ref(),
+            "include.path".as_ref(),
+            fragment.as_os_str(),
+        ])
     } else {
         Ok(())
     };
-    let after = included.and_then(|()| read_state().map(|(after, _)| after));
+    // The state is read from the approved file, and the destination must still
+    // lead to it when the answer comes back.
+    let after = included
+        .and_then(|()| read_state(&pin.dest))
+        .and_then(|(after, _)| pin.check().map(|()| after));
     match after {
         Ok(after) if matches!(after.state, "installed" | "disabled") => print(&after),
         other => {
             if added {
-                let _ = unset_include(&target, &fragment);
+                pin.rollback(&unset_include_args(&fragment));
             }
             restore_fragment(&dir, previous);
             Err(match other {
@@ -941,14 +1085,13 @@ fn install(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> 
     }
 }
 
-fn remove(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> {
-    pinned(expected, expected_target)?;
-    refuse_alias()?;
+fn remove(expected: &OsStr, expected_target: &OsStr) -> io::Result<()> {
+    Pin::acquire(expected, expected_target)?;
     let dir = ensure_data_dir()?;
     let _lock = app_lock(&dir)?;
-    pinned(expected, expected_target)?;
-    refuse_alias()?;
-    let (before, facts) = read_state()?;
+    let mut pin = Pin::acquire(expected, expected_target)?;
+    refuse_alias(&pin.dest)?;
+    let (before, facts) = read_state(&pin.dest)?;
     require_git(&facts)?;
     if facts.direct == 0 && facts.indirect {
         return Err(err(
@@ -956,54 +1099,60 @@ fn remove(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> {
         ));
     }
     if facts.direct > 0 {
-        let target = destination()?.resolved().to_path_buf();
-        unset_include(&target, &before.fragment)?;
-        let (_, after) = read_state()?;
+        let written = pin.write(&unset_include_args(&before.fragment));
+        let verdict = written
+            .and_then(|()| read_state(&pin.dest))
+            .and_then(|(_, after)| pin.check().map(|()| after));
+        let after = verdict?;
         if after.direct != 0 {
             return Err(err("O include do fragmento ainda está presente"));
         }
-        // Another file may still include it, so the fragment must stay.
-        if !after.indirect
-            && let Fragment::Ours(_) = inspect_fragment(&before.fragment, true)?
-        {
+        // The fragment goes only when nothing else can reach it: another
+        // include, an includeIf, a link, an unreadable configuration and keys
+        // that still come from it all keep it in place.
+        let alone = after.aliases == 0
+            && !after.indirect
+            && !after.broken
+            && after.effective_error.is_none();
+        if alone && let Fragment::Ours(_) = inspect_fragment(&before.fragment, true)? {
             match fs::remove_file(&before.fragment) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => {}
             }
         }
     }
-    print(&read_state()?.0)
+    print(&read_state(&pin.dest)?.0)
 }
 
 fn repair() -> io::Result<()> {
     let dir = ensure_data_dir()?;
     let _lock = app_lock(&dir)?;
-    refuse_alias()?;
-    let (_, facts) = read_state()?;
+    let dest = destination()?;
+    refuse_alias(&dest)?;
+    let (_, facts) = read_state(&dest)?;
     require_git(&facts)?;
     if facts.direct == 0 {
         return Err(err("O hook global não está instalado. Nenhuma alteração."));
     }
     let name = hook_name(&dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
     write_fragment(&dir, &fragment_text(&name, &executable()?), true)?;
-    print(&read_state()?.0)
+    print(&read_state(&dest)?.0)
 }
 
-fn local_get(root: &Path, key: &str, kind: Option<&str>) -> io::Result<Option<Vec<u8>>> {
-    let mut cmd = git(root);
-    cmd.args(["config", "--local"]);
-    if let Some(kind) = kind {
-        cmd.arg(kind);
-    }
-    let out = cmd.args(["--get", key]).output()?;
+fn local_includes(root: &Path, path: &Path) -> io::Result<bool> {
+    let out = git(root)
+        .args([
+            "config",
+            "--local",
+            "--fixed-value",
+            "--get",
+            "include.path",
+        ])
+        .arg(path)
+        .output()?;
     match out.status.code() {
-        Some(0) => Ok(Some(
-            out.stdout
-                .strip_suffix(b"\n")
-                .unwrap_or(&out.stdout)
-                .to_vec(),
-        )),
-        Some(1) => Ok(None),
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
         _ => Err(err(format!(
             "git config falhou: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -1011,25 +1160,41 @@ fn local_get(root: &Path, key: &str, kind: Option<&str>) -> io::Result<Option<Ve
     }
 }
 
-fn local_bool(root: &Path, key: &str) -> io::Result<Option<bool>> {
-    Ok(local_get(root, key, Some("--type=bool"))?.map(|v| v == b"true"))
+// Writes the app-owned exclusion file when it is absent or differs. It is never
+// deleted: an include that still points at it must keep working.
+fn ensure_exclusion_file(dir: &Path, name: &str) -> io::Result<PathBuf> {
+    let file = format!("exclude-{name}.gitconfig");
+    let path = dir.join(&file);
+    let text = exclusion_text(name);
+    match fs::symlink_metadata(&path) {
+        Ok(m) if !m.is_file() || m.nlink() != 1 => {
+            return Err(err(format!("Tipo de arquivo inseguro: {path:?}")));
+        }
+        Ok(_) => {
+            if read_owned(&path, FRAGMENT_CAP)? == text.as_bytes() {
+                return Ok(path);
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    write_atomic(dir, &file, text.as_bytes())?;
+    Ok(path)
 }
 
-fn local_string(root: &Path, key: &str) -> io::Result<Option<String>> {
-    Ok(local_get(root, key, None)?.map(|v| String::from_utf8_lossy(&v).into_owned()))
-}
-
-fn local_set(root: &Path, key: &str, value: Option<&str>) -> io::Result<()> {
-    let mut cmd = git(root);
-    cmd.args(["config", "--local"]);
-    match value {
-        Some(value) => cmd.args([key, value]),
-        None => cmd.args(["--unset-all", key]),
-    };
-    let out = cmd.output()?;
-    // Exit status 5 means there was nothing to unset.
-    let nothing_to_unset = value.is_none() && out.status.code() == Some(5);
-    if !out.status.success() && !nothing_to_unset {
+// Disables the hook for this repository through an include of an app-owned
+// file, so `hook.<name>.enabled` in the user's own configuration is never
+// written, overwritten or deleted.
+fn exclude(root: &Path, dir: &Path, name: &str) -> io::Result<()> {
+    let path = ensure_exclusion_file(dir, name)?;
+    if local_includes(root, &path)? {
+        return Ok(());
+    }
+    let out = git(root)
+        .args(["config", "--local", "--add", "include.path"])
+        .arg(&path)
+        .output()?;
+    if !out.status.success() {
         return Err(err(format!(
             "git config falhou: {}",
             String::from_utf8_lossy(&out.stderr).trim()
@@ -1038,29 +1203,25 @@ fn local_set(root: &Path, key: &str, value: Option<&str>) -> io::Result<()> {
     Ok(())
 }
 
-// Disables the hook for this repository and tags it as ours. A value the user
-// already disabled is not touched; a failed tag undoes the first write.
-fn exclude(root: &Path, name: &str) -> io::Result<()> {
-    let key = format!("hook.{name}.enabled");
-    if local_bool(root, &key)? == Some(false) {
-        return Ok(());
-    }
-    let previous = local_string(root, &key)?;
-    local_set(root, &key, Some("false"))?;
-    if let Err(e) = local_set(root, TAG, Some(name)) {
-        let _ = local_set(root, &key, previous.as_deref());
-        return Err(e);
-    }
-    Ok(())
-}
-
-// Undoes exactly what `exclude` did: the tag names this installation and the
-// value is still the one it wrote.
-fn include(root: &Path, name: &str) -> io::Result<()> {
-    let key = format!("hook.{name}.enabled");
-    if local_string(root, TAG)?.as_deref() == Some(name) && local_bool(root, &key)? == Some(false) {
-        local_set(root, &key, None)?;
-        local_set(root, TAG, None)?;
+// Removes exactly the include `exclude` added and nothing else.
+fn include(root: &Path, dir: &Path, name: &str) -> io::Result<()> {
+    let path = exclusion_path(dir, name);
+    let out = git(root)
+        .args([
+            "config",
+            "--local",
+            "--fixed-value",
+            "--unset",
+            "include.path",
+        ])
+        .arg(&path)
+        .output()?;
+    // Exit status 5 means that there was nothing to unset.
+    if !out.status.success() && out.status.code() != Some(5) {
+        return Err(err(format!(
+            "git config falhou: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
     }
     Ok(())
 }
@@ -1087,7 +1248,7 @@ fn repository(action: &str, path: &Path) -> io::Result<()> {
     let repo = repo::load(path, false)?;
     let root = &repo.trees[0].path;
     let opted_in = || -> io::Result<bool> {
-        let (_, facts) = read_state()?;
+        let (_, facts) = read_state(&destination()?)?;
         require_git(&facts)?;
         Ok(facts.direct > 0)
     };
@@ -1105,13 +1266,21 @@ fn repository(action: &str, path: &Path) -> io::Result<()> {
             let (_, dir) = guard.as_ref().ok_or_else(|| err(crate::USAGE))?;
             let name =
                 hook_name(dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
-            exclude(root, &name)?;
-            repo::untrack(&repo)?;
+            let roots: Vec<_> = repo.trees.iter().map(|t| t.path.clone()).collect();
+            // Disabled by the user already: nothing to add, nothing to undo.
+            if coverage(&roots) != "user-disabled" {
+                exclude(root, dir, &name)?;
+            }
+            // The marker only goes when no worktree still runs the hook: with
+            // one still enabled, dropping it would lose refreshes.
+            if matches!(coverage(&roots), "excluded" | "user-disabled" | "off") {
+                repo::untrack(&repo)?;
+            }
         }
         _ => {
             let (_, dir) = guard.as_ref().ok_or_else(|| err(crate::USAGE))?;
             if let Some(name) = hook_name(dir, false)? {
-                include(root, &name)?;
+                include(root, dir, &name)?;
             }
             if opted_in()? {
                 repo::track(&repo)?;
@@ -1184,6 +1353,14 @@ fn command_state(root: &Path, name: &str, fragment: &Path) -> io::Result<Origin>
     })
 }
 
+fn app_excluded(root: &Path, name: &str) -> io::Result<bool> {
+    let dir = data_dir()?;
+    local_includes(
+        root,
+        &exclusion_path(&dir.canonicalize().unwrap_or(dir), name),
+    )
+}
+
 fn coverage_of(roots: &[PathBuf]) -> io::Result<&'static str> {
     let probe = probe();
     let Some(first) = roots.first() else {
@@ -1233,12 +1410,21 @@ fn coverage_of(roots: &[PathBuf]) -> io::Result<&'static str> {
             }
         } else if off > 0 {
             "off"
-        } else if local_string(first, TAG)?.as_deref() == Some(name.as_str()) {
+        } else if app_excluded(first, &name)? {
             "excluded"
         } else {
             "user-disabled"
         },
     )
+}
+
+/// Whether the app-owned exclusion is registered in the repository's local
+/// configuration, whatever else decides the coverage.
+pub(crate) fn excluded_by_app(roots: &[PathBuf]) -> bool {
+    let (Some(first), Ok(dir)) = (roots.first(), data_dir()) else {
+        return false;
+    };
+    matches!(hook_name(&dir, false), Ok(Some(name)) if app_excluded(first, &name).unwrap_or(false))
 }
 
 /// Coverage of the global hook for commands run in these worktrees.
@@ -1358,6 +1544,17 @@ fn read_all(file: &File, max: u64) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(data))
 }
 
+// The queued root still exists and is a worktree of the queued common dir.
+fn root_is_live(record: &Record, common: &Path) -> bool {
+    let Some(root) = decode(&record.root, &record.root_b64) else {
+        return false;
+    };
+    let root = PathBuf::from(OsStr::from_bytes(&root));
+    git_dir_of(&root)
+        .and_then(|git_dir| common_dir_of(&git_dir))
+        .is_ok_and(|found| found == common)
+}
+
 fn append_discovery(root: &Path, common: &Path) -> io::Result<()> {
     // Never creates the data directory: without it nothing was ever opted in.
     let dir = data_dir()?;
@@ -1377,11 +1574,29 @@ fn append_discovery(root: &Path, common: &Path) -> io::Result<()> {
         data.truncate(complete);
     }
     let key = common.as_os_str().as_bytes();
-    if parse_queue(&data)
+    let records = parse_queue(&data);
+    if let Some(queued) = records
         .iter()
-        .any(|r| r.common_bytes().as_deref() == Some(key))
+        .find(|r| r.common_bytes().as_deref() == Some(key))
     {
-        return Ok(());
+        if root_is_live(queued, common) {
+            return Ok(());
+        }
+        // The queued worktree is gone: the record now points at this one.
+        let mut rewritten = Vec::new();
+        for record in &records {
+            let record = if record.common_bytes().as_deref() == Some(key) {
+                Record::new(root, common)
+            } else {
+                record.clone()
+            };
+            rewritten.extend(serde_json::to_vec(&record)?);
+            rewritten.push(b'\n');
+        }
+        if rewritten.len() as u64 > QUEUE_CAP {
+            return Ok(());
+        }
+        return write_atomic(&dir, QUEUE, &rewritten);
     }
     let mut line = serde_json::to_vec(&Record::new(root, common))?;
     line.push(b'\n');
@@ -1411,9 +1626,14 @@ fn read_link_file(path: &Path) -> io::Result<Vec<u8>> {
 
 // Finds the Git directory without starting Git.
 fn git_dir(cwd: &Path) -> io::Result<PathBuf> {
-    if let Some(dir) = env("GIT_DIR") {
-        return Ok(cwd.join(dir));
+    match env("GIT_DIR") {
+        Some(dir) => Ok(cwd.join(dir)),
+        None => git_dir_of(cwd),
     }
+}
+
+// The Git directory of a worktree root, whatever the environment says.
+fn git_dir_of(cwd: &Path) -> io::Result<PathBuf> {
     let dot = cwd.join(".git");
     if fs::metadata(&dot)?.is_dir() {
         return Ok(dot);
@@ -1431,6 +1651,10 @@ fn common_dir(git_dir: &Path) -> io::Result<PathBuf> {
     if let Some(dir) = env("GIT_COMMON_DIR") {
         return std::path::absolute(dir)?.canonicalize();
     }
+    common_dir_of(git_dir)
+}
+
+fn common_dir_of(git_dir: &Path) -> io::Result<PathBuf> {
     match read_link_file(&git_dir.join("commondir")) {
         Ok(text) => git_dir
             .join(OsStr::from_bytes(trim_eol(&text)))
@@ -1451,9 +1675,25 @@ fn notify() -> io::Result<()> {
     }
 }
 
+// Git's pipes and anything else the caller left open must not outlive Git's
+// wait because this process holds them: close every descriptor above stderr
+// before doing anything else. Errors are ignored.
+fn close_inherited_fds() {
+    // SAFETY: getdtablesize has no preconditions.
+    let limit = unsafe { libc::getdtablesize() }.clamp(3, 1 << 20);
+    for fd in 3..limit {
+        // SAFETY: closing a descriptor number cannot violate memory safety; a
+        // number that is not open just fails with EBADF.
+        unsafe {
+            libc::close(fd);
+        }
+    }
+}
+
 /// `mac-apfs-tool hook` in global mode. Never prints and never fails: a worker
 /// does the work and the process ends after the budget whatever happened.
 pub fn hook() {
+    close_inherited_fds();
     let (done, wait) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new().spawn(move || {
         let _ = notify();
@@ -1541,16 +1781,15 @@ fn discovered(action: &str, target: Option<&OsStr>) -> io::Result<()> {
 pub fn run(args: &[OsString]) -> io::Result<()> {
     let word = |i: usize| args.get(i).and_then(|a| a.to_str());
     match (word(1), word(2), args.len()) {
-        (Some("global"), Some("status"), 3) => print(&read_state()?.0),
+        (Some("global"), Some("status"), 3) => print(&read_state(&destination()?)?.0),
         (Some("global"), Some("repair"), 3) => repair(),
-        (Some("global"), Some(action @ ("install" | "remove")), 5 | 7)
-            if args[3] == "--destination" && (args.len() == 5 || args[5] == "--target") =>
+        (Some("global"), Some(action @ ("install" | "remove")), 7)
+            if args[3] == "--destination" && args[5] == "--target" =>
         {
-            let target = args.get(6).map(OsString::as_os_str);
             if action == "install" {
-                install(&args[4], target)
+                install(&args[4], &args[6])
             } else {
-                remove(&args[4], target)
+                remove(&args[4], &args[6])
             }
         }
         (Some(action @ ("exclude" | "include" | "track" | "untrack")), _, 3) => {
@@ -1631,6 +1870,45 @@ mod tests {
             managed_exe(&format!("{} # edited", hook_command("/a"))),
             None
         );
+    }
+
+    // A child that lingers must not keep a descriptor it inherited: the reader
+    // of the pipe sees the end of the file while the child is still alive.
+    #[test]
+    fn inherited_descriptors_are_closed_while_the_process_lingers() {
+        let mut fds = [0; 2];
+        // SAFETY: `fds` has room for the two descriptors pipe fills in.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let (read, write) = (fds[0], fds[1]);
+        // SAFETY: the child only calls close, usleep and _exit.
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            // SAFETY: only async-signal-safe calls run in the child.
+            unsafe {
+                libc::close(read);
+                // An inherited descriptor above stderr, as Git's pipes are.
+                libc::dup2(write, 9);
+                libc::close(write);
+                close_inherited_fds();
+                libc::usleep(1_500_000);
+                libc::_exit(0);
+            }
+        }
+        // SAFETY: closing our copy of the write end.
+        unsafe { libc::close(write) };
+        let start = Instant::now();
+        let mut byte = 0u8;
+        // SAFETY: reads at most one byte into a valid buffer.
+        let n = unsafe { libc::read(read, (&raw mut byte).cast(), 1) };
+        let waited = start.elapsed();
+        // SAFETY: both descriptors belong to this test.
+        unsafe { libc::close(read) };
+        let mut status = 0;
+        // SAFETY: reaps the child started above.
+        unsafe { libc::waitpid(pid, &mut status, 0) };
+        assert_eq!(n, 0, "the pipe must reach end of file");
+        assert!(waited < Duration::from_millis(700), "waited {waited:?}");
     }
 
     #[test]
