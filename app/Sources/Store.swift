@@ -723,6 +723,7 @@ final class Store: ObservableObject {
             // The CLI refuses when the destination changed since this status.
             let arguments = action == .repair ? ["hooks", "global", "repair"]
                 : ["hooks", "global", action.rawValue, "--destination", status.destination]
+                    + (status.destinationTarget.map { ["--target", $0] } ?? [])
             globalHook = try await native.request(arguments, as: GlobalHook.self)
             globalError = nil
             for repo in repos {

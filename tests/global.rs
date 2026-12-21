@@ -428,14 +428,14 @@ fn a_changed_destination_is_refused_and_nothing_changes() {
     // The user creates ~/.gitconfig after the app read the status.
     File::create(&user).unwrap();
     let out = e.cli(&["hooks", "global", "install", "--destination", &seen]);
-    fails(&out, "destination changed");
+    fails(&out, "destino da configuração do Git mudou");
     let out = e.cli(&["hooks", "global", "remove", "--destination", &seen]);
-    fails(&out, "destination changed");
+    fails(&out, "destino da configuração do Git mudou");
     assert!(!e.fragment().exists());
     assert_eq!(fs::read(&xdg).unwrap(), b"");
     assert_eq!(fs::read(&user).unwrap(), b"");
     let out = e.cli(&["hooks", "global", "install", "--destination", "/nowhere"]);
-    fails(&out, "destination changed");
+    fails(&out, "destino da configuração do Git mudou");
     let out = e.cli(&["hooks", "global", "install"]);
     assert!(!out.status.success());
 }
@@ -456,7 +456,7 @@ fn foreign_keys_conflict_but_removal_still_works() {
     assert_eq!(status["state"], "conflict");
     let reasons = status["reasons"].to_string();
     assert!(
-        reasons.contains(&format!("Foreign key hook.{name}.event")),
+        reasons.contains(&format!("Chave de terceiros hook.{name}.event")),
         "{reasons}"
     );
     let out = e.cli(&[
@@ -489,7 +489,7 @@ fn duplicate_and_indirect_registrations_are_conflicts() {
     );
     let status = e.status();
     assert_eq!(status["state"], "conflict");
-    assert!(status["reasons"].to_string().contains("more than once"));
+    assert!(status["reasons"].to_string().contains("mais de uma vez"));
     fails(
         &e.cli(&[
             "hooks",
@@ -515,7 +515,7 @@ fn duplicate_and_indirect_registrations_are_conflicts() {
     assert!(
         status["reasons"]
             .to_string()
-            .contains("another included file")
+            .contains("outro arquivo incluído")
     );
     fails(
         &e.cli(&[
@@ -527,7 +527,7 @@ fn duplicate_and_indirect_registrations_are_conflicts() {
         ]),
         "conflict",
     );
-    fails(&e.remove(), "another included file");
+    fails(&e.remove(), "outro arquivo incluído");
 }
 
 #[test]
@@ -540,20 +540,20 @@ fn a_busy_app_lock_stops_mutations_but_not_status() {
     let dest = e.destination();
     fails(
         &e.cli(&["hooks", "global", "install", "--destination", &dest]),
-        "Another operation is in progress",
+        "Outra operação está em andamento",
     );
     fails(
         &e.cli(&["hooks", "global", "remove", "--destination", &dest]),
-        "Another operation is in progress",
+        "Outra operação está em andamento",
     );
     fails(
         &e.cli(&["hooks", "global", "repair"]),
-        "Another operation is in progress",
+        "Outra operação está em andamento",
     );
     let repo = e.repo("repo");
     fails(
         &e.cli_in(&repo, &["hooks", "exclude", "."]),
-        "Another operation is in progress",
+        "Outra operação está em andamento",
     );
     assert!(!e.gc.exists());
     assert_eq!(e.status()["state"], "missing");
@@ -993,7 +993,10 @@ fn unsafe_queue_files_are_refused_without_blocking_git() {
     e.git(&repo, &["checkout", "-q", "-b", "b"]);
     assert!(start.elapsed() < Duration::from_secs(5));
     settle();
-    fails(&e.cli(&["hooks", "discovered", "list"]), "Unsafe file type");
+    fails(
+        &e.cli(&["hooks", "discovered", "list"]),
+        "Tipo de arquivo inseguro",
+    );
     fs::remove_file(&queue).unwrap();
 
     let lock = e.data.join("discovered.lock");
@@ -1272,7 +1275,10 @@ fn non_utf8_paths_are_kept_as_base64_in_the_queue() {
 fn track_is_gated_on_opt_in_and_untrack_respects_local_scripts() {
     let e = Env::new();
     let repo = e.repo("repo");
-    fails(&e.cli_in(&repo, &["hooks", "track", "."]), "not installed");
+    fails(
+        &e.cli_in(&repo, &["hooks", "track", "."]),
+        "não está instalado",
+    );
     assert!(!marker(&repo).exists());
 
     e.install();
@@ -1402,7 +1408,7 @@ fn a_destination_that_aliases_the_fragment_is_never_written() {
     fs::write(e.fragment(), mine).unwrap();
     e.gc = e.fragment();
     let reasons = e.status()["reasons"].to_string();
-    assert!(reasons.contains("data directory"), "{reasons}");
+    assert!(reasons.contains("diretório de dados"), "{reasons}");
     refused(&e, &e.fragment());
 
     // Anywhere inside the data directory.
@@ -1504,7 +1510,7 @@ fn a_retargeted_symlink_is_refused_and_writes_go_to_the_pinned_target() {
             "--target",
             first.to_str().unwrap(),
         ]);
-        fails(&out, "target changed");
+        fails(&out, "alvo da configuração do Git mudou");
     }
     assert_eq!(fs::read(&first).unwrap(), b"");
     assert_eq!(fs::read(&second).unwrap(), b"");
@@ -1603,7 +1609,7 @@ fn a_legacy_fixed_name_elsewhere_is_reported_as_a_conflict() {
     );
     let status = e.status();
     assert_eq!(status["state"], "conflict");
-    assert!(status["reasons"].to_string().contains("earlier version"));
+    assert!(status["reasons"].to_string().contains("versão anterior"));
 }
 
 #[test]
@@ -1666,7 +1672,7 @@ fn a_second_include_route_is_a_conflict_and_removal_keeps_the_fragment() {
     );
     let status = e.status();
     assert_eq!(status["state"], "conflict", "{status}");
-    assert!(status["reasons"].to_string().contains("more than once"));
+    assert!(status["reasons"].to_string().contains("mais de uma vez"));
     fails(
         &e.cli(&[
             "hooks",
@@ -1789,7 +1795,10 @@ fn a_foreign_global_key_does_not_open_the_track_gate_and_track_takes_the_lock() 
         &["config", "--global", "hook.mac-apfs-tool.event", "pre-push"],
     );
     assert_eq!(e.status()["state"], "conflict");
-    fails(&e.cli_in(&repo, &["hooks", "track", "."]), "not installed");
+    fails(
+        &e.cli_in(&repo, &["hooks", "track", "."]),
+        "não está instalado",
+    );
     assert!(!marker(&repo).exists());
 
     // After an install and a removal, a foreign key with our name is still
@@ -1802,7 +1811,10 @@ fn a_foreign_global_key_does_not_open_the_track_gate_and_track_takes_the_lock() 
     ok(e.remove());
     e.git(&e.root, &["config", "--global", &e.key("command"), "true"]);
     assert_eq!(e.status()["state"], "conflict");
-    fails(&e.cli_in(&repo, &["hooks", "track", "."]), "not installed");
+    fails(
+        &e.cli_in(&repo, &["hooks", "track", "."]),
+        "não está instalado",
+    );
     assert!(!marker(&repo).exists());
     e.git(
         &e.root,
@@ -1816,7 +1828,7 @@ fn a_foreign_global_key_does_not_open_the_track_gate_and_track_takes_the_lock() 
     for action in ["track", "untrack"] {
         fails(
             &e.cli_in(&repo, &["hooks", action, "."]),
-            "Another operation is in progress",
+            "Outra operação está em andamento",
         );
     }
     assert!(!marker(&repo).exists());

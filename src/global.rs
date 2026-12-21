@@ -45,11 +45,11 @@ fn env(name: &str) -> Option<OsString> {
 fn data_dir() -> io::Result<PathBuf> {
     let dir = match env("MAC_APFS_TOOL_DATA_DIR") {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(env("HOME").ok_or_else(|| err("HOME is not set"))?)
+        None => PathBuf::from(env("HOME").ok_or_else(|| err("HOME não está definido"))?)
             .join("Library/Application Support/mac-apfs-tool"),
     };
     if !dir.is_absolute() {
-        return Err(err("The data directory must be an absolute path"));
+        return Err(err("O diretório de dados deve ser um caminho absoluto"));
     }
     Ok(dir)
 }
@@ -65,7 +65,7 @@ fn ensure_data_dir() -> io::Result<PathBuf> {
     let meta = fs::metadata(&dir)?;
     // SAFETY: geteuid has no preconditions and cannot fail.
     if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } {
-        return Err(err("The data directory is not a directory owned by you"));
+        return Err(err("O diretório de dados não é um diretório seu"));
     }
     if meta.mode() & 0o777 != 0o700 {
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
@@ -90,7 +90,7 @@ fn open_safe(path: &Path, create: bool) -> io::Result<File> {
         .open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 {
-        return Err(err(format!("Unsafe file type: {path:?}")));
+        return Err(err(format!("Tipo de arquivo inseguro: {path:?}")));
     }
     Ok(file)
 }
@@ -103,12 +103,12 @@ fn read_owned(path: &Path, max: u64) -> io::Result<Vec<u8>> {
         .open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() || meta.nlink() != 1 {
-        return Err(err(format!("Unsafe file type: {path:?}")));
+        return Err(err(format!("Tipo de arquivo inseguro: {path:?}")));
     }
     let mut data = Vec::new();
     file.take(max + 1).read_to_end(&mut data)?;
     if data.len() as u64 > max {
-        return Err(err(format!("File is larger than expected: {path:?}")));
+        return Err(err(format!("Arquivo maior que o esperado: {path:?}")));
     }
     Ok(data)
 }
@@ -135,7 +135,7 @@ fn app_lock(dir: &Path) -> io::Result<File> {
     let file = open_safe(&dir.join(LOCK), true)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(err("Another operation is in progress")),
+        Err(TryLockError::WouldBlock) => Err(err("Outra operação está em andamento")),
         Err(TryLockError::Error(e)) => Err(e),
     }
 }
@@ -149,7 +149,7 @@ fn read_hook_id(dir: &Path) -> io::Result<Option<String>> {
             if id.len() == 8 && id.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
                 Ok(Some(String::from_utf8_lossy(id).into_owned()))
             } else {
-                Err(err("The hook id file is not valid"))
+                Err(err("O arquivo do id do hook não é válido"))
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -233,7 +233,7 @@ fn executable() -> io::Result<String> {
         .canonicalize()?
         .into_os_string()
         .into_string()
-        .map_err(|_| err("Invalid executable path"))
+        .map_err(|_| err("Caminho do executável inválido"))
 }
 
 // ------------------------------------------------------------- git helpers
@@ -312,7 +312,7 @@ fn config_entries(source: &[&OsStr], includes: bool, pattern: &str) -> io::Resul
         Some(0) => Ok(parse_entries(&out.stdout)),
         Some(1) => Ok(vec![]),
         _ => Err(err(format!(
-            "git config failed: {}",
+            "git config falhou: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ))),
     }
@@ -328,7 +328,7 @@ fn config_file(target: &Path, args: &[&OsStr]) -> io::Result<()> {
         .output()?;
     if !out.status.success() {
         return Err(err(format!(
-            "git config failed: {}",
+            "git config falhou: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         )));
     }
@@ -398,12 +398,12 @@ fn run_probe() -> io::Result<Probe> {
         &["config", "--local", "hook.probe.event", "post-checkout"],
     ] {
         if !run(args)?.status.success() {
-            return unsupported("git does not accept named hooks in configuration");
+            return unsupported("o git não aceita hooks nomeados na configuração");
         }
     }
     let hook = run(&["hook", "run", "post-checkout"])?;
     if !hook.status.success() || !dir.join("ran").exists() {
-        return unsupported("git does not run named hooks from configuration");
+        return unsupported("o git não executa hooks nomeados da configuração");
     }
     let list = |expected: &[u8]| -> io::Result<bool> {
         let out = run(&["hook", "list", "-z", "post-checkout"])?;
@@ -430,7 +430,7 @@ fn probe() -> &'static Probe {
         run_probe().unwrap_or_else(|e| Probe {
             runs: false,
             format: false,
-            note: format!("git cannot be used: {e}"),
+            note: format!("não foi possível usar o git: {e}"),
         })
     })
 }
@@ -486,7 +486,7 @@ fn destination() -> io::Result<Destination> {
     let path = match env("GIT_CONFIG_GLOBAL") {
         Some(path) => PathBuf::from(path),
         None => {
-            let home = PathBuf::from(env("HOME").ok_or_else(|| err("HOME is not set"))?);
+            let home = PathBuf::from(env("HOME").ok_or_else(|| err("HOME não está definido"))?);
             let user = home.join(".gitconfig");
             let xdg = env("XDG_CONFIG_HOME")
                 .map_or_else(|| home.join(".config"), PathBuf::from)
@@ -510,7 +510,7 @@ fn pinned(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> {
     let current = destination()?;
     if current.path.as_os_str() != expected {
         return Err(err(format!(
-            "The Git configuration destination changed: expected {expected:?}, now {:?}. Nothing was changed.",
+            "O destino da configuração do Git mudou: esperado {expected:?}, agora {:?}. Nenhuma alteração.",
             current.path
         )));
     }
@@ -518,7 +518,7 @@ fn pinned(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> {
         && current.resolved().as_os_str() != wanted
     {
         return Err(err(format!(
-            "The Git configuration target changed: expected {wanted:?}, now {:?}. Nothing was changed.",
+            "O alvo da configuração do Git mudou: esperado {wanted:?}, agora {:?}. Nenhuma alteração.",
             current.resolved()
         )));
     }
@@ -535,7 +535,7 @@ fn alias_reason(dest: &Destination) -> io::Result<Option<String>> {
     for path in [dest.path.as_path(), dest.resolved()] {
         if same_file(path, &fragment) || path.starts_with(&canonical) || path.starts_with(&raw) {
             return Ok(Some(
-                "The Git configuration destination is the hook fragment or lies in the mac-apfs-tool data directory".into(),
+                "O destino da configuração do Git é o fragmento do hook ou está no diretório de dados do mac-apfs-tool".into(),
             ));
         }
     }
@@ -544,7 +544,7 @@ fn alias_reason(dest: &Destination) -> io::Result<Option<String>> {
         && a.ino() == b.ino()
     {
         return Ok(Some(
-            "The Git configuration destination is a link to the hook fragment".into(),
+            "O destino da configuração do Git é um link para o fragmento do hook".into(),
         ));
     }
     Ok(None)
@@ -552,7 +552,7 @@ fn alias_reason(dest: &Destination) -> io::Result<Option<String>> {
 
 fn refuse_alias() -> io::Result<()> {
     match alias_reason(&destination()?)? {
-        Some(reason) => Err(err(format!("{reason}. Nothing was changed."))),
+        Some(reason) => Err(err(format!("{reason}. Nenhuma alteração."))),
         None => Ok(()),
     }
 }
@@ -573,18 +573,18 @@ fn inspect_fragment(fragment: &Path, registered: bool) -> io::Result<Fragment> {
         Err(e) => return Err(e),
         Ok(m) if !m.is_file() || m.nlink() != 1 => {
             return Ok(Fragment::Foreign(
-                "it is not a regular file with a single link",
+                "não é um arquivo comum com um único link",
             ));
         }
         Ok(_) => {}
     }
     let Ok(data) = read_owned(fragment, FRAGMENT_CAP) else {
-        return Ok(Fragment::Foreign("it cannot be read safely"));
+        return Ok(Fragment::Foreign("não pode ser lido com segurança"));
     };
     if registered || data.starts_with(HEADER.as_bytes()) {
         Ok(Fragment::Ours(data))
     } else {
-        Ok(Fragment::Foreign("it was not written by mac-apfs-tool"))
+        Ok(Fragment::Foreign("não foi escrito pelo mac-apfs-tool"))
     }
 }
 
@@ -595,7 +595,7 @@ fn write_fragment(dir: &Path, text: &str, registered: bool) -> io::Result<Option
         Fragment::Ours(data) => Some(data),
         Fragment::Foreign(why) => {
             return Err(err(format!(
-                "The fragment path holds a file that mac-apfs-tool did not write ({why}). Nothing was changed."
+                "O caminho do fragmento contém um arquivo que o mac-apfs-tool não escreveu ({why}). Nenhuma alteração."
             )));
         }
     };
@@ -687,7 +687,7 @@ fn gather(
     if facts.direct > 1 {
         push_once(
             &mut facts.conflicts,
-            "The include for the fragment appears more than once".into(),
+            "O include do fragmento aparece mais de uma vez".into(),
         );
     }
     let all = match config_entries(&[OsStr::new("--global")], true, ENTRIES) {
@@ -698,13 +698,13 @@ fn gather(
                 facts.indirect = true;
                 push_once(
                     &mut facts.conflicts,
-                    "The fragment is reached through another included file and Git cannot read it"
+                    "O fragmento é alcançado por outro arquivo incluído e o Git não consegue lê-lo"
                         .into(),
                 );
             } else {
                 facts
                     .notes
-                    .push(format!("Git cannot read the fragment: {e}"));
+                    .push(format!("O Git não consegue ler o fragmento: {e}"));
             }
             return Ok(());
         }
@@ -732,7 +732,7 @@ fn gather(
             push_once(
                 &mut facts.conflicts,
                 format!(
-                    "A hook named {LEGACY_NAME} from an earlier version is configured in {} ({})",
+                    "Um hook chamado {LEGACY_NAME}, de uma versão anterior, está configurado em {} ({})",
                     String::from_utf8_lossy(&entry.origin),
                     entry.key
                 ),
@@ -746,7 +746,7 @@ fn gather(
             push_once(
                 &mut facts.conflicts,
                 format!(
-                    "Foreign key {} in {}",
+                    "Chave de terceiros {} em {}",
                     entry.key,
                     String::from_utf8_lossy(&entry.origin)
                 ),
@@ -756,13 +756,13 @@ fn gather(
     if routes.values().any(|&n| n > 1) {
         push_once(
             &mut facts.conflicts,
-            "The fragment is included more than once, through more than one route".into(),
+            "O fragmento é incluído mais de uma vez, por mais de um caminho".into(),
         );
     }
     if facts.direct == 0 && facts.indirect {
         push_once(
             &mut facts.conflicts,
-            "The fragment is reached through another included file".into(),
+            "O fragmento é alcançado por outro arquivo incluído".into(),
         );
     }
     if has_enabled && let Some(name) = name {
@@ -814,7 +814,7 @@ fn read_state() -> io::Result<(Status, Facts)> {
             Fragment::Absent => {}
             Fragment::Ours(data) => facts.fragment = Some(data),
             Fragment::Foreign(why) => facts.conflicts.push(format!(
-                "The fragment path holds a file that mac-apfs-tool did not write ({why})"
+                "O caminho do fragmento contém um arquivo que o mac-apfs-tool não escreveu ({why})"
             )),
         }
     }
@@ -834,7 +834,7 @@ fn read_state() -> io::Result<(Status, Facts)> {
         if !facts.broken {
             facts
                 .notes
-                .push("The fragment is missing or differs from what this executable writes".into());
+                .push("O fragmento está ausente ou difere do que este executável escreve".into());
         }
         "stale"
     } else if !facts.enabled {
@@ -866,7 +866,7 @@ fn print(status: &Status) -> io::Result<()> {
 // A state read that could not use Git must not look like "nothing to do".
 fn require_git(facts: &Facts) -> io::Result<()> {
     match &facts.git_error {
-        Some(e) => Err(err(format!("git cannot be used: {e}"))),
+        Some(e) => Err(err(format!("não foi possível usar o git: {e}"))),
         None => Ok(()),
     }
 }
@@ -892,11 +892,11 @@ fn install(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> 
     let _lock = app_lock(&dir)?;
     pinned(expected, expected_target)?;
     refuse_alias()?;
-    let name = hook_name(&dir, true)?.ok_or_else(|| err("The hook id could not be created"))?;
+    let name = hook_name(&dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
     let (before, facts) = read_state()?;
     if matches!(before.state, "unsupported" | "conflict") {
         return Err(err(format!(
-            "The global hook cannot be installed ({}): {}. Nothing was changed.",
+            "Não é possível instalar o hook global ({}): {}. Nenhuma alteração.",
             before.state,
             before.reasons.join("; ")
         )));
@@ -931,7 +931,7 @@ fn install(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> 
             restore_fragment(&dir, previous);
             Err(match other {
                 Ok(after) => err(format!(
-                    "The global hook is {} after installing: {}",
+                    "O hook global está {} após a instalação: {}",
                     after.state,
                     after.reasons.join("; ")
                 )),
@@ -952,7 +952,7 @@ fn remove(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> {
     require_git(&facts)?;
     if facts.direct == 0 && facts.indirect {
         return Err(err(
-            "The fragment is reached through another included file. Remove that include by hand.",
+            "O fragmento é alcançado por outro arquivo incluído. Remova esse include manualmente.",
         ));
     }
     if facts.direct > 0 {
@@ -960,7 +960,7 @@ fn remove(expected: &OsStr, expected_target: Option<&OsStr>) -> io::Result<()> {
         unset_include(&target, &before.fragment)?;
         let (_, after) = read_state()?;
         if after.direct != 0 {
-            return Err(err("The include for the fragment is still present"));
+            return Err(err("O include do fragmento ainda está presente"));
         }
         // Another file may still include it, so the fragment must stay.
         if !after.indirect
@@ -982,11 +982,9 @@ fn repair() -> io::Result<()> {
     let (_, facts) = read_state()?;
     require_git(&facts)?;
     if facts.direct == 0 {
-        return Err(err(
-            "The global hook is not installed. Nothing was changed.",
-        ));
+        return Err(err("O hook global não está instalado. Nenhuma alteração."));
     }
-    let name = hook_name(&dir, true)?.ok_or_else(|| err("The hook id could not be created"))?;
+    let name = hook_name(&dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
     write_fragment(&dir, &fragment_text(&name, &executable()?), true)?;
     print(&read_state()?.0)
 }
@@ -1007,7 +1005,7 @@ fn local_get(root: &Path, key: &str, kind: Option<&str>) -> io::Result<Option<Ve
         )),
         Some(1) => Ok(None),
         _ => Err(err(format!(
-            "git config failed: {}",
+            "git config falhou: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ))),
     }
@@ -1033,7 +1031,7 @@ fn local_set(root: &Path, key: &str, value: Option<&str>) -> io::Result<()> {
     let nothing_to_unset = value.is_none() && out.status.code() == Some(5);
     if !out.status.success() && !nothing_to_unset {
         return Err(err(format!(
-            "git config failed: {}",
+            "git config falhou: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         )));
     }
@@ -1077,7 +1075,7 @@ fn repository(action: &str, path: &Path) -> io::Result<()> {
         }
         "track" if !existing.is_dir() => {
             return Err(err(
-                "The global hook is not installed. Nothing was tracked.",
+                "O hook global não está instalado. Nada foi registrado.",
             ));
         }
         "track" | "untrack" if existing.is_dir() => {
@@ -1097,7 +1095,7 @@ fn repository(action: &str, path: &Path) -> io::Result<()> {
         "track" => {
             if !opted_in()? {
                 return Err(err(
-                    "The global hook is not installed. Nothing was tracked.",
+                    "O hook global não está instalado. Nada foi registrado.",
                 ));
             }
             repo::track(&repo)?;
@@ -1106,7 +1104,7 @@ fn repository(action: &str, path: &Path) -> io::Result<()> {
         "exclude" => {
             let (_, dir) = guard.as_ref().ok_or_else(|| err(crate::USAGE))?;
             let name =
-                hook_name(dir, true)?.ok_or_else(|| err("The hook id could not be created"))?;
+                hook_name(dir, true)?.ok_or_else(|| err("Não foi possível criar o id do hook"))?;
             exclude(root, &name)?;
             repo::untrack(&repo)?;
         }
@@ -1406,7 +1404,7 @@ fn trim_eol(mut bytes: &[u8]) -> &[u8] {
 fn read_link_file(path: &Path) -> io::Result<Vec<u8>> {
     let meta = fs::metadata(path)?;
     if !meta.is_file() || meta.len() > 64 * 1024 {
-        return Err(err("Unexpected Git directory file"));
+        return Err(err("Arquivo de diretório Git inesperado"));
     }
     fs::read(path)
 }
@@ -1425,7 +1423,7 @@ fn git_dir(cwd: &Path) -> io::Result<PathBuf> {
         .strip_prefix(b"gitdir: ")
         .map(trim_eol)
         .filter(|t| !t.is_empty())
-        .ok_or_else(|| err("Unexpected .git file"))?;
+        .ok_or_else(|| err("Arquivo .git inesperado"))?;
     Ok(cwd.join(OsStr::from_bytes(target)))
 }
 
@@ -1480,7 +1478,7 @@ fn locked_queue(dir: &Path, exclusive: bool, wait: Duration) -> io::Result<File>
             Err(TryLockError::WouldBlock) if start.elapsed() < wait => {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            Err(TryLockError::WouldBlock) => return Err(err("The discovery queue is busy")),
+            Err(TryLockError::WouldBlock) => return Err(err("A fila de descoberta está ocupada")),
             Err(TryLockError::Error(e)) => return Err(e),
         }
     }
@@ -1490,7 +1488,7 @@ fn read_queue(dir: &Path) -> io::Result<Vec<Record>> {
     match open_safe(&dir.join(QUEUE), false) {
         Ok(file) => Ok(read_all(&file, QUEUE_CAP)?
             .map(|data| parse_queue(&data))
-            .ok_or_else(|| err("The discovery queue is larger than expected"))?),
+            .ok_or_else(|| err("A fila de descoberta é maior que o esperado"))?),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(e),
     }
