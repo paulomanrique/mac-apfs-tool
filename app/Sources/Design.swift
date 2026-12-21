@@ -18,12 +18,20 @@ func bytes(_ n: Int64) -> String {
     var unit = 0
     while value >= 1000 && unit < units.count - 1 { value /= 1000; unit += 1 }
     let digits = unit == 0 ? 0 : (value < 10 ? 2 : 1)
-    return value.formatted(.number.locale(Locale(identifier: "pt_BR")).precision(.fractionLength(0...digits))) + " " + units[unit]
+    return value.formatted(.number.precision(.fractionLength(0...digits))) + " " + units[unit]
 }
 
-// Counts with pt_BR digit grouping (1.234.567).
+// Counts with the digit grouping of the active locale. The app's language
+// decides the locale (the `AppleLanguages` preference), never a fixed one.
 func grouped(_ n: Int) -> String {
-    n.formatted(.number.locale(Locale(identifier: "pt_BR")).grouping(.automatic))
+    n.formatted(.number.grouping(.automatic))
+}
+
+// The text of a key with plural forms (Localizable.stringsdict). The arguments
+// follow the entry's own order: by convention the count that selects the form
+// first, and its grouped rendering second where the text shows the number.
+func plural(_ key: String, _ arguments: CVarArg...) -> String {
+    String(format: NSLocalizedString(key, comment: ""), locale: Locale.current, arguments: arguments)
 }
 
 struct ActionStyle: ButtonStyle {
@@ -102,21 +110,21 @@ struct Hero: View {
             LinearGradient(colors: [.aqua.opacity(0.115), .ink, .indigo.opacity(0.17)], startPoint: .topLeading, endPoint: .bottomTrailing)
             HStack { Spacer(); Layers().frame(width: 336).padding(.trailing, 10) }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Economia estimada no APFS").foregroundStyle(Color.muted).font(.system(size: 16, weight: .medium))
+                Text("Estimated APFS savings").foregroundStyle(Color.muted).font(.system(size: 16, weight: .medium))
                 Text(bytes(totals.shared)).font(.system(size: 52, weight: .bold, design: .rounded)).foregroundStyle(Color.aqua)
                     .minimumScaleFactor(0.7).lineLimit(1)
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.down.right.circle.fill").foregroundStyle(Color.amber)
                     Text(bytes(totals.potential)).bold().foregroundStyle(Color.amber)
-                    Text("em duplicatas").foregroundStyle(Color.muted)
-                    Text("·  " + bytes(totals.size) + " lógicos").foregroundStyle(Color.muted)
+                    Text("in duplicates").foregroundStyle(Color.muted)
+                    Text("·  \(bytes(totals.size)) logical").foregroundStyle(Color.muted)
                 }.font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
             }.padding(.leading, 25).padding(.trailing, 288)
         }
         .frame(height: 166)
         .clipShape(.rect(cornerRadius: 19))
         .overlay(RoundedRectangle(cornerRadius: 19).stroke(LinearGradient(colors: [.aqua.opacity(0.33),.lilac.opacity(0.28)],startPoint:.leading,endPoint:.trailing)))
-        .help("Bytes lógicos compartilhados entre os arquivos analisados. A economia física e o total elegível podem variar.")
+        .help("Logical bytes shared between the analyzed files. Physical savings and the eligible total may differ.")
     }
 }
 
@@ -127,10 +135,10 @@ struct Issues: View {
         ForEach(store.errors.keys.filter { $0 != excluding }.sorted(), id: \.self) { path in
             HStack {
                 Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.amber)
-                Text("\((path as NSString).lastPathComponent) · \(store.errors[path] ?? "")")
+                Text(verbatim: "\((path as NSString).lastPathComponent) · \(store.errors[path] ?? "")")
                     .font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 if !store.repos.contains(where: { $0.path == path }) {
-                    Button("Esquecer") { store.forget(path) }.disabled(store.busy != nil)
+                    Button("Forget") { store.forget(path) }.disabled(store.busy != nil)
                 }
             }.padding(12).background(Color.amber.opacity(0.09), in: .rect(cornerRadius: 10))
         }

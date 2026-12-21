@@ -14,7 +14,9 @@ compression and long-running services. Measure both latency and sharing.
   `src/apfs.rs`, `src/scan.rs`, `src/repo.rs` and `src/worktree.rs`.
 - SwiftUI in `app/Sources` invokes the bundled CLI. Keep the executable name,
   bundle, shell scripts, progress stream and Codable models in sync.
-- The GUI uses Brazilian Portuguese. Keep actions visible from click through
+- The GUI is localized: English is the source text, with Brazilian Portuguese in
+  `app/Resources/<lang>.lproj`. Add every new string to both, and route CLI
+  prose through `src/msg.rs` in both languages. Keep actions visible from click through
   completion. Show the active repository, stage, elapsed time, file and real
   counters. Use a determinate bar only with a known total. Retain the last
   consolidation result across refreshes and distinguish failed scans from zero.

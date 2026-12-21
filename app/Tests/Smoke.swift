@@ -2,6 +2,16 @@ import SwiftUI
 
 @main
 struct Smoke {
+    // The language this run was launched with (`-AppleLanguages`), as the bundle
+    // resolved it from the .lproj folders next to the executable.
+    static var isPortuguese: Bool { Bundle.main.preferredLocalizations.first == "pt-BR" }
+
+    // The localized text of a key in this run's language, formatted the way the
+    // app formats it. Assertions on app text go through it, never a fixed string.
+    static func tr(_ key: String, _ arguments: CVarArg...) -> String {
+        String(format: NSLocalizedString(key, comment: ""), locale: Locale.current, arguments: arguments)
+    }
+
     @MainActor static func render<V: View>(_ view: V, _ name: String, _ size: NSSize) throws {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
         host.frame = NSRect(origin: .zero, size: size)
@@ -11,7 +21,7 @@ struct Smoke {
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        let path = URL(fileURLWithPath: "target/mac-apfs-tool-" + name + ".png")
+        let path = URL(fileURLWithPath: "target/mac-apfs-tool-\(name)-\(isPortuguese ? "pt" : "en").png")
         try bitmap.representation(using: .png, properties: [:])!.write(to: path)
     }
 
@@ -68,17 +78,18 @@ struct Smoke {
         let decoder = JSONDecoder.tool
         let old = try decoder.decode(ScanProgress.self, from: Data(progressJSON("Hashing contents", done: nil, total: nil).utf8))
         precondition(old.done == 0 && old.total == 0 && old.fraction == nil)
-        precondition(old.detail == "37 leituras iniciadas")
+        precondition(old.detail == tr("%@ reads started", grouped(37)))
+        precondition(old.detail == (isPortuguese ? "37 leituras iniciadas" : "37 reads started"))
         let oldReplace = try decoder.decode(ScanProgress.self, from: Data(
             progressJSON("Replacing", done: nil, total: nil, pass: "prepare", targets: 4, reviewed: 1).utf8))
         precondition(oldReplace.fraction == 0.25)
         let new = try decoder.decode(ScanProgress.self, from: Data(progressJSON("Hashing contents", done: 12800, total: 51200).utf8))
         precondition(new.done == 12800 && new.total == 51200 && new.fraction == 0.25)
-        precondition(new.detail == "12.800 de 51.200 leituras")
+        precondition(new.detail == tr("%@ of %@ reads", grouped(12800), grouped(51200)))
         let clones = try decoder.decode(ScanProgress.self, from: Data(progressJSON("Checking clones", done: 1, total: 4).utf8))
-        precondition(clones.detail == "1 de 4 arquivos")
+        precondition(clones.detail == tr("%@ of %@ files", grouped(1), grouped(4)))
         let compare = try decoder.decode(ScanProgress.self, from: Data(progressJSON("Comparing bytes", done: 2, total: 3).utf8))
-        precondition(compare.detail == "2 de 3 comparações")
+        precondition(compare.detail == tr("%@ of %@ comparisons", grouped(2), grouped(3)))
         let inventory = try decoder.decode(ScanProgress.self, from: Data(progressJSON("Reading directory", done: 0, total: 0).utf8))
         precondition(inventory.fraction == nil)
         let legacy = try decoder.decode(Repo.self, from: Data(repoJSON("atlas-web").utf8))
@@ -100,7 +111,7 @@ struct Smoke {
         let partialExcluded = try decoder.decode(Repo.self, from: Data(
             repoJSON("atlas-web", global: "partial", excluded: true).utf8))
         precondition(partialExcluded.global == .partial && partialExcluded.excludedByApp)
-        precondition(partialExcluded.coverageButton == .include, "Incluir must show for a partial, excluded repository")
+        precondition(partialExcluded.coverageButton == .include, "Include must show for a partial, excluded repository")
         let partialOpen = try decoder.decode(Repo.self, from: Data(
             repoJSON("atlas-web", global: "partial", excluded: false).utf8))
         precondition(!partialOpen.excludedByApp && partialOpen.coverageButton == .exclude)
@@ -147,6 +158,13 @@ struct Smoke {
 
     @MainActor static func main() async throws {
         _ = NSApplication.shared
+        let launch = CommandLine.arguments
+        guard let flag = launch.firstIndex(of: "-AppleLanguages"), flag + 1 < launch.count else {
+            preconditionFailure("run with -AppleLanguages '(en)' or '(pt-BR)'")
+        }
+        let requested = launch[flag + 1].trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+        precondition(Bundle.main.preferredLocalizations.first == requested,
+                     "asked for \(requested), the bundle resolved \(Bundle.main.preferredLocalizations)")
         try schemaChecks()
         let suite = "mac-apfs-tool-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -163,7 +181,17 @@ struct Smoke {
         precondition(store.panel != nil)
         store.panel = nil
         let root = CommandLine.arguments[1]
-        await store.add(["atlas-web", "wt 1", "orbit-api"].map { root + "/" + $0 })
+        // The parent folder holds two repositories and their worktrees: each
+        // repository is added once, worktrees never as repositories of their own.
+        let lone = try tempDir("mac-apfs-tool-empty-")
+        defer { try? FileManager.default.removeItem(at: lone) }
+        await store.addFolders([root, lone.path])
+        precondition(store.repos.count == 2 && store.repos.map(\.trees.count) == [3, 2])
+        precondition(store.errors.keys.sorted() == [lone.path]
+                     && store.errors[lone.path] == tr("No Git repositories found in this folder."))
+        store.errors[lone.path] = nil
+        // A worktree chosen on its own adds nothing new.
+        await store.addFolders([root + "/wt 1"])
         precondition(store.repos.count == 2 && store.errors.isEmpty)
         try render(Setup(store: store, wizard: true), "setup", NSSize(width: 560, height: 460))
         await store.changeHooks(store.repos[0], .install)
@@ -202,13 +230,13 @@ struct Smoke {
         precondition(updates.contains { $0.replacing && $0.targets == 1 && $0.reviewed == 1 && $0.replaced == 1 })
         precondition(updates.last?.pass == "verify")
         precondition(restored.busy == nil && restored.activeRepo == nil && restored.progress == nil)
-        precondition(restored.result?.detail.contains("1 arquivo substituído") == true)
+        precondition(restored.result?.detail.contains(tr("%lld files replaced", 1)) == true)
         try render(Dashboard(store: restored), "complete", NSSize(width: 980, height: 640))
         await restored.refresh(restored.repos)
-        precondition(restored.result?.detail.contains("1 arquivo substituído") == true)
+        precondition(restored.result?.detail.contains(tr("%lld files replaced", 1)) == true)
         store.repos = restored.repos
         store.lastScan = restored.lastScan
-        store.busy = "Deduplicando orbit-api"
+        store.busy = tr("Deduplicating %@", "orbit-api")
         store.activeRepo = store.repos[1].id
         store.deduplicating = true
         store.progress = updates.last(where: { $0.replacing })
@@ -217,7 +245,7 @@ struct Smoke {
         store.activeRepo = nil
         store.progress = nil
         store.deduplicating = false
-        store.busy = "Analisando atlas-web · Repositório 1 de 2"
+        store.busy = tr("Analyzing %@ · Repository %lld of %lld", "atlas-web", 1, 2)
         store.activeRepo = store.repos[0].id
         store.canCancel = true
         store.progress = try JSONDecoder.tool.decode(ScanProgress.self,
@@ -230,7 +258,7 @@ struct Smoke {
         precondition(restored.repos[1].totals.shared > 0 && restored.repos[1].totals.potential == 0)
         precondition(restored.repos[0].totals.shared == 0 && restored.errors.isEmpty)
         await restored.refresh([restored.repos[1]], dedup: true)
-        precondition(restored.result?.detail.contains("Nenhum arquivo substituído") == true)
+        precondition(restored.result?.detail.contains(tr("%lld files replaced", 0)) == true)
         restored.result = nil
         try render(Setup(store: restored, wizard: false), "hooks", NSSize(width: 560,height: 520))
         try render(Dashboard(store: restored), "dashboard", NSSize(width: 1080,height: 710))
@@ -261,7 +289,63 @@ struct Smoke {
         try await adoptionChecks()
         try logicChecks(tool: tool)
         try globalRenders(tool: tool)
+        try await languageChecks(tool: tool)
         print("mac-apfs-tool smoke test passed")
+    }
+
+    // MARK: Language
+
+    @MainActor static func languageChecks(tool: URL) async throws {
+        // The run really is in the language it was launched with.
+        precondition(tr("Cancel") == (isPortuguese ? "Cancelar" : "Cancel"))
+        precondition(tr("%lld files replaced", 0) == (isPortuguese ? "Nenhum arquivo substituído" : "No files replaced"))
+        precondition(tr("%lld files replaced", 1) == (isPortuguese ? "1 arquivo substituído" : "1 file replaced"))
+        precondition(tr("%lld files replaced", 2) == (isPortuguese ? "2 arquivos substituídos" : "2 files replaced"))
+
+        // The setting lives in the domain it is given, never the real preferences;
+        // the launch argument does not leak into it.
+        let suite = "mac-apfs-tool-language-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let setting = LanguageSetting(defaults: defaults, domain: suite)
+        func stored() -> [String]? { defaults.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] }
+        precondition(setting.choice == .system && stored() == nil)
+        setting.apply(.portuguese)
+        precondition(stored() == ["pt-BR"] && setting.choice == .portuguese)
+        setting.apply(.english)
+        precondition(stored() == ["en"] && setting.choice == .english)
+        setting.apply(.system)
+        precondition(stored() == nil && setting.choice == .system)
+
+        // A choice other than the one the app launched with asks for a restart.
+        let model = LanguageModel(setting: setting)
+        precondition(model.choice == .system && !model.needsRestart)
+        let sandbox = try tempDir("mac-apfs-tool-language-")
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        let store = Store(native: Native(tool: tool, environment: try isolated(sandbox)), defaults: defaults)
+        try render(LanguageSettings(language: model, store: store), "settings", NSSize(width: 440, height: 130))
+        model.choice = .portuguese
+        precondition(model.needsRestart && stored() == ["pt-BR"])
+        try render(LanguageSettings(language: model, store: store), "settings-restart", NSSize(width: 440, height: 190))
+        model.choice = .system
+        precondition(!model.needsRestart && stored() == nil)
+        // A launch already in English or Portuguese reads its own saved choice.
+        setting.apply(.english)
+        precondition(LanguageModel(setting: setting).choice == .english && !LanguageModel(setting: setting).needsRestart)
+        // The relaunch opens a second instance before the running one quits.
+        precondition(Relaunch.configuration.createsNewApplicationInstance)
+
+        // The CLI always learns the language the app resolved; a test may override it.
+        let fake = sandbox.appendingPathComponent("echo-language")
+        try script(fake, #"printf '{"state":"missing","reasons":["%s"]}\n' "$MAC_APFS_TOOL_LANG""#)
+        let resolved = Bundle.main.preferredLocalizations.first
+        precondition(resolved == (isPortuguese ? "pt-BR" : "en"))
+        let plain = try await Native(tool: fake).request(["x"], as: GlobalHook.self)
+        precondition(plain.reasons == [resolved!], "\(plain.reasons)")
+        let isolation = try await Native(tool: fake, environment: try isolated(sandbox)).request(["x"], as: GlobalHook.self)
+        precondition(isolation.reasons == [resolved!], "\(isolation.reasons)")
+        let pinned = try await Native(tool: fake, environment: ["MAC_APFS_TOOL_LANG": "pt-BR"]).request(["x"], as: GlobalHook.self)
+        precondition(pinned.reasons == ["pt-BR"], "\(pinned.reasons)")
     }
 
     // MARK: Isolation helpers
@@ -346,7 +430,10 @@ struct Smoke {
         let suite = "mac-apfs-tool-global-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let store = Store(native: Native(tool: tool, environment: environment), defaults: defaults)
+        // The CLI answers in the language it is told. This run pins Portuguese for
+        // the one assertion on CLI text, whatever language the app runs in.
+        let cliEnvironment = environment.merging(["MAC_APFS_TOOL_LANG": "pt-BR"]) { _, new in new }
+        let store = Store(native: Native(tool: tool, environment: cliEnvironment), defaults: defaults)
         store.autoloadSetup = false
         let alpha = try fixture("alpha", in: base, isolation: environment)
         let bravo = try fixture("bravo", in: base, isolation: environment)
@@ -366,7 +453,7 @@ struct Smoke {
         await store.installGlobal()
         precondition(store.globalError == nil && store.errors.isEmpty && store.busy == nil)
         precondition(store.globalHook?.state == .installed)
-        precondition(store.hookActivity == "Hook global ativado")
+        precondition(store.hookActivity == tr("Global hook turned on"))
         precondition(store.repos[0].global == .covered)
         precondition(FileManager.default.fileExists(atPath: store.repos[0].signal))
         let text = try String(contentsOfFile: config, encoding: .utf8)
@@ -381,7 +468,7 @@ struct Smoke {
         await store.loadGlobal()
         precondition(store.globalHook?.state == .stale)
         await store.repairGlobal()
-        precondition(store.globalHook?.state == .installed && store.hookActivity == "Hook global reparado")
+        precondition(store.globalHook?.state == .installed && store.hookActivity == tr("Global hook repaired"))
         let repaired = try Data(contentsOf: fragment)
         precondition(repaired == original && store.repos[0].global == .covered)
 
@@ -396,7 +483,7 @@ struct Smoke {
         await store.exclude(store.repos[0])
         precondition(store.repos[0].global == .excluded && store.errors.isEmpty)
         precondition(!FileManager.default.fileExists(atPath: store.repos[0].signal))
-        precondition(store.hookActivity == "alpha · Hook global · Excluído do hook global")
+        precondition(store.hookActivity == tr("%@ · Global hook · %@", "alpha", tr("Excluded from the global hook")))
         await store.include(store.repos[0])
         precondition(store.repos[0].global == .covered && FileManager.default.fileExists(atPath: store.repos[0].signal))
 
@@ -431,7 +518,9 @@ struct Smoke {
         let stale = Discovery(root: charlie, common: delta + "/.git")
         await store.adopt(stale)
         precondition(!store.repos.contains { $0.path == charlie || $0.path == delta })
-        precondition(store.errors[charlie] == nil && store.discoveryError?.contains("não foi adicionado") == true,
+        precondition(store.errors[charlie] == nil && store.discoveryError == tr(
+                        "%@ was not added and left the list: the repository in the folder changed since Git registered it.",
+                        (charlie as NSString).lastPathComponent),
                      store.discoveryError ?? "no message")
         let probe = try await Native(tool: tool, environment: environment).run(["hooks", "status", delta])
         precondition(!FileManager.default.fileExists(atPath: probe.signal), "an unrelated repository was tracked")
@@ -460,7 +549,7 @@ struct Smoke {
         // Remove leaves the repositories, and their coverage is read again.
         await store.removeGlobal()
         precondition(store.globalError == nil && store.errors.isEmpty && store.busy == nil)
-        precondition(store.globalHook?.state == .missing && store.hookActivity == "Hook global removido")
+        precondition(store.globalHook?.state == .missing && store.hookActivity == tr("Global hook removed"))
         precondition(store.repos.allSatisfy { $0.global == .off })
         precondition(!((try? String(contentsOfFile: config, encoding: .utf8))?.contains("mac-apfs-tool") ?? false))
         await store.loadGlobal()
@@ -484,6 +573,8 @@ struct Smoke {
         precondition(store.globalHook?.state == .conflict && store.hookActivity == nil,
                      "\(String(describing: store.globalHook?.state)) \(store.hookActivity ?? "")")
         precondition(!((try? String(contentsOfFile: config, encoding: .utf8))?.contains(store.globalHook!.fragment) ?? false))
+        // This note is the CLI's own wording, which follows MAC_APFS_TOOL_LANG and not
+        // the app's language (see `cliEnvironment`): it is asserted in Portuguese.
         precondition(store.globalError?.contains("não é do app") == true, store.globalError ?? "no note")
         store.globalError = nil
 
@@ -785,13 +876,14 @@ struct Smoke {
         try Data().write(to: broken)
         await store.loadDiscovered()
         precondition(store.discovered == [one])
-        precondition(store.discoveryError == "Falha ao ler repositórios encontrados: error: queue unreadable",
+        precondition(store.discoveryError == tr("Couldn't read the repositories found: %@", "error: queue unreadable"),
                      store.discoveryError ?? "no message")
         try FileManager.default.removeItem(at: broken)
         await store.loadDiscovered()
         precondition(store.discoveryError == nil)
         await store.ignore(one)   // the drop fails; the list is read again, the message stays
-        precondition(store.discoveryError == "Falha ao remover one dos encontrados: error: queue is locked",
+        precondition(store.discoveryError == tr("Couldn't remove %@ from the repositories found: %@", "one",
+                                                 "error: queue is locked"),
                      store.discoveryError ?? "no message")
         precondition(store.discovered == [one] && store.visibleDiscoveries.isEmpty)
         let named = try String(contentsOf: drops, encoding: .utf8)
@@ -938,7 +1030,9 @@ struct Smoke {
         precondition(forgetting.repos.isEmpty, "the changed folder was added")
         precondition(!calls().contains { $0.hasPrefix("hooks track") }, "an unrelated repository was tracked")
         precondition(calls().contains("hooks discovered drop /projects/x/.git /projects/x"), "\(calls())")
-        precondition(forgetting.discoveryError?.contains("não foi adicionado e saiu da lista") == true)
+        precondition(forgetting.discoveryError == tr(
+            "%@ was not added and left the list: the repository in the folder changed since Git registered it.",
+            (item.root as NSString).lastPathComponent))
         precondition(forgetting.errors[item.root] == nil)
 
         // The folder cannot be inspected and no longer exists: the record is spent.
@@ -949,7 +1043,8 @@ struct Smoke {
         missing.discovered = [gone]
         await missing.adopt(gone)
         precondition(calls().contains("hooks discovered drop \(gone.common) \(gone.root)"), "\(calls())")
-        precondition(missing.discoveryError?.contains("saiu da lista") == true && missing.repos.isEmpty)
+        precondition(missing.discoveryError == tr("%@ was not added and left the list: the folder is not available.", "vanished")
+                     && missing.repos.isEmpty)
 
         // The folder exists but could not be inspected this time: keep the record
         // and show the error (nothing is dropped).
@@ -961,7 +1056,8 @@ struct Smoke {
         await kept.adopt(there)
         precondition(!calls().contains { $0.hasPrefix("hooks discovered") }, "the record was dropped: \(calls())")
         precondition(kept.discovered == [there] && kept.repos.isEmpty && kept.errors[there.root] == nil)
-        precondition(kept.discoveryError == "\((dir.path as NSString).lastPathComponent) não foi adicionado: error: could not inspect",
+        precondition(kept.discoveryError == tr("%@ was not added: %@", (dir.path as NSString).lastPathComponent,
+                                               "error: could not inspect"),
                      kept.discoveryError ?? "no message")
     }
 
@@ -1010,8 +1106,8 @@ struct Smoke {
             Discovery(root: "/projects/deep/nested/folders/for/a/very/long/repository/path/to/check/truncation/in-the-middle",
                       common: "/projects/deep/.git"),
         ]
-        installed.hookActivity = "Hook global ativado · 5 repositórios"
-        installed.discoveryError = "Falha ao ler repositórios encontrados: error: queue unreadable"
+        installed.hookActivity = tr("%2$@ · %1$lld repositories failed", 2, tr("Global hook turned on"))
+        installed.discoveryError = tr("Couldn't read the repositories found: %@", "error: queue unreadable")
         precondition(installed.repos.map(\.coverageButton) == [.exclude, .include, .exclude, nil, .include])
         try render(Setup(store: installed, wizard: false), "global-installed", size)
         try render(Setup(store: installed, wizard: false, listHeight: 1360), "global-installed-full",
@@ -1047,7 +1143,7 @@ struct Smoke {
         try render(Setup(store: disabled, wizard: false), "global-disabled", size)
 
         let failed = try renderStore(tool: tool, defaults: defaults, global: ["off", "off"], hook: nil,
-                                     error: "O processo terminou sem relatório (código 1).")
+                                     error: tr("The process ended without a report (code %lld).", 1))
         try render(Setup(store: failed, wizard: false), "global-error", size)
 
         // Dashboard: a new worktree with duplicates to share, global coverage.
@@ -1165,7 +1261,7 @@ struct Smoke {
         precondition(store.errors.isEmpty && store.result == nil)
         precondition(store.repos.map(\.totals.potential) == before && store.repos.allSatisfy { $0.measured })
         precondition(store.lastScan.count == 2 && store.lastScan.values.allSatisfy { $0 == stamp })
-        precondition(store.lastActivityCancelled && store.lastActivity?.hasPrefix("Análise cancelada · atlas-web · ") == true)
+        precondition(store.lastActivityCancelled && store.lastActivity?.hasPrefix(tr("Analysis canceled · %@ · %@", "atlas-web", "")) == true)
         await store.checkEvents()
         let countAfter = try invocations(log)
         precondition(countAfter == 1)
@@ -1203,7 +1299,7 @@ struct Smoke {
         precondition(torn.store.errors.isEmpty && torn.store.result == nil)
         precondition(torn.store.repos.map(\.totals.potential) == before && torn.store.repos.allSatisfy { $0.measured })
         precondition(torn.store.lastScan.values.allSatisfy { $0 == stamp })
-        precondition(torn.store.lastActivityCancelled && torn.store.lastActivity?.hasPrefix("Análise cancelada · atlas-web · ") == true)
+        precondition(torn.store.lastActivityCancelled && torn.store.lastActivity?.hasPrefix(tr("Analysis canceled · %@ · %@", "atlas-web", "")) == true)
         // Native.run itself reports ScanCancelled, never Failure, for a cancelled Task.
         let direct = Task { () -> Bool in
             do { _ = try await Native(tool: tool).run(["repo", "scan", "x"], cancel: CancelToken()); return false }

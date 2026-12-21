@@ -5,6 +5,7 @@ import SwiftUI
 struct MacAPFSTool: App {
     @StateObject private var store = Store(native: Native(tool:
         Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/mac-apfs-tool")))
+    @StateObject private var language = LanguageModel()
     var body: some Scene {
         Window("mac-apfs-tool", id: "mac-apfs-tool") {
             Dashboard(store: store)
@@ -21,6 +22,7 @@ struct MacAPFSTool: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1110, height: 740)
         .windowResizability(.contentMinSize)
+        Settings { LanguageSettings(language: language, store: store) }
     }
 }
 #endif

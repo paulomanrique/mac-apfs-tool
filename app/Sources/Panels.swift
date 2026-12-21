@@ -25,8 +25,8 @@ extension Coverage {
 extension Repo {
     enum CoverageButton { case include, exclude }
 
-    // "Incluir" whenever the app's own exclusion is registered, whatever the
-    // coverage says (a partial one for example); "Excluir do hook global" only
+    // "Include" whenever the app's own exclusion is registered, whatever the
+    // coverage says (a partial one for example); "Exclude from the global hook" only
     // for a repository that is not excluded and is covered, fully or partly.
     var coverageButton: CoverageButton? {
         if excludedByApp { return .include }
@@ -44,16 +44,17 @@ struct GlobalHookCard: View {
 
     private var stateText: (text: String, tint: Color) {
         guard let hook = store.globalHook else {
-            return store.globalError == nil ? ("Verificando…", .muted) : ("Não foi possível verificar", .amber)
+            return store.globalError == nil ? (String(localized: "Checking…"), .muted)
+                : (String(localized: "Couldn't check"), .amber)
         }
         switch hook.state {
-        case .installed: return ("Ativo em todos os repositórios", .aqua)
-        case .missing: return ("Desativado", .muted)
-        case .stale: return ("Reparo necessário", .amber)
-        case .disabled: return ("Desativado na sua configuração do Git", .amber)
-        case .conflict: return ("Configuração existente preservada", .amber)
-        case .unsupported: return ("Indisponível nesta versão do Git", .amber)
-        case .other: return ("Estado desconhecido", .amber)
+        case .installed: return (String(localized: "Active for all repositories"), .aqua)
+        case .missing: return (String(localized: "Off"), .muted)
+        case .stale: return (String(localized: "Needs repair"), .amber)
+        case .disabled: return (String(localized: "Disabled in your Git configuration"), .amber)
+        case .conflict: return (String(localized: "Existing configuration kept"), .amber)
+        case .unsupported: return (String(localized: "Unavailable in this Git version"), .amber)
+        case .other: return (String(localized: "Unknown state"), .amber)
         }
     }
 
@@ -62,19 +63,19 @@ struct GlobalHookCard: View {
     static func description(_ hook: GlobalHook?) -> String? {
         if hook?.state == .disabled {
             if let name = hook?.name, !name.isEmpty {
-                return "O hook está instalado, mas hook.\(name).enabled=false na sua configuração do Git o mantém desativado."
+                return String(localized: "The hook is installed, but hook.\(name).enabled=false in your Git configuration keeps it off.")
             }
-            return "O hook está instalado, mas uma configuração do Git com enabled=false o mantém desativado."
+            return String(localized: "The hook is installed, but a Git setting with enabled=false keeps it off.")
         }
         return switch hook?.state {
         case .missing:
-            "Um único hook avisa o mac-apfs-tool sobre checkouts, merges e novas worktrees em qualquer repositório, inclusive as criadas por outras ferramentas. Ele só sinaliza; nunca altera seus arquivos. Repositórios ainda não adicionados ficam listados apenas neste Mac."
+            String(localized: "A single hook tells mac-apfs-tool about checkouts, merges and new worktrees in any repository, including ones created by other tools. It only signals; it never changes your files. Repositories you haven't added yet are listed on this Mac only.")
         case .installed:
-            "O Git avisa o mac-apfs-tool sobre checkouts, merges e novas worktrees em qualquer repositório. Ele só sinaliza; nunca altera seus arquivos."
+            String(localized: "Git tells mac-apfs-tool about checkouts, merges and new worktrees in any repository. It only signals; it never changes your files.")
         case .stale:
-            "O arquivo do hook não corresponde a este app ou foi removido. Repare para restaurá-lo."
+            String(localized: "The hook file doesn't match this app or was removed. Repair it to restore it.")
         case .unsupported:
-            "Requer Git com hooks nomeados (2.54 ou mais recente). Use os hooks por repositório abaixo."
+            String(localized: "Requires Git with named hooks (2.54 or newer). Use the per-repository hooks below.")
         default: nil
         }
     }
@@ -82,7 +83,7 @@ struct GlobalHookCard: View {
     private func line(_ prefix: String, _ path: String) -> some View {
         HStack(spacing: 4) {
             if !prefix.isEmpty { Text(prefix).fixedSize() }
-            Text(path).lineLimit(1).truncationMode(.middle).help(path)
+            Text(verbatim: path).lineLimit(1).truncationMode(.middle).help(path)
         }.font(.system(size: 11, design: .monospaced)).foregroundStyle(Color.muted)
     }
 
@@ -92,7 +93,7 @@ struct GlobalHookCard: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(Color.lilac)
-                Text("Hook global do Git").font(.headline)
+                Text("Global Git hook").font(.headline)
                 Spacer(minLength: 8)
                 Text(state.text).font(.callout).foregroundStyle(state.tint)
                     .lineLimit(1).minimumScaleFactor(0.85)
@@ -106,13 +107,13 @@ struct GlobalHookCard: View {
             if let hook, hook.state == .conflict {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(hook.reasons.enumerated()), id: \.offset) { _, reason in
-                        Text("• " + reason).lineLimit(3).textSelection(.enabled)
+                        Text(verbatim: "• " + reason).lineLimit(3).textSelection(.enabled)
                     }
                 }.font(.caption).foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
             }
             if let hook, hook.state != .unsupported, hook.state != .other, !hook.destination.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    line("Grava uma linha include.path em", hook.destination)
+                    line(String(localized: "Writes an include.path line to"), hook.destination)
                     // The status always names the resolved file; show it only when
                     // it differs (a symlink).
                     if let target = hook.destinationTarget, target != hook.destination { line("→", target) }
@@ -125,18 +126,18 @@ struct GlobalHookCard: View {
             HStack(spacing: 8) {
                 switch hook?.state {
                 case .missing:
-                    Button("Ativar para todos os repositórios") { Task { await store.installGlobal() } }
+                    Button("Turn on for all repositories") { Task { await store.installGlobal() } }
                         .buttonStyle(ActionStyle(primary: wizard))
                 case .installed, .disabled, .conflict:
-                    Button("Remover") { Task { await store.removeGlobal() } }.buttonStyle(ActionStyle())
+                    Button("Remove") { Task { await store.removeGlobal() } }.buttonStyle(ActionStyle())
                 case .stale:
-                    Button("Reparar") { Task { await store.repairGlobal() } }.buttonStyle(ActionStyle(primary: true))
-                    Button("Remover") { Task { await store.removeGlobal() } }.buttonStyle(ActionStyle())
+                    Button("Repair") { Task { await store.repairGlobal() } }.buttonStyle(ActionStyle(primary: true))
+                    Button("Remove") { Task { await store.removeGlobal() } }.buttonStyle(ActionStyle())
                 default: EmptyView()
                 }
                 Spacer(minLength: 0)
                 Button { Task { await store.loadSetup() } } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.plain).help("Verificar")
+                    .buttonStyle(.plain).help("Check")
             }
         }.padding(14).background(Color.white.opacity(0.055), in: .rect(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(hook?.state == .installed ? Color.aqua.opacity(0.25) : .clear))
@@ -152,26 +153,26 @@ struct DiscoveredSection: View {
         let items = store.visibleDiscoveries
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Encontrados pelo Git").font(.headline)
+                Text("Found by Git").font(.headline)
                 Spacer()
-                Button("Limpar") { Task { await store.clearDiscovered() } }.buttonStyle(ActionStyle())
-                    .help("Limpar a lista. Os repositórios voltam quando o Git os usar de novo.")
+                Button("Clear") { Task { await store.clearDiscovered() } }.buttonStyle(ActionStyle())
+                    .help("Clear the list. Repositories come back when Git uses them again.")
             }.padding(.top, 6)
             ForEach(items.prefix(limit)) { item in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "folder.badge.questionmark").foregroundStyle(Color.lilac)
-                        Text((item.root as NSString).lastPathComponent).font(.headline)
+                        Text(verbatim: (item.root as NSString).lastPathComponent).font(.headline)
                             .lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Button("Adicionar") { Task { await store.adopt(item) } }.buttonStyle(ActionStyle())
-                        Button("Ignorar") { Task { await store.ignore(item) } }.buttonStyle(ActionStyle())
+                        Button("Add") { Task { await store.adopt(item) } }.buttonStyle(ActionStyle())
+                        Button("Ignore") { Task { await store.ignore(item) } }.buttonStyle(ActionStyle())
                     }
-                    Text(item.root).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted).help(item.root)
+                    Text(verbatim: item.root).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted).help(item.root)
                 }.padding(14).background(Color.white.opacity(0.055), in: .rect(cornerRadius: 12))
             }
             if items.count > limit {
-                Text("e mais \(items.count - limit)").font(.caption).foregroundStyle(Color.muted)
+                Text("and \(items.count - limit) more").font(.caption).foregroundStyle(Color.muted)
             }
         }
     }
@@ -200,16 +201,16 @@ struct Setup: View {
         VStack(alignment: .leading, spacing: 17) {
             HStack {
                 Sprout().frame(width: 40,height: 40)
-                Text(folders ? "Adicionar repositórios" : wizard ? "Ativar hooks do Git" : "Ajustes e hooks")
+                (folders ? Text("Add repositories") : wizard ? Text("Turn on Git hooks") : Text("Setup and hooks"))
                     .font(.system(size: 23, weight: .bold))
                 Spacer()
-                if wizard { Text(second ? "2 de 2" : "1 de 2").foregroundStyle(Color.muted) }
+                if wizard { (second ? Text("2 of 2") : Text("1 of 2")).foregroundStyle(Color.muted) }
             }
-            Text(folders
-                 ? "Escolha uma ou mais pastas raiz de repositórios Git de confiança. O mac-apfs-tool encontra as worktrees registradas, mesmo fora da pasta principal."
+            (folders
+                 ? Text("Choose Git repositories you trust, or a folder that contains them. mac-apfs-tool finds each repository's worktrees, even outside the folder.")
                  : wizard
-                 ? "Recomendado: ative o hook global uma vez. Os hooks por repositório continuam disponíveis."
-                 : "Após checkout ou merge, o Git avisa o mac-apfs-tool para atualizar a análise. A instalação é opcional: global ou por repositório. Os hooks nunca substituem seus arquivos.")
+                 ? Text("Recommended: turn on the global hook once. Per-repository hooks are still available.")
+                 : Text("After a checkout or merge, Git tells mac-apfs-tool to refresh the analysis. Installing is optional: global or per repository. Hooks never replace your files."))
                 .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 10) {
@@ -219,15 +220,15 @@ struct Setup: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Image(systemName:"folder.fill").foregroundStyle(Color.lilac)
-                                Text(repo.name).font(.headline)
+                                Text(verbatim: repo.name).font(.headline)
                                 Spacer()
-                                Text(repo.trees.count == 1 ? "1 worktree" : "\(repo.trees.count) worktrees").foregroundStyle(Color.muted)
+                                Text(verbatim: plural("%lld worktrees", repo.trees.count)).foregroundStyle(Color.muted)
                                 if folders || !wizard {
                                     Button { store.forget(repo.path) } label: { Image(systemName:"minus.circle") }
-                                        .buttonStyle(.plain).help("Esquecer no mac-apfs-tool. Mantém os arquivos e hooks.")
+                                        .buttonStyle(.plain).help("Forget in mac-apfs-tool. Keeps your files and hooks.")
                                 }
                             }
-                            Text(repo.path).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted).help(repo.path)
+                            Text(verbatim: repo.path).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted).help(repo.path)
                             if !folders {
                                 let global = store.globalHook?.tracks == true
                                 let coverage = repo.global ?? .unknown
@@ -240,10 +241,10 @@ struct Setup: View {
                                         // whatever the coverage says (partial, for one).
                                         switch repo.coverageButton {
                                         case .include:
-                                            Button("Incluir") { Task { await store.include(repo) } }
+                                            Button("Include") { Task { await store.include(repo) } }
                                                 .buttonStyle(ActionStyle())
                                         case .exclude:
-                                            Button("Excluir do hook global") { Task { await store.exclude(repo) } }
+                                            Button("Exclude from the global hook") { Task { await store.exclude(repo) } }
                                                 .buttonStyle(ActionStyle())
                                         case nil: EmptyView()
                                         }
@@ -253,16 +254,16 @@ struct Setup: View {
                                 // when present, so they can still be removed.
                                 if !(global && coverage == .covered && repo.hooks == .missing) {
                                     HStack {
-                                        Label(global ? "Hooks locais: " + repo.hooks.label.lowercased() : repo.hooks.label,
+                                        Label(global ? repo.hooks.localLabel : repo.hooks.label,
                                               systemImage: repo.hooks == .installed ? "checkmark.circle" : "link")
                                             .foregroundStyle(repo.hooks == .installed ? Color.aqua : global ? Color.muted : Color.amber)
                                         Spacer()
                                         Button {
                                             Task { await store.changeHooks(repo, .status) }
                                         } label: { Image(systemName: "arrow.clockwise") }
-                                            .buttonStyle(.plain).help("Verificar hooks")
+                                            .buttonStyle(.plain).help("Check hooks")
                                         if repo.hooks != .custom && repo.hooks != .conflict {
-                                            Button([.installed, .stale].contains(repo.hooks) ? "Remover hooks" : "Instalar hooks") {
+                                            Button([.installed, .stale].contains(repo.hooks) ? String(localized: "Remove hooks") : String(localized: "Install hooks")) {
                                                 Task { await store.changeHooks(repo, [.installed, .stale].contains(repo.hooks) ? .remove : .install) }
                                             }.buttonStyle(ActionStyle())
                                         }
@@ -280,11 +281,11 @@ struct Setup: View {
                     if !folders && !store.visibleDiscoveries.isEmpty { DiscoveredSection(store: store) }
                     if folders || !wizard {
                         Button { Task { await store.pick() } } label: {
-                            Label("Selecionar pastas…", systemImage: "folder.badge.plus")
+                            Label("Choose folders…", systemImage: "folder.badge.plus")
                         }.buttonStyle(ActionStyle(primary: store.repos.isEmpty)).padding(.top, 8)
                     }
                     if !wizard && !store.ignored.isEmpty {
-                        Button("Mostrar ignorados novamente") { store.showIgnored() }
+                        Button("Show ignored again") { store.showIgnored() }
                             .buttonStyle(.plain).font(.caption).foregroundStyle(Color.muted)
                     }
                 }.padding(2).disabled(store.busy != nil)
@@ -293,17 +294,17 @@ struct Setup: View {
             else if !folders, let status = store.hookActivity {
                 Text(status).foregroundStyle(Color.aqua).font(.callout).lineLimit(1).truncationMode(.middle)
             } else if !folders {
-                Text("Hooks existentes ou personalizados são preservados. Esquecer uma pasta mantém os hooks instalados.")
+                Text("Existing and custom hooks are kept. Forgetting a folder leaves installed hooks in place.")
                     .font(.caption).foregroundStyle(Color.muted)
             }
             HStack {
                 if wizard {
-                    Button(second ? "Voltar" : "Fechar") {
+                    Button(second ? String(localized: "Back") : String(localized: "Close")) {
                         if second { second = false } else { finish() }
                     }.buttonStyle(ActionStyle())
                 }
                 Spacer()
-                Button(folders ? "Continuar" : wizard ? "Analisar worktrees" : "Concluir") {
+                Button(folders ? String(localized: "Continue") : wizard ? String(localized: "Analyze worktrees") : String(localized: "Done")) {
                     if folders { second = true } else { finish() }
                 }.buttonStyle(ActionStyle(primary: true)).disabled(folders && store.repos.isEmpty)
                     .keyboardShortcut(.defaultAction)
@@ -321,33 +322,34 @@ struct Confirmation: View {
     @LocalState private var accepted = false
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Deduplicar no APFS?", systemImage: "square.3.layers.3d")
+            Label("Deduplicate on APFS?", systemImage: "square.3.layers.3d")
                 .font(.title2.bold()).foregroundStyle(Color.aqua)
-            Text("O mac-apfs-tool vai analisar novamente estas pastas e substituir cópias idênticas elegíveis por clones independentes. Inclui arquivos ignorados pelo Git. Não há reversão do lote.")
+            Text("mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone.")
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(repos) { repo in
-                        Text(repo.name + " · " + bytes(repo.totals.potential) + " em duplicatas"
-                             + (repo.omitted > 0 ? " · análise parcial" : "")).bold()
+                        Text(verbatim: repo.omitted > 0
+                             ? String(localized: "\(repo.name) · \(bytes(repo.totals.potential)) in duplicates · partial analysis")
+                             : String(localized: "\(repo.name) · \(bytes(repo.totals.potential)) in duplicates")).bold()
                         ForEach(repo.trees) { tree in
-                            Text(tree.path).font(.system(size: 12,design: .monospaced))
+                            Text(verbatim: tree.path).font(.system(size: 12,design: .monospaced))
                                 .foregroundStyle(Color.muted).textSelection(.enabled)
                         }
                     }
                 }.frame(maxWidth: .infinity,alignment: .leading)
             }.frame(height: 140)
             if repos.contains(where: { $0.omitted > 0 }) {
-                Text("A análise anterior foi parcial. A deduplicação relê todas as pastas e é interrompida se algum item continuar ilegível ou mudar.")
+                Text("The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes.")
                     .foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Feche editores, builds, bancos de dados e sincronizadores. Gravações concorrentes podem ser perdidas.")
+            Text("Close editors, builds, databases and sync tools. Concurrent writes may be lost.")
                 .foregroundStyle(Color.amber).fixedSize(horizontal:false,vertical:true)
-            Toggle("Tenho backup e todas as pastas acima estão inativas.", isOn: $accepted)
+            Toggle("I have a backup and all the folders above are inactive.", isOn: $accepted)
             HStack {
                 Spacer()
-                Button("Cancelar") { store.panel = nil }.keyboardShortcut(.cancelAction).buttonStyle(ActionStyle())
-                Button("Deduplicar agora") {
+                Button("Cancel") { store.panel = nil }.keyboardShortcut(.cancelAction).buttonStyle(ActionStyle())
+                Button("Deduplicate now") {
                     Task {
                         store.panel = nil
                         await store.refresh(repos, dedup: true)

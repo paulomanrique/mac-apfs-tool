@@ -12,9 +12,10 @@ struct ActivityBanner: View {
                 Text(store.started, style: .timer).monospacedDigit()
                     .foregroundStyle(Color.aqua).fixedSize()
                 if store.canCancel {
-                    Button(store.cancelling ? "Cancelando…" : "Cancelar") { store.cancelRefresh() }
+                    let title: LocalizedStringKey = store.cancelling ? "Canceling…" : "Cancel"
+                    Button(title) { store.cancelRefresh() }
                         .buttonStyle(ActionStyle()).disabled(store.cancelling)
-                        .help("Interromper a análise. Os resultados anteriores são mantidos.")
+                        .help("Stop the analysis. Previous results are kept.")
                 }
             }
             if let progress = store.progress {
@@ -30,15 +31,15 @@ struct ActivityBanner: View {
                                 Capsule().fill(Color.aqua).frame(width: geo.size.width * fraction)
                             }
                     }.frame(height: 5)
-                        .accessibilityLabel(progress.replacing ? "Candidatos avaliados" : "Progresso da etapa")
+                        .accessibilityLabel(progress.replacing ? Text("Candidates reviewed") : Text("Step progress"))
                         .accessibilityValue(fraction.formatted(.percent))
                 }
-                Text(progress.path.isEmpty ? "Preparando substituições…" : progress.path)
+                Text(progress.path.isEmpty ? String(localized: "Preparing replacements…") : progress.path)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
                     .help(progress.path)
             } else if store.activeRepo != nil {
-                Text("Localizando worktrees e conferindo o repositório…")
+                Text("Finding worktrees and checking the repository…")
                     .foregroundStyle(Color.muted).font(.callout)
             }
         }
@@ -64,7 +65,7 @@ struct OutcomeBanner: View {
             }
             Spacer(minLength: 0)
             if result.failed {
-                Button("Detalhes") { details = true }
+                Button("Details") { details = true }
                     .popover(isPresented: $details) {
                         ScrollView {
                             Text(result.detail).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -72,7 +73,7 @@ struct OutcomeBanner: View {
                     }
             }
             Button(action: dismiss) { Image(systemName: "xmark.circle.fill").font(.title3) }
-                .buttonStyle(.plain).foregroundStyle(Color.muted).help("Dispensar resultado")
+                .buttonStyle(.plain).foregroundStyle(Color.muted).help("Dismiss result")
         }.padding(14).background(color.opacity(0.075), in: .rect(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).stroke(color.opacity(0.25)))
     }

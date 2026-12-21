@@ -10,6 +10,10 @@ swiftc -parse-as-library app/Sources/Store.swift app/Sources/Design.swift app/To
 target/mac-apfs-tool-icon
 iconutil -c icns target/mac-apfs-tool.iconset -o "$app/Contents/Resources/mac-apfs-tool.icns"
 cp app/Info.plist "$app/Contents/"
+for lproj in app/Resources/*.lproj; do
+    rm -rf "$app/Contents/Resources/$(basename "$lproj")"
+    cp -R "$lproj" "$app/Contents/Resources/"
+done
 cp target/release/mac-apfs-tool target/mac-apfs-tool-native-next
 mv target/mac-apfs-tool-native-next "$app/Contents/MacOS/mac-apfs-tool"
 swiftc -parse-as-library -O app/Sources/*.swift -o target/mac-apfs-tool-next

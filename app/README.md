@@ -14,18 +14,24 @@ to move it out of the build directory, do that before installing hooks.
 
 ## First run
 
-1. Choose one or more trusted Git checkout roots. Selecting any linked worktree
-   registers the same repository once. mac-apfs-tool stores the primary paths in local
-   app preferences. Separate clones of the same remote remain separate.
+1. Choose trusted Git repositories, or folders that contain them. For each
+   folder the app runs `repo find`, which lists one root per repository at any
+   depth (hidden folders and `node_modules` are skipped) and folds worktrees into
+   their repository. Each repository is then added with all its registered
+   worktrees, including those outside the folder. Selecting any linked worktree
+   registers the same repository once. mac-apfs-tool stores the primary paths in
+   local app preferences, not the folder itself, so repositories cloned into the
+   folder later are not picked up until it is added again. Separate clones of the
+   same remote remain separate.
 2. Optionally enable the [global Git hook](#global-git-hook) once, or install
-   hooks for each repository. Open **Ajustes e hooks** to verify installation,
+   hooks for each repository. Open **Setup and hooks** to verify installation,
    remove managed hooks, add folders or forget a repository. Forgetting a
    repository leaves its files and hooks in place.
-3. **Analisar worktrees** reads the local files, including untracked and
+3. **Analyze worktrees** reads the local files, including untracked and
    Git-ignored files such as dependencies. Use the sidebar to filter results.
    Refresh after edits outside Git or after adding or removing worktrees.
-4. **Deduplicar** targets the repository and its listed worktrees.
-   **Deduplicar pendentes** targets the visible repositories with candidates.
+4. **Deduplicate** targets the repository and its listed worktrees.
+   **Deduplicate pending** targets the visible repositories with candidates.
    Check the complete list and the [offline safeguards](../docs/cli.md#consolidate-existing-copies-offline).
    Back up the directories and stop every writer first. Open editors, build
    tools, databases and sync clients can lose writes during replacement.
@@ -37,8 +43,8 @@ to move it out of the build directory, do that before installing hooks.
 
 On first launch the app imports the saved checkout list from the earlier
 app preferences if available. The original preferences remain unchanged.
-Use **Ajustes e hooks** to remove and reinstall previously managed scripts
-marked **Reinstalação necessária**. The new executable has its own signal
+Use **Setup and hooks** to remove and reinstall previously managed scripts
+marked **Reinstall needed**. The new executable has its own signal
 file. Edited or third-party hooks are left untouched.
 
 ## Following an operation
@@ -57,15 +63,15 @@ an interruption. It stays available after automatic scans until dismissed,
 another consolidation starts or the app quits. A failed scan is excluded
 from the displayed totals.
 
-**Cancelar** is offered for read-only refreshes (launch, hook events, the
+**Cancel** is offered for read-only refreshes (launch, hook events, the
 refresh button, the first scan after setup), from the moment they start. It
 sends SIGTERM to the running scan, which writes nothing, and the button reads
-**Cancelando…** until the process has exited. No further repository is
+**Canceling…** until the process has exited. No further repository is
 launched and a result that finishes after the request is discarded. Cancelling
 is not a failure: the repository being scanned and those not yet scanned keep
 their previous totals and last scan time, and no error is recorded. Hook events
 seen before the batch started do not restart the cancelled repositories; a
-newer event still does. A muted line, **Análise cancelada**, stays until the
+newer event still does. A muted line, **Analysis canceled**, stays until the
 next refresh. Consolidation, hook changes and adding folders cannot be
 cancelled.
 
@@ -74,16 +80,16 @@ cancelled.
 A read-only scan skips files and folders that change, vanish or cannot be read
 while it runs (for example a build writing in a worktree). The CLI reports how
 many in `omitted`, and the totals exclude them. A repository with `omitted > 0`
-shows **Análise parcial** under its header, the overview adds **Totais
-parciais** (also when the totals are zero), and the consolidation
+shows **Partial analysis** under its header, the overview adds **Partial
+totals** (also when the totals are zero), and the consolidation
 confirmation marks the repository as partial. Consolidation rescans every
 folder strictly and stops if an item is still unreadable or changes.
 
 ## Reading the numbers
 
-The table shows logical sizes of scanned files. **Economia** counts extra
+The table shows logical sizes of scanned files. **Savings** counts extra
 names already sharing an APFS stream, including clones created outside mac-apfs-tool.
-**Potencial** counts independent duplicate bytes before metadata and lock
+**Potential** counts independent duplicate bytes before metadata and lock
 checks. Files on different volumes cannot share storage. Within each repository,
 the primary checkout takes priority when choosing which name accounts for an
 existing stream. The sum includes duplicates inside one checkout too. These
@@ -98,22 +104,22 @@ for hook conflicts and integration with custom hook managers.
 
 ## Global Git hook
 
-The **Hook global do Git** card in **Ajustes e hooks** (and in step 2 of the
+The **Global Git hook** card in **Setup and hooks** (and in step 2 of the
 first-run wizard, which recommends it) manages the opt-in hook described in
 the [CLI guide](../docs/cli.md#global-git-hook-opt-in). Nothing is installed
-until you press **Ativar para todos os repositórios**. The card shows the
+until you press **Turn on for all repositories**. The card shows the
 state the CLI reports, and what the installation writes: one `include.path`
 line in the file `git config --global` writes (a symlink shows its target).
 
 | State | Label | Actions |
 | --- | --- | --- |
-| `installed` | Ativo em todos os repositórios | Remover |
-| `missing` | Desativado | Ativar para todos os repositórios |
-| `stale` | Reparo necessário | Reparar, Remover |
-| `disabled` | Desativado na sua configuração do Git | Remover |
-| `conflict` | Configuração existente preservada | Remover (the CLI explains a refusal) |
-| `unsupported` | Indisponível nesta versão do Git | none (needs Git 2.54 or newer) |
-| status failed | Não foi possível verificar | Verificar |
+| `installed` | Active for all repositories | Remove |
+| `missing` | Off | Turn on for all repositories |
+| `stale` | Needs repair | Repair, Remove |
+| `disabled` | Disabled in your Git configuration | Remove |
+| `conflict` | Existing configuration kept | Remove (the CLI explains a refusal) |
+| `unsupported` | Unavailable in this Git version | none (needs Git 2.54 or newer) |
+| status failed | Couldn't check | Check |
 
 A failed status is shown as an error, never as "missing". Installing and
 removing pass the destination from the last status, and the CLI refuses when it
@@ -131,21 +137,21 @@ added. Forgetting a
 repository untracks it in the background; adding the same folder again waits for
 that, so the new marker is never removed afterwards.
 
-With the hook installed, each repository row shows its coverage (**Coberto pelo
-hook global**, **Excluído**, **Desativado na configuração do repositório**,
-**Cobertura parcial nas worktrees**, **Fora do hook global**) and offers
-**Incluir** whenever the app's exclusion is registered (`excluded_by_app`, even
-when the coverage is partial), or **Excluir do hook global** for a repository
+With the hook installed, each repository row shows its coverage (**Covered by the
+global hook**, **Excluded from the global hook**, **Disabled in the repository
+configuration**, **Partial coverage in worktrees**, **Outside the global hook**) and offers
+**Include** whenever the app's exclusion is registered (`excluded_by_app`, even
+when the coverage is partial), or **Exclude from the global hook** for a repository
 that is not excluded and is covered or partly covered. A disabled hook's
-explanation names the key from the status (`hook.<name>.enabled`). The overview shows **Hooks ativos**
+explanation names the key from the status (`hook.<name>.enabled`). The overview shows **Hooks active**
 for a repository covered by either kind of hook, and the attention dot in
 the sidebar only for repositories covered by neither. A CLI that does not
 report `global` leaves the coverage unknown.
 
-**Encontrados pelo Git** lists repositories the hook saw that are neither added
-nor ignored: **Adicionar** adds the folder (and removes it from the queue),
-**Ignorar** remembers its common directory in the app preferences
-(`ignoredDiscoveries`) and removes it from the queue, **Limpar** empties the
+**Found by Git** lists repositories the hook saw that are neither added
+nor ignored: **Add** adds the folder (and removes it from the queue),
+**Ignore** remembers its common directory in the app preferences
+(`ignoredDiscoveries`) and removes it from the queue, **Clear** empties the
 queue. Before adding, the app runs `repo inspect` on the folder and requires
 the same common directory the record names, checking the answer it actually
 adds (the one after waiting for a pending forget); otherwise nothing is added or
@@ -156,16 +162,16 @@ directory and root (`hooks discovered drop COMMON_DIR ROOT`); a CLI that
 refuses the root as a usage error gets the drop again without it. Requests to
 the queue (list, drop, clear) run one after the other in the order they were
 made, and only the newest answer is shown, so an older read never brings back
-rows a clear removed. A failed read, drop or clear is reported under the card. **Mostrar ignorados novamente** clears the ignored list. Forgetting a
+rows a clear removed. A failed read, drop or clear is reported under the card. **Show ignored again** clears the ignored list. Forgetting a
 repository also ignores it, and asks the CLI to untrack it (best effort).
 Repositories with non-UTF-8 paths are not listed. The queue is kept only on
 this Mac.
 
 The hook only signals. When a refresh finds a worktree the app has not seen
 before in a known repository, and that repository has duplicate bytes, a card
-offers **Compartilhar arquivos…**, which opens the usual consolidation
+offers **Share the new worktrees' files…**, which opens the usual consolidation
 confirmation (nothing changes until it is confirmed, and cancelling keeps the
-offer). **Dispensar** marks the new worktrees as seen, and so does a
+offer). **Dismiss** marks the new worktrees as seen, and so does a
 consolidation of that repository that runs. The offer is shown only while the
 repository's latest refresh succeeded with measurements. The worktrees seen so
 far are kept per repository in `knownWorktrees` and follow the current
@@ -177,6 +183,47 @@ earlier versions) are still read, as known without an identity, and get one on
 the next save. The first time a
 repository is seen, nothing is offered. A new worktree without duplicates is
 marked as seen quietly.
+
+## Languages
+
+The app is available in English, the development language and the text of every
+source string, and in Brazilian Portuguese (`pt-BR`). It follows the macOS
+language list unless told otherwise: **Settings** (⌘,) has a **Language** picker
+with **System default**, **English** and **Português (Brasil)**. The choice is
+the app's own `AppleLanguages` preference (`["en"]` or `["pt-BR"]`; **System
+default** removes the key, and the macOS list applies again). It applies after
+a restart, so the picker then shows "The new language applies after the app
+restarts." and **Restart now**, which opens a new instance of the app and quits
+the running one. The button waits while an operation is running. Numbers, sizes
+and dates follow the locale macOS gives the app for its language and region,
+never fixed separators.
+
+Every call to the CLI carries `MAC_APFS_TOOL_LANG`, set to the language the
+app resolved (`en` or `pt-BR`), so the CLI's messages are in the language the
+window shows.
+
+Text lives in `app/Resources/<language>.lproj`: `Localizable.strings` for plain
+strings and `Localizable.stringsdict` for the ones that change with a number
+(files replaced, worktrees, repositories that failed). The key is the English
+text. Views write `Text("…")` or `Button("…")`; code that is not a view uses
+`String(localized:)`, or `plural(_:_:)` for a `.stringsdict` entry. Keep each
+sentence whole, with `%@` and `%lld` for the values, so a language can order
+them as it needs. `build.sh` copies the `.lproj` folders into
+`Contents/Resources`, and `Info.plist` lists them in `CFBundleLocalizations`.
+
+### Adding a language
+
+1. Copy `app/Resources/en.lproj` to `app/Resources/<code>.lproj` (for example
+   `es.lproj`) and translate the values. Keep every key, specifier and plural
+   variable, and give each plural entry the forms the language needs (`one`,
+   `few`, `many`, `other`).
+2. Add the code to `CFBundleLocalizations` in `app/Info.plist`.
+3. Add the language to `LanguageChoice` and the picker in
+   `app/Sources/Language.swift`, named in its own language.
+4. Add it to `languages` in the parity check and to the run loop in `test.sh`,
+   and give its renders a suffix in `Smoke.render`.
+5. Run `./test.sh`: the parity check fails on a missing key or a changed
+   specifier, and the smoke test runs in the new language.
 
 ## Tests
 
@@ -192,7 +239,22 @@ and the new-worktree offers (including recreated directories and the older
 path-only preferences). A fake CLI covers the discovery queue's ordering and the
 drop with and without the root, which repositories get a marker by coverage, and
 what adopting a record does when the folder changed or cannot be inspected. Then it renders the native views to
-`target/mac-apfs-tool-*.png`, including the `global-*` screens.
+`target/mac-apfs-tool-<screen>-<language>.png`, including the `global-*`
+screens.
+
+`test.sh` first checks the language files: English and Brazilian Portuguese
+must have the same keys and the same format specifiers in the same order, in
+`.strings` and `.stringsdict`, and no string literal in `app/Sources` may keep
+Portuguese text (the one exception is the language's own name). It then runs the
+smoke test once per language, launched with `-AppleLanguages '(en)'` and
+`'(pt-BR)'`, with the `.lproj` folders copied next to the test executable in
+`target/`. The renders end in `-en.png` or `-pt.png`, and each assertion on app
+text uses the localized string of that run. The test also covers the language
+setting in a temporary preferences domain (never the real one), the restart's
+configuration (a new instance; nothing is relaunched) and that every CLI call
+carries `MAC_APFS_TOOL_LANG`. The one check of CLI wording (the note about a
+hook file that is not the app's) sets `MAC_APFS_TOOL_LANG=pt-BR` for that call,
+whatever the app's language.
 
 Every Git and CLI call in the smoke test (fixture setup in `test.sh` and in
 Swift included) runs with every inherited `GIT_*` variable removed, and with

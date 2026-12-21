@@ -25,9 +25,10 @@ open target/release/mac-apfs-tool.app
 ```
 
 The build produces a locally signed desktop app and a standalone CLI.
-The interface is in Brazilian Portuguese. Select one or more trusted checkout
-roots to discover their registered worktrees, including those outside the
-selected folders. Independent clones of a remote are separate repositories.
+The interface is in English and Brazilian Portuguese (Settings > Language).
+Select trusted repositories, or a folder that contains many of them, to discover
+each repository's registered worktrees, including those outside the selected
+folders. Independent clones of a remote are separate repositories.
 
 ## Command line
 

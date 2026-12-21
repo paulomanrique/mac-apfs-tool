@@ -24,12 +24,24 @@ enum Hooks: String, Decodable {
     case installed, missing, partial, conflict, custom, stale
     var label: String {
         switch self {
-        case .installed: "Instalados"
-        case .missing: "Não instalados"
-        case .partial: "Incompletos"
-        case .conflict: "Hooks existentes preservados"
-        case .custom: "core.hooksPath personalizado"
-        case .stale: "Reinstalação necessária"
+        case .installed: String(localized: "Installed")
+        case .missing: String(localized: "Not installed")
+        case .partial: String(localized: "Incomplete")
+        case .conflict: String(localized: "Existing hooks kept")
+        case .custom: String(localized: "Custom core.hooksPath")
+        case .stale: String(localized: "Reinstall needed")
+        }
+    }
+
+    // The whole sentence, so each language words it its own way.
+    var localLabel: String {
+        switch self {
+        case .installed: String(localized: "Local hooks: installed")
+        case .missing: String(localized: "Local hooks: not installed")
+        case .partial: String(localized: "Local hooks: incomplete")
+        case .conflict: String(localized: "Local hooks: existing hooks kept")
+        case .custom: String(localized: "Local hooks: custom core.hooksPath")
+        case .stale: String(localized: "Local hooks: reinstall needed")
         }
     }
 }
@@ -46,13 +58,13 @@ enum Coverage: String, Decodable {
 
     var label: String {
         switch self {
-        case .covered: "Coberto pelo hook global"
-        case .excluded: "Excluído do hook global"
-        case .userDisabled: "Desativado na configuração do repositório"
-        case .partial: "Cobertura parcial nas worktrees"
-        case .off: "Fora do hook global"
-        case .stale: "Hook global precisa de reparo"
-        case .unknown: "Cobertura desconhecida"
+        case .covered: String(localized: "Covered by the global hook")
+        case .excluded: String(localized: "Excluded from the global hook")
+        case .userDisabled: String(localized: "Disabled in the repository configuration")
+        case .partial: String(localized: "Partial coverage in worktrees")
+        case .off: String(localized: "Outside the global hook")
+        case .stale: String(localized: "Global hook needs repair")
+        case .unknown: String(localized: "Unknown coverage")
         }
     }
 }
@@ -74,13 +86,13 @@ struct Repo: Decodable, Identifiable {
     // registered, whatever the coverage says. Nil from a CLI that predates it.
     private(set) var excludedReported: Bool?
     var id: String { common }
-    // The exclusion the user can undo with "Incluir". An older CLI only says
+    // The exclusion the user can undo with "Include". An older CLI only says
     // `excluded` through the coverage.
     var excludedByApp: Bool { excludedReported ?? (global == .excluded) }
     // Whether the effective coverage lets the app register the repository
     // (`hooks track`) when its marker is missing: not when it is excluded,
     // disabled in its own configuration or outside the hook. `excludedByApp` is
-    // only for the Incluir/Excluir buttons: a partly excluded repository still
+    // only for the Include/Exclude buttons: a partly excluded repository still
     // has worktrees the hook covers, and those need the marker.
     var needsMarker: Bool {
         if let global {
@@ -187,6 +199,16 @@ struct Discovery: Identifiable, Equatable, Sendable {
 
 // Output of `hooks discovered list|clear|drop`. Records whose paths are not
 // UTF-8 (only `*_b64` fields) cannot be shown and are skipped.
+// `repo find`: one root per repository under a folder. Worktrees are folded into
+// their repository, which `repo inspect` later expands wherever they live.
+struct FoundRepositories: Decodable, Sendable {
+    struct Entry: Decodable, Sendable {
+        let root: String
+        let common: String
+    }
+    let repositories: [Entry]
+}
+
 struct DiscoveryList: Decodable, Sendable {
     let items: [Discovery]
 
@@ -211,11 +233,11 @@ struct WorktreeOffer: Identifiable, Equatable {
     let repo: String
     var paths: [String]
     // The directories the offer described, by path, when they could be read.
-    // Dispensar marks these as seen, not whatever is at the path by then.
+    // Dismiss marks these as seen, not whatever is at the path by then.
     var stamps: [String: DirectoryStamp] = [:]
     var id: String { repo }
 
-    // The same offer for the same paths; the stamps only matter to Dispensar.
+    // The same offer for the same paths; the stamps only matter to Dismiss.
     static func == (a: WorktreeOffer, b: WorktreeOffer) -> Bool { a.repo == b.repo && a.paths == b.paths }
     var names: String { paths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") }
 }
@@ -293,14 +315,19 @@ extension JSONDecoder {
     }
 }
 
-// "1 item não pôde ser analisado" / "N itens não puderam ser analisados".
+// "1 item could not be analyzed" / "N items could not be analyzed".
 func omittedPhrase(_ n: Int) -> String {
-    n == 1 ? "1 item não pôde ser analisado" : "\(grouped(n)) itens não puderam ser analisados"
+    plural("%lld items could not be analyzed", n, grouped(n))
 }
 
 struct Failure: LocalizedError {
     let text: String
     var errorDescription: String? { text }
+
+    // An answer about a repository that is no longer the one the app holds.
+    static var changed: Failure {
+        Failure(text: String(localized: "The repository changed. Remove the folder and add it again."))
+    }
 }
 
 struct ScanProgress: Decodable, Sendable {
@@ -348,45 +375,46 @@ struct ScanProgress: Decodable, Sendable {
 
     var replacing: Bool { phase == "Replacing" }
     var stage: String {
-        if replacing { return "2 de 3 · Criando clones APFS" }
-        let prefix = pass == "verify" ? "3 de 3 · Verificação final · " :
-            pass == "prepare" ? "1 de 3 · " : ""
-        switch phase {
+        if replacing { return String(localized: "2 of 3 · Creating APFS clones") }
+        let name = switch phase {
         case "Reading directory", "Reading metadata", "Opening directory":
-            return prefix + "Contando arquivos"
-        case "Grouping by size": return prefix + "Agrupando por tamanho"
-        case "Checking clones": return prefix + "Verificando clones APFS"
-        case "Hashing prefixes": return prefix + "Lendo início dos arquivos"
-        case "Hashing contents": return prefix + "Calculando hashes"
-        case "Comparing bytes": return prefix + "Comparando conteúdo"
-        case "Summarizing": return prefix + "Consolidando resultados"
-        default: return prefix + "Analisando arquivos"
+            String(localized: "Counting files")
+        case "Grouping by size": String(localized: "Grouping by size")
+        case "Checking clones": String(localized: "Checking APFS clones")
+        case "Hashing prefixes": String(localized: "Reading the start of files")
+        case "Hashing contents": String(localized: "Calculating hashes")
+        case "Comparing bytes": String(localized: "Comparing contents")
+        case "Summarizing": String(localized: "Summarizing results")
+        default: String(localized: "Analyzing files")
+        }
+        return switch pass {
+        case "verify": String(localized: "3 of 3 · Final check · \(name)")
+        case "prepare": String(localized: "1 of 3 · \(name)")
+        default: name
         }
     }
 
     var detail: String {
         if replacing {
-            let count = replaced == 1 ? "1 clone criado" : "\(replaced) clones criados"
-            return "Avaliados \(reviewed)/\(targets) · \(count)"
+            return plural("Reviewed %1$lld/%2$lld · %3$lld clones created", reviewed, targets, replaced)
         }
         if total > 0 {
-            let unit = switch phase {
-            case "Checking clones": "arquivos"
-            case "Comparing bytes": "comparações"
-            default: "leituras"
+            let text = switch phase {
+            case "Checking clones": String(localized: "\(grouped(done)) of \(grouped(total)) files")
+            case "Comparing bytes": String(localized: "\(grouped(done)) of \(grouped(total)) comparisons")
+            default: String(localized: "\(grouped(done)) of \(grouped(total)) reads")
             }
-            let text = "\(grouped(done)) de \(grouped(total)) \(unit)"
             if let n = hashBytes, n.count == 2, phase.hasPrefix("Hashing") {
-                return "\(text) · \(bytes(n[0])) de \(bytes(n[1]))"
+                return String(localized: "\(text) · \(bytes(n[0])) of \(bytes(n[1]))")
             }
             return text
         }
-        if let n = hashBytes, n.count == 2 { return "\(bytes(n[0])) de \(bytes(n[1]))" }
-        if phase == "Summarizing" { return "\(grouped(groups)) grupos de duplicatas" }
-        if phase == "Comparing bytes" { return "\(grouped(comparisons)) comparações iniciadas" }
-        if phase.hasPrefix("Hashing") { return "\(grouped(hashes)) leituras iniciadas" }
-        if candidates > 0 { return "\(grouped(checked)) de \(grouped(candidates)) arquivos" }
-        return "\(grouped(files)) arquivos · \(grouped(dirs)) pastas"
+        if let n = hashBytes, n.count == 2 { return String(localized: "\(bytes(n[0])) of \(bytes(n[1]))") }
+        if phase == "Summarizing" { return String(localized: "\(grouped(groups)) duplicate groups") }
+        if phase == "Comparing bytes" { return String(localized: "\(grouped(comparisons)) comparisons started") }
+        if phase.hasPrefix("Hashing") { return String(localized: "\(grouped(hashes)) reads started") }
+        if candidates > 0 { return String(localized: "\(grouped(checked)) of \(grouped(candidates)) files") }
+        return String(localized: "\(grouped(files)) files · \(grouped(dirs)) folders")
     }
 }
 
@@ -492,7 +520,7 @@ actor Native {
     func run(_ arguments: [String], cancel: CancelToken? = nil,
              progress: (@MainActor @Sendable (ScanProgress) -> Void)? = nil) async throws -> Repo {
         let repo = try await request(arguments, as: Repo.self, cancel: cancel, progress: progress)
-        guard !repo.trees.isEmpty else { throw Failure(text: "Nenhuma worktree disponível.") }
+        guard !repo.trees.isEmpty else { throw Failure(text: String(localized: "No worktrees available.")) }
         return repo
     }
 
@@ -533,15 +561,15 @@ actor Native {
         process.standardOutput = output
         process.standardError = output
         process.standardInput = FileHandle.nullDevice
-        if progress != nil || !environment.isEmpty {
-            var variables = ProcessInfo.processInfo.environment
-            // An isolated run (tests) must not inherit Git state from the caller:
-            // a GIT_DIR or GIT_CONFIG_COUNT could redirect Git or load user hooks.
-            if !environment.isEmpty { variables = variables.filter { !$0.key.hasPrefix("GIT_") } }
-            variables.merge(environment) { _, new in new }
-            if progress != nil { variables["MAC_APFS_TOOL_PROGRESS"] = "1" }
-            process.environment = variables
-        }
+        var variables = ProcessInfo.processInfo.environment
+        // An isolated run (tests) must not inherit Git state from the caller:
+        // a GIT_DIR or GIT_CONFIG_COUNT could redirect Git or load user hooks.
+        if !environment.isEmpty { variables = variables.filter { !$0.key.hasPrefix("GIT_") } }
+        // The CLI answers in the language the app shows. A test may override it.
+        variables["MAC_APFS_TOOL_LANG"] = Bundle.main.preferredLocalizations.first ?? "en"
+        variables.merge(environment) { _, new in new }
+        if progress != nil { variables["MAC_APFS_TOOL_PROGRESS"] = "1" }
+        process.environment = variables
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
         let (lines, continuation) = AsyncStream.makeStream(of: Output.self)
@@ -585,7 +613,9 @@ actor Native {
         if let token, token.isCancelled || Task.isCancelled { throw ScanCancelled() }
         guard status == 0, let value = response else {
             let message = String(decoding: diagnostics, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            throw Failure(text: message.isEmpty ? "O processo terminou sem relatório (código \(status))." : message)
+            throw Failure(text: message.isEmpty
+                          ? String(localized: "The process ended without a report (code \(Int(status))).")
+                          : message)
         }
         return value
     }
@@ -723,11 +753,36 @@ final class Store: ObservableObject {
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = true
-        picker.prompt = "Adicionar"
-        picker.message = "Selecione uma ou mais pastas raiz de repositórios Git de confiança."
+        picker.prompt = String(localized: "Add")
+        picker.message = String(localized: "Choose Git repositories you trust, or folders that contain them.")
         if picker.runModal() == .OK {
-            await add(picker.urls.map(\.path))
+            await addFolders(picker.urls.map(\.path))
         }
+    }
+
+    // A chosen folder may be a repository, a worktree or a folder holding many
+    // repositories. `repo find` lists one root per repository inside it (a lone
+    // repository or worktree lists itself), and each root is then added with
+    // all its worktrees, including those outside the folder.
+    func addFolders(_ folders: [String]) async {
+        guard busy == nil else { return }
+        var roots: [String] = []
+        for folder in folders {
+            busy = String(localized: "Looking for repositories in \((folder as NSString).lastPathComponent)…")
+            do {
+                let found = try await native.request(["repo", "find", folder], as: FoundRepositories.self)
+                if found.repositories.isEmpty {
+                    errors[folder] = String(localized: "No Git repositories found in this folder.")
+                } else {
+                    errors[folder] = nil
+                    roots += found.repositories.map(\.root).filter { !roots.contains($0) }
+                }
+            } catch {
+                errors[folder] = error.localizedDescription
+            }
+        }
+        busy = nil
+        if !roots.isEmpty { await add(roots) }
     }
 
     // `expectingCommon` is for a repository found by the global hook: the folder
@@ -743,7 +798,7 @@ final class Store: ObservableObject {
     }
 
     private struct CommonChanged: LocalizedError {
-        var errorDescription: String? { "o repositório da pasta mudou desde que o Git o registrou." }
+        var errorDescription: String? { String(localized: "The repository in the folder changed since Git registered it.") }
     }
 
     // One result per candidate, in order.
@@ -753,7 +808,7 @@ final class Store: ObservableObject {
         defer { busy = nil }
         // Tracking depends on the status: never decide without it.
         if globalHook == nil {
-            busy = "Verificando o hook global do Git…"
+            busy = String(localized: "Checking the global Git hook…")
             await loadGlobal()
         }
         func expected(_ repo: Repo) throws {
@@ -763,7 +818,7 @@ final class Store: ObservableObject {
         }
         var results: [AddResult] = []
         for path in candidates {
-            busy = "Localizando worktrees de \((path as NSString).lastPathComponent)…"
+            busy = String(localized: "Finding worktrees for \((path as NSString).lastPathComponent)…")
             do {
                 var repo = try await native.run(["repo", "inspect", path])
                 errors[path] = nil
@@ -778,7 +833,7 @@ final class Store: ObservableObject {
                 // With the global hook in place, a repository without its marker
                 // gets one, unless its effective coverage keeps it out.
                 if globalHook?.tracks == true, repo.needsMarker {
-                    busy = "Registrando \(repo.name) no hook global…"
+                    busy = String(localized: "Registering \(repo.name) with the global hook…")
                     do { repo = try await tracked(repo) }
                     catch { errors[repo.path] = error.localizedDescription }
                 }
@@ -804,7 +859,7 @@ final class Store: ObservableObject {
     private func tracked(_ repo: Repo) async throws -> Repo {
         let response = try await native.run(["hooks", "track", repo.path])
         guard response.id == repo.id else {
-            throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
+            throw Failure.changed
         }
         var updated = repo
         updated.adoptCoverage(from: response)
@@ -813,7 +868,7 @@ final class Store: ObservableObject {
 
     private func apply(_ response: Repo, to repo: Repo) throws {
         guard response.id == repo.id, let i = repos.firstIndex(where: { $0.id == repo.id }) else {
-            throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
+            throw Failure.changed
         }
         repos[i].adoptCoverage(from: response)
     }
@@ -831,7 +886,7 @@ final class Store: ObservableObject {
         defer { if owner { busy = nil } }
         for repo in pending {
             guard globalHook?.tracks == true else { return }
-            if owner { busy = "Registrando \(repo.name) no hook global…" }
+            if owner { busy = String(localized: "Registering \(repo.name) with the global hook…") }
             do {
                 let updated = try await tracked(repo)
                 if let i = repos.firstIndex(where: { $0.id == repo.id }) { repos[i].adoptCoverage(from: updated) }
@@ -885,12 +940,25 @@ final class Store: ObservableObject {
         await reconcileTracking()
     }
 
+    // What a failed request against the discovery queue reports, worded whole.
+    private enum DiscoveryFailure {
+        case read, drop(String), clear
+
+        func message(_ error: String) -> String {
+            switch self {
+            case .read: String(localized: "Couldn't read the repositories found: \(error)")
+            case .drop(let name): String(localized: "Couldn't remove \(name) from the repositories found: \(error)")
+            case .clear: String(localized: "Couldn't clear the repositories found: \(error)")
+            }
+        }
+    }
+
     // One request against the discovery queue. Requests run one after the other,
     // in the order they were made, so what the last one read is what the queue
     // holds. Only the newest one publishes, and a failure is reported, never
     // swallowed. After a failed drop or clear the list is read again, keeping
     // the message.
-    private func queue(_ arguments: [String], failure: String, reload: Bool = false) async {
+    private func queue(_ arguments: [String], failure: DiscoveryFailure, reload: Bool = false) async {
         let previous = discoveryTail
         let turn = Task { @MainActor in
             await previous?.value
@@ -901,7 +969,7 @@ final class Store: ObservableObject {
     }
 
     // The request itself, inside its turn in the queue.
-    private func request(_ arguments: [String], failure: String, reload: Bool) async {
+    private func request(_ arguments: [String], failure: DiscoveryFailure, reload: Bool) async {
         discoveryGeneration += 1
         let generation = discoveryGeneration
         do {
@@ -911,16 +979,16 @@ final class Store: ObservableObject {
             discoveryError = nil
         } catch {
             guard generation == discoveryGeneration else { return }
-            let message = "\(failure): \(error.localizedDescription)"
+            let message = failure.message(error.localizedDescription)
             discoveryError = message
             guard reload else { return }
-            await request(["list"], failure: "Falha ao ler repositórios encontrados", reload: false)
+            await request(["list"], failure: .read, reload: false)
             if discoveryError == nil { discoveryError = message }
         }
     }
 
     func loadDiscovered() async {
-        await queue(["list"], failure: "Falha ao ler repositórios encontrados")
+        await queue(["list"], failure: .read)
     }
 
     // Status and discovery, as the Setup panel shows them.
@@ -939,16 +1007,15 @@ final class Store: ObservableObject {
     private func changeGlobal(_ action: GlobalAction) async {
         guard busy == nil else { return }
         guard let status = globalHook else {
-            globalError = "Verifique o estado do hook global antes de alterá-lo."
+            globalError = String(localized: "Check the global hook status before changing it.")
             return
         }
         hookActivity = nil
-        let verb = switch action {
-        case .install: "Ativando"
-        case .remove: "Removendo"
-        case .repair: "Reparando"
+        busy = switch action {
+        case .install: String(localized: "Turning on the global Git hook…")
+        case .remove: String(localized: "Removing the global Git hook…")
+        case .repair: String(localized: "Repairing the global Git hook…")
         }
-        busy = "\(verb) o hook global do Git…"
         defer { busy = nil }
         globalGeneration += 1   // an older status must not replace this result
         var failures = 0
@@ -976,15 +1043,15 @@ final class Store: ObservableObject {
                         // The coverage held now predates the hook (off, or stale
                         // after a removal): read it again, then track by it, so a
                         // partly excluded repository is registered too.
-                        busy = "Verificando \(repo.name)…"
+                        busy = String(localized: "Checking \(repo.name)…")
                         try apply(try await native.run(["hooks", "status", repo.path]), to: repos[i])
                         guard let j = repos.firstIndex(where: { $0.id == repo.id }), repos[j].needsMarker else { break }
-                        busy = "Registrando \(repo.name) no hook global…"
+                        busy = String(localized: "Registering \(repo.name) with the global hook…")
                         let updated = try await tracked(repos[j])
                         if let k = repos.firstIndex(where: { $0.id == repo.id }) { repos[k].adoptCoverage(from: updated) }
                     case .remove, .repair:
                         // Removal leaves the markers. Read the coverage again.
-                        busy = "Verificando \(repo.name)…"
+                        busy = String(localized: "Checking \(repo.name)…")
                         try apply(try await native.run(["hooks", "status", repo.path]), to: repo)
                     }
                     errors[repo.path] = nil
@@ -1011,12 +1078,11 @@ final class Store: ObservableObject {
         // A conflict left behind is not a success: the card lists its reasons.
         guard after.state != .conflict else { return }
         let done = switch action {
-        case .install: "Hook global ativado"
-        case .remove: "Hook global removido"
-        case .repair: "Hook global reparado"
+        case .install: String(localized: "Global hook turned on")
+        case .remove: String(localized: "Global hook removed")
+        case .repair: String(localized: "Global hook repaired")
         }
-        let tail = failures == 0 ? "" : failures == 1 ? " · 1 repositório com falha" : " · \(failures) repositórios com falha"
-        hookActivity = done + tail
+        hookActivity = failures == 0 ? done : plural("%2$@ · %1$lld repositories failed", failures, done)
     }
 
     func exclude(_ repo: Repo) async { await setExcluded(repo, true) }
@@ -1025,12 +1091,13 @@ final class Store: ObservableObject {
     private func setExcluded(_ repo: Repo, _ excluded: Bool) async {
         guard busy == nil else { return }
         hookActivity = nil
-        busy = (excluded ? "Excluindo " : "Incluindo ") + repo.name + (excluded ? " do" : " no") + " hook global…"
+        busy = excluded ? String(localized: "Excluding \(repo.name) from the global hook…")
+                        : String(localized: "Including \(repo.name) in the global hook…")
         defer { busy = nil }
         do {
             let response = try await native.run(["hooks", excluded ? "exclude" : "include", repo.path])
             try apply(response, to: repo)
-            hookActivity = "\(repo.name) · Hook global · \((response.global ?? .unknown).label)"
+            hookActivity = String(localized: "\(repo.name) · Global hook · \((response.global ?? .unknown).label)")
             errors[repo.path] = nil
         } catch { errors[repo.path] = error.localizedDescription }
     }
@@ -1052,7 +1119,7 @@ final class Store: ObservableObject {
     // them). The app always runs the CLI it ships with, which takes both.
     private func drop(_ item: Discovery) async {
         await queue(["drop", item.common, item.root],
-                    failure: "Falha ao remover \((item.root as NSString).lastPathComponent) dos encontrados", reload: true)
+                    failure: .drop((item.root as NSString).lastPathComponent), reload: true)
     }
 
     // The record is spent when the folder was added, or is no longer the
@@ -1063,22 +1130,22 @@ final class Store: ObservableObject {
         guard busy == nil else { return }
         let result = await add([item.root], expectingCommon: item.common).first ?? .busy
         let name = (item.root as NSString).lastPathComponent
-        func spent(_ reason: String) async {
+        func spent(_ message: String) async {
             errors[item.root] = nil
             await drop(item)
             // After the drop, so a failed drop keeps its own message in front.
-            if discoveryError == nil {
-                discoveryError = "\(name) não foi adicionado e saiu da lista: \(reason)"
-            }
+            if discoveryError == nil { discoveryError = message }
         }
         switch result {
         case .busy: return
         case .added: await drop(item)
-        case .mismatch: await spent(CommonChanged().errorDescription ?? "")
-        case .failed(_, folderGone: true): await spent("a pasta não está disponível.")
+        case .mismatch:
+            await spent(String(localized: "\(name) was not added and left the list: the repository in the folder changed since Git registered it."))
+        case .failed(_, folderGone: true):
+            await spent(String(localized: "\(name) was not added and left the list: the folder is not available."))
         case .failed(let message, folderGone: false):
             errors[item.root] = nil
-            discoveryError = "\(name) não foi adicionado: \(message)"
+            discoveryError = String(localized: "\(name) was not added: \(message)")
         }
     }
 
@@ -1088,7 +1155,7 @@ final class Store: ObservableObject {
     }
 
     func clearDiscovered() async {
-        await queue(["clear"], failure: "Falha ao limpar os repositórios encontrados", reload: true)
+        await queue(["clear"], failure: .clear, reload: true)
     }
 
     // MARK: New worktrees
@@ -1150,7 +1217,7 @@ final class Store: ObservableObject {
 
     // Opens the usual consolidation confirmation. Nothing changes until the
     // user confirms there, and cancelling it keeps the offer: it goes away only
-    // when a consolidation of the repository has run, or on Dispensar.
+    // when a consolidation of the repository has run, or on Dismiss.
     func acceptOffer(_ offer: WorktreeOffer) {
         guard busy == nil, let repo = repos.first(where: { $0.id == offer.repo }) else { return }
         panel = .confirm([repo])
@@ -1161,20 +1228,19 @@ final class Store: ObservableObject {
     func changeHooks(_ repo: Repo, _ action: HookAction) async {
         guard busy == nil else { return }
         hookActivity = nil
-        let verb = switch action {
-        case .install: "Instalando"
-        case .remove: "Removendo"
-        case .status: "Verificando"
+        busy = switch action {
+        case .install: String(localized: "Installing hooks for \(repo.name)…")
+        case .remove: String(localized: "Removing hooks from \(repo.name)…")
+        case .status: String(localized: "Checking hooks for \(repo.name)…")
         }
-        busy = "\(verb) hooks de \(repo.name)…"
         defer { busy = nil }
         do {
             let response = try await native.run(["hooks", action.rawValue, repo.path])
             guard response.id == repo.id, let i = repos.firstIndex(where: { $0.id == repo.id }) else {
-                throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
+                throw Failure.changed
             }
             repos[i].adoptCoverage(from: response)
-            hookActivity = "\(repo.name) · Hooks · \(response.hooks.label)"
+            hookActivity = String(localized: "\(repo.name) · Hooks · \(response.hooks.label)")
             errors[repo.path] = nil
         } catch { errors[repo.path] = error.localizedDescription }
     }
@@ -1214,7 +1280,7 @@ final class Store: ObservableObject {
         var replacements = 0
         var reviewed = 0
         var failures = 0
-        let subject = list.count == 1 ? list[0].name : "\(list.count) repositórios"
+        let subject = list.count == 1 ? list[0].name : String(localized: "\(list.count) repositories")
         // A user cancel (token) and a cancelled Swift Task end a scan batch the
         // same way. A consolidation batch has no token and always runs to the end.
         func stopped() -> Bool { token?.isCancelled == true || (token != nil && Task.isCancelled) }
@@ -1222,8 +1288,13 @@ final class Store: ObservableObject {
             if stopped() { cancelledRepo = repo; break }
             progress = nil
             activeRepo = repo.id
-            let position = list.count > 1 ? " · Repositório \(index + 1) de \(list.count)" : ""
-            busy = (dedup ? "Deduplicando " : "Analisando ") + repo.name + position
+            let (n, total) = (index + 1, list.count)
+            busy = switch (dedup, total > 1) {
+            case (true, true): String(localized: "Deduplicating \(repo.name) · Repository \(n) of \(total)")
+            case (true, false): String(localized: "Deduplicating \(repo.name)")
+            case (false, true): String(localized: "Analyzing \(repo.name) · Repository \(n) of \(total)")
+            case (false, false): String(localized: "Analyzing \(repo.name)")
+            }
             events[repo.id] = repo.event
             replacement = nil
             do {
@@ -1238,7 +1309,7 @@ final class Store: ObservableObject {
                 // A result that finished after the cancel request is discarded.
                 if stopped() { cancelledRepo = repo; break }
                 guard let i = repos.firstIndex(where: { $0.id == response.id }) else {
-                    throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
+                    throw Failure.changed
                 }
                 // Offline consolidation does not report the global coverage.
                 var updated = response
@@ -1261,11 +1332,13 @@ final class Store: ObservableObject {
                 }
                 lastScan[repo.id] = nil
                 if dedup {
-                    let title = progress?.pass == "verify" ? "Falha na verificação final" : "Deduplicação interrompida"
+                    let title = progress?.pass == "verify"
+                        ? String(localized: "Final check failed · \(repo.name)")
+                        : String(localized: "Deduplication interrupted · \(repo.name)")
                     let confirmed = replacements + (replacement?.replaced ?? 0)
-                    let summary = confirmed == 1 ? "1 substituição confirmada" : "\(confirmed) substituições confirmadas"
-                    result = Outcome(title: "\(title) · \(repo.name)",
-                                     detail: "\(summary). \(error.localizedDescription)",
+                    result = Outcome(title: title,
+                                     detail: plural("%1$lld replacements confirmed. %2$@", confirmed,
+                                                    error.localizedDescription),
                                      failedPath: repo.path)
                     return
                 }
@@ -1276,24 +1349,23 @@ final class Store: ObservableObject {
                 events[id] = marker
             }
             let time = Date().formatted(date: .omitted, time: .standard)
-            lastActivity = "Análise cancelada · \(cancelledRepo.name) · \(time)"
+            lastActivity = String(localized: "Analysis canceled · \(cancelledRepo.name) · \(time)")
             lastActivityCancelled = true
             return
         }
         if dedup {
             let seconds = Int(Date().timeIntervalSince(started))
-            let duration = seconds < 1 ? "menos de 1 s" : "\(seconds) s"
-            let summary = replacements == 0 ? "Nenhum arquivo substituído" :
-                (replacements == 1 ? "1 arquivo substituído" : "\(replacements) arquivos substituídos")
-            let skipped = reviewed - replacements
-            let unchanged = skipped == 1 ? "1 ignorado" : "\(skipped) ignorados"
-            result = Outcome(title: "Deduplicação concluída · \(subject)",
-                             detail: "\(summary) · \(unchanged) · Tempo total de \(duration)")
+            let duration = seconds < 1 ? String(localized: "less than 1 s") : String(localized: "\(seconds) s")
+            let summary = plural("%lld files replaced", replacements)
+            let unchanged = plural("%lld skipped", reviewed - replacements)
+            result = Outcome(title: String(localized: "Deduplication complete · \(subject)"),
+                             detail: String(localized: "\(summary) · \(unchanged) · Total time: \(duration)"))
             return
         }
         let time = Date().formatted(date: .omitted, time: .standard)
-        lastActivity = failures == 0 ? "Análise concluída · \(subject) · \(time)" :
-            "Falha na análise de \(failures) de \(list.count) · \(time)"
+        lastActivity = failures == 0
+            ? String(localized: "Analysis complete · \(subject) · \(time)")
+            : String(localized: "Analysis failed for \(failures) of \(list.count) · \(time)")
     }
 
     func checkEvents() async {
