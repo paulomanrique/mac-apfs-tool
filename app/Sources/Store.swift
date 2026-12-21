@@ -34,6 +34,29 @@ enum Hooks: String, Decodable {
     }
 }
 
+// How the global Git hook covers a repository. An unrecognised value from a
+// newer CLI decodes as `.unknown`.
+enum Coverage: String, Decodable {
+    case covered, excluded, userDisabled = "user-disabled", partial, off, stale, unknown
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: value) ?? .unknown
+    }
+
+    var label: String {
+        switch self {
+        case .covered: "Coberto pelo hook global"
+        case .excluded: "Excluído do hook global"
+        case .userDisabled: "Desativado na configuração do repositório"
+        case .partial: "Cobertura parcial nas worktrees"
+        case .off: "Fora do hook global"
+        case .stale: "Hook global precisa de reparo"
+        case .unknown: "Cobertura desconhecida"
+        }
+    }
+}
+
 struct Repo: Decodable, Identifiable {
     let common: String
     let signal: String
@@ -45,6 +68,8 @@ struct Repo: Decodable, Identifiable {
     // Files or directories the read-only scan could not analyse. Older CLI
     // versions do not report it.
     var omitted: Int = 0
+    // Global hook coverage. Absent from older CLI versions and from dedup output.
+    var global: Coverage?
     var id: String { common }
     var path: String { trees[0].path }
     var name: String { (path as NSString).lastPathComponent }
@@ -55,7 +80,7 @@ struct Repo: Decodable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case common, signal, scope, hooks, trees, missing, replaced, omitted
+        case common, signal, scope, hooks, trees, missing, replaced, omitted, global
     }
 
     init(from decoder: Decoder) throws {
@@ -68,7 +93,92 @@ struct Repo: Decodable, Identifiable {
         missing = try c.decode([String].self, forKey: .missing)
         replaced = try c.decode(Int.self, forKey: .replaced)
         omitted = try c.decodeIfPresent(Int.self, forKey: .omitted) ?? 0
+        global = try c.decodeIfPresent(Coverage.self, forKey: .global)
     }
+}
+
+// Output of `hooks global status|install|remove|repair`.
+struct GlobalHook: Decodable, Equatable, Sendable {
+    enum State: String, Decodable, Sendable {
+        case unsupported, missing, installed, stale, disabled, conflict, other
+
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer().decode(String.self)
+            self = Self(rawValue: value) ?? .other
+        }
+    }
+
+    var state: State
+    var reasons: [String] = []
+    var destination: String = ""
+    var destinationTarget: String?
+    var fragment: String = ""
+    var gitPath: String?
+    var gitVersion: String?
+    var executable: String = ""
+
+    // Commands that need the hook installed may track repositories.
+    var tracks: Bool { [.installed, .stale, .disabled].contains(state) }
+
+    enum CodingKeys: String, CodingKey {
+        case state, reasons, destination, destinationTarget, fragment, gitPath, gitVersion, executable
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = try c.decode(State.self, forKey: .state)
+        reasons = try c.decodeIfPresent([String].self, forKey: .reasons) ?? []
+        destination = try c.decodeIfPresent(String.self, forKey: .destination) ?? ""
+        destinationTarget = try c.decodeIfPresent(String.self, forKey: .destinationTarget)
+        fragment = try c.decodeIfPresent(String.self, forKey: .fragment) ?? ""
+        gitPath = try c.decodeIfPresent(String.self, forKey: .gitPath)
+        gitVersion = try c.decodeIfPresent(String.self, forKey: .gitVersion)
+        executable = try c.decodeIfPresent(String.self, forKey: .executable) ?? ""
+    }
+}
+
+// A repository the global hook saw that the app does not track yet.
+struct Discovery: Identifiable, Equatable, Sendable {
+    let root: String
+    let common: String
+    var id: String { common }
+}
+
+// Output of `hooks discovered list|clear|drop`. Records whose paths are not
+// UTF-8 (only `*_b64` fields) cannot be shown and are skipped.
+struct DiscoveryList: Decodable, Sendable {
+    let items: [Discovery]
+
+    private struct Record: Decodable {
+        let root: String?
+        let common: String?
+    }
+
+    enum CodingKeys: String, CodingKey { case discovered }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = try c.decode([Record].self, forKey: .discovered).compactMap {
+            guard let root = $0.root, let common = $0.common, !root.isEmpty, !common.isEmpty else { return nil }
+            return Discovery(root: root, common: common)
+        }
+    }
+}
+
+// New worktrees of a repository that could share files with the others.
+struct WorktreeOffer: Identifiable, Equatable {
+    let repo: String
+    var paths: [String]
+    var id: String { repo }
+    var names: String { paths.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") }
+}
+
+// Path identity for comparing what the CLI, Git and the app each reported.
+// realpath keeps /private/var intact; a path that does not exist is only normalised.
+func canonicalPath(_ path: String) -> String {
+    var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+    if realpath(path, &buffer) != nil { return String(cString: buffer) }
+    return URL(fileURLWithPath: path).standardizedFileURL.path
 }
 
 extension JSONDecoder {
@@ -261,7 +371,13 @@ private struct Reader: @unchecked Sendable {
 
 actor Native {
     private let tool: URL
-    init(tool: URL) { self.tool = tool }
+    // Extra variables for the child. Only tests set it, to keep every call that
+    // touches Git configuration or the app data directory away from the real ones.
+    private let environment: [String: String]
+    init(tool: URL, environment: [String: String] = [:]) {
+        self.tool = tool
+        self.environment = environment
+    }
 
     // Only a run given a token can be interrupted: cancelling the token or the
     // calling Task terminates the child, and `run` then throws ScanCancelled
@@ -271,15 +387,25 @@ actor Native {
     // has exited and the reader has finished.
     func run(_ arguments: [String], cancel: CancelToken? = nil,
              progress: (@MainActor @Sendable (ScanProgress) -> Void)? = nil) async throws -> Repo {
+        let repo = try await request(arguments, as: Repo.self, cancel: cancel, progress: progress)
+        guard !repo.trees.isEmpty else { throw Failure(text: "Nenhuma worktree disponível.") }
+        return repo
+    }
+
+    // The same child handling for commands whose JSON is not a repository
+    // (global hook status, discovery queue).
+    func request<T: Decodable & Sendable>(_ arguments: [String], as type: T.Type = T.self,
+                                          cancel: CancelToken? = nil,
+                                          progress: (@MainActor @Sendable (ScanProgress) -> Void)? = nil) async throws -> T {
         guard let token = cancel else {
             // An unstructured Task does not inherit the caller's cancellation,
             // which would otherwise end the output stream early and lose the
             // child's report.
-            return try await Task { try await self.execute(arguments, token: nil, progress: progress) }.value
+            return try await Task { try await self.execute(arguments, as: type, token: nil, progress: progress) }.value
         }
         if token.isCancelled || Task.isCancelled { throw ScanCancelled() }
         return try await withTaskCancellationHandler {
-            try await execute(arguments, token: token, progress: progress)
+            try await execute(arguments, as: type, token: token, progress: progress)
         } onCancel: {
             token.cancel()
         }
@@ -294,8 +420,8 @@ actor Native {
         }
     }
 
-    private func execute(_ arguments: [String], token: CancelToken?,
-                         progress: (@MainActor @Sendable (ScanProgress) -> Void)?) async throws -> Repo {
+    private func execute<T: Decodable & Sendable>(_ arguments: [String], as type: T.Type, token: CancelToken?,
+                         progress: (@MainActor @Sendable (ScanProgress) -> Void)?) async throws -> T {
         let process = Process()
         process.executableURL = tool
         process.arguments = arguments
@@ -303,10 +429,11 @@ actor Native {
         process.standardOutput = output
         process.standardError = output
         process.standardInput = FileHandle.nullDevice
-        if progress != nil {
-            var environment = ProcessInfo.processInfo.environment
-            environment["MAC_APFS_TOOL_PROGRESS"] = "1"
-            process.environment = environment
+        if progress != nil || !environment.isEmpty {
+            var variables = ProcessInfo.processInfo.environment
+            variables.merge(environment) { _, new in new }
+            if progress != nil { variables["MAC_APFS_TOOL_PROGRESS"] = "1" }
+            process.environment = variables
         }
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in exited.signal() }
@@ -325,7 +452,7 @@ actor Native {
         let decoder = JSONDecoder.tool
         let prefix = Data("mac-apfs-tool-progress ".utf8)
         var diagnostics = Data()   // last 4 KiB of other output; the CLI prints its error last
-        var response: Repo?
+        var response: T?
         var status: Int32 = -1
         for await item in lines {
             switch item {
@@ -334,7 +461,7 @@ actor Native {
                 if line.starts(with: prefix),
                    let event = try? decoder.decode(ScanProgress.self, from: line.dropFirst(prefix.count)) {
                     await progress?(event)
-                } else if let value = try? decoder.decode(Repo.self, from: line) {
+                } else if let value = try? decoder.decode(T.self, from: line) {
                     response = value
                 } else {
                     diagnostics.append(line)
@@ -349,12 +476,11 @@ actor Native {
         // running. Wait for the reader to see the pipe close and the exit.
         await Self.join(finished)
         if let token, token.isCancelled || Task.isCancelled { throw ScanCancelled() }
-        guard status == 0, let repo = response else {
+        guard status == 0, let value = response else {
             let message = String(decoding: diagnostics, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw Failure(text: message.isEmpty ? "O processo terminou sem relatório (código \(status))." : message)
         }
-        guard !repo.trees.isEmpty else { throw Failure(text: "Nenhuma worktree disponível.") }
-        return repo
+        return value
     }
 }
 
@@ -390,16 +516,33 @@ final class Store: ObservableObject {
     @Published var deduplicating = false
     @Published var lastScan: [String: Date] = [:]
     private var events: [String: Date] = [:]
+    // Global Git hook. A failed status is an error, never "missing"; a failed
+    // action keeps the last known status and reports its error here too.
+    @Published var globalHook: GlobalHook?
+    @Published var globalError: String?
+    @Published var discovered: [Discovery] = []
+    @Published private(set) var ignored: [String]
+    @Published var offers: [WorktreeOffer] = []
+    // Tests that render fixed state turn this off so the Setup panel does not
+    // replace it with what the CLI reports.
+    var autoloadSetup = true
+    private var globalGeneration = 0
     private let native: Native
     private let defaults: UserDefaults
     private var paths: [String] {
         get { defaults.stringArray(forKey: "repositories") ?? [] }
         set { defaults.set(newValue, forKey: "repositories") }
     }
+    // Worktree paths already seen for each repository (by common directory).
+    private var knownTrees: [String: [String]] {
+        get { defaults.dictionary(forKey: "knownWorktrees") as? [String: [String]] ?? [:] }
+        set { defaults.set(newValue, forKey: "knownWorktrees") }
+    }
 
     init(native: Native, defaults: UserDefaults = .standard) {
         self.native = native
         self.defaults = defaults
+        ignored = defaults.stringArray(forKey: "ignoredDiscoveries") ?? []
     }
 
     var visible: [Repo] { repos.filter { selected == nil || $0.id == selected } }
@@ -412,7 +555,32 @@ final class Store: ObservableObject {
 
     func start() async {
         if paths.isEmpty { panel = .welcome }
-        else { await add(paths); await refresh(repos) }
+        else {
+            // The status decides whether add() tracks each repository.
+            await loadGlobal()
+            await add(paths)
+            await loadDiscovered()
+            await refresh(repos)
+        }
+    }
+
+    // Discoveries the app has not dealt with: neither a tracked repository nor
+    // one the user chose to ignore.
+    var visibleDiscoveries: [Discovery] {
+        Self.filter(discovered, repos: repos, ignored: ignored)
+    }
+
+    static func filter(_ list: [Discovery], repos: [Repo], ignored: [String]) -> [Discovery] {
+        let hidden = Set((repos.map(\.common) + ignored).map(canonicalPath))
+        return list.filter { !hidden.contains(canonicalPath($0.common)) }
+    }
+
+    var visibleOffers: [(repo: Repo, offer: WorktreeOffer)] {
+        offers.compactMap { offer in
+            guard let repo = repos.first(where: { $0.id == offer.repo }),
+                  selected == nil || selected == repo.id else { return nil }
+            return (repo, offer)
+        }
     }
 
     func pick() async {
@@ -433,9 +601,20 @@ final class Store: ObservableObject {
         for path in candidates {
             busy = "Localizando worktrees de \((path as NSString).lastPathComponent)…"
             do {
-                let repo = try await native.run(["repo", "inspect", path])
+                var repo = try await native.run(["repo", "inspect", path])
                 errors[path] = nil
-                if !repos.contains(where: { $0.id == repo.id }) { repos.append(repo) }
+                // With the global hook in place, a new repository gets its marker
+                // (an excluded or user-disabled one must not get it back).
+                if globalHook?.tracks == true, repo.global != .excluded, repo.global != .userDisabled {
+                    busy = "Registrando \(repo.name) no hook global…"
+                    do { repo = try await tracked(repo) }
+                    catch { errors[repo.path] = error.localizedDescription }
+                }
+                if let i = repos.firstIndex(where: { $0.id == repo.id }) {
+                    repos[i].hooks = repo.hooks
+                    repos[i].global = repo.global ?? repos[i].global
+                } else { repos.append(repo) }
+                reconcileWorktrees(repo)
                 if path != repo.path { paths.removeAll { $0 == path } }
                 if !paths.contains(repo.path) { paths.append(repo.path) }
             } catch { errors[path] = error.localizedDescription }
@@ -443,15 +622,238 @@ final class Store: ObservableObject {
         selected = nil
     }
 
-    func forget(_ path: String) {
+    // `hooks track` answers with the repository, now with its coverage.
+    private func tracked(_ repo: Repo) async throws -> Repo {
+        let response = try await native.run(["hooks", "track", repo.path])
+        guard response.id == repo.id else {
+            throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
+        }
+        var updated = repo
+        updated.hooks = response.hooks
+        updated.global = response.global ?? repo.global
+        return updated
+    }
+
+    private func apply(_ response: Repo, to repo: Repo) throws {
+        guard response.id == repo.id, let i = repos.firstIndex(where: { $0.id == repo.id }) else {
+            throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
+        }
+        repos[i].hooks = response.hooks
+        repos[i].global = response.global ?? repos[i].global
+    }
+
+    // Forgetting keeps files and hooks. The marker is removed in the background
+    // (best effort; the CLI keeps it when local hooks still use it), and the
+    // repository is remembered as ignored so discovery does not offer it again.
+    @discardableResult
+    func forget(_ path: String) -> Task<Void, Never>? {
+        var untrack: Task<Void, Never>?
         if let repo = repos.first(where: { $0.path == path }) {
             if selected == repo.id { selected = nil }
             events[repo.id] = nil
             lastScan[repo.id] = nil
             repos.removeAll { $0.id == repo.id }
+            offers.removeAll { $0.repo == repo.id }
+            knownTrees[repo.id] = nil
+            remember(repo.common)
+            let native = native
+            untrack = Task { _ = try? await native.run(["hooks", "untrack", repo.path]) }
         }
         paths.removeAll { $0 == path }
         errors[path] = nil
+        return untrack
+    }
+
+    // MARK: Global Git hook
+
+    // The status of the global hook. Several callers may overlap (launch, panel
+    // appearing, an action finishing): only the newest answer is applied.
+    func loadGlobal() async {
+        globalGeneration += 1
+        let generation = globalGeneration
+        do {
+            let status = try await native.request(["hooks", "global", "status"], as: GlobalHook.self)
+            guard generation == globalGeneration else { return }
+            globalHook = status
+            globalError = nil
+        } catch {
+            guard generation == globalGeneration else { return }
+            globalHook = nil
+            globalError = error.localizedDescription
+        }
+    }
+
+    func loadDiscovered() async {
+        if let list = try? await native.request(["hooks", "discovered", "list"], as: DiscoveryList.self) {
+            discovered = list.items
+        }
+    }
+
+    // Status and discovery, as the Setup panel shows them.
+    func loadSetup() async {
+        guard busy == nil else { return }
+        await loadGlobal()
+        await loadDiscovered()
+    }
+
+    enum GlobalAction: String { case install, remove, repair }
+
+    func installGlobal() async { await changeGlobal(.install) }
+    func removeGlobal() async { await changeGlobal(.remove) }
+    func repairGlobal() async { await changeGlobal(.repair) }
+
+    private func changeGlobal(_ action: GlobalAction) async {
+        guard busy == nil else { return }
+        guard let status = globalHook else {
+            globalError = "Verifique o estado do hook global antes de alterá-lo."
+            return
+        }
+        hookActivity = nil
+        let verb = switch action {
+        case .install: "Ativando"
+        case .remove: "Removendo"
+        case .repair: "Reparando"
+        }
+        busy = "\(verb) o hook global do Git…"
+        defer { busy = nil }
+        globalGeneration += 1   // an older status must not replace this result
+        var failures = 0
+        var failure: String?
+        do {
+            // The CLI refuses when the destination changed since this status.
+            let arguments = action == .repair ? ["hooks", "global", "repair"]
+                : ["hooks", "global", action.rawValue, "--destination", status.destination]
+            globalHook = try await native.request(arguments, as: GlobalHook.self)
+            globalError = nil
+            for repo in repos {
+                guard let i = repos.firstIndex(where: { $0.id == repo.id }) else { continue }
+                do {
+                    switch action {
+                    case .install:
+                        guard repo.global != .excluded, repo.global != .userDisabled else { continue }
+                        busy = "Registrando \(repo.name) no hook global…"
+                        repos[i] = try await tracked(repos[i])
+                    case .remove, .repair:
+                        // Removal leaves the markers. Read the coverage again.
+                        busy = "Verificando \(repo.name)…"
+                        try apply(try await native.run(["hooks", "status", repo.path]), to: repo)
+                    }
+                    errors[repo.path] = nil
+                } catch {
+                    failures += 1
+                    errors[repo.path] = error.localizedDescription
+                }
+            }
+        } catch {
+            failure = error.localizedDescription
+        }
+        await loadGlobal()
+        await loadDiscovered()
+        if let failure {
+            globalError = failure
+            return
+        }
+        let done = switch action {
+        case .install: "Hook global ativado"
+        case .remove: "Hook global removido"
+        case .repair: "Hook global reparado"
+        }
+        let tail = failures == 0 ? "" : failures == 1 ? " · 1 repositório com falha" : " · \(failures) repositórios com falha"
+        hookActivity = done + tail
+    }
+
+    func exclude(_ repo: Repo) async { await setExcluded(repo, true) }
+    func include(_ repo: Repo) async { await setExcluded(repo, false) }
+
+    private func setExcluded(_ repo: Repo, _ excluded: Bool) async {
+        guard busy == nil else { return }
+        hookActivity = nil
+        busy = (excluded ? "Excluindo " : "Incluindo ") + repo.name + (excluded ? " do" : " no") + " hook global…"
+        defer { busy = nil }
+        do {
+            let response = try await native.run(["hooks", excluded ? "exclude" : "include", repo.path])
+            try apply(response, to: repo)
+            hookActivity = "\(repo.name) · Hook global · \((response.global ?? .unknown).label)"
+            errors[repo.path] = nil
+        } catch { errors[repo.path] = error.localizedDescription }
+    }
+
+    // MARK: Discovery
+
+    private func remember(_ common: String) {
+        guard !ignored.contains(where: { canonicalPath($0) == canonicalPath(common) }) else { return }
+        ignored.append(common)
+        defaults.set(ignored, forKey: "ignoredDiscoveries")
+    }
+
+    func showIgnored() {
+        ignored = []
+        defaults.removeObject(forKey: "ignoredDiscoveries")
+    }
+
+    private func drop(_ item: Discovery) async {
+        if let list = try? await native.request(["hooks", "discovered", "drop", item.common], as: DiscoveryList.self) {
+            discovered = list.items
+        } else { await loadDiscovered() }
+    }
+
+    func adopt(_ item: Discovery) async {
+        guard busy == nil else { return }
+        await add([item.root])
+        // Keep the record when the folder could not be added.
+        if errors[item.root] == nil, repos.contains(where: { canonicalPath($0.common) == canonicalPath(item.common) }) {
+            await drop(item)
+        }
+    }
+
+    func ignore(_ item: Discovery) async {
+        remember(item.common)
+        await drop(item)
+    }
+
+    func clearDiscovered() async {
+        if let list = try? await native.request(["hooks", "discovered", "clear"], as: DiscoveryList.self) {
+            discovered = list.items
+        } else { await loadDiscovered() }
+    }
+
+    // MARK: New worktrees
+
+    // Compares a repository's worktrees with the ones seen before. The first
+    // sight only records them. A later, measured result with new worktrees and
+    // duplicate bytes becomes an offer; the new paths stay unseen until the
+    // offer is dismissed or consolidation leaves nothing to share.
+    func reconcileWorktrees(_ repo: Repo) {
+        let current = Set(repo.trees.map(\.path))
+        guard var known = knownTrees[repo.id].map(Set.init) else {
+            knownTrees[repo.id] = current.sorted()
+            return
+        }
+        guard repo.measured else { return }
+        let fresh = current.subtracting(known)
+        if fresh.isEmpty {
+            offers.removeAll { $0.repo == repo.id }
+        } else if repo.totals.potential > 0 {
+            let offer = WorktreeOffer(repo: repo.id, paths: fresh.sorted())
+            if let i = offers.firstIndex(where: { $0.repo == repo.id }) { offers[i] = offer } else { offers.append(offer) }
+        } else {
+            known.formUnion(fresh)
+            knownTrees[repo.id] = known.sorted()
+            offers.removeAll { $0.repo == repo.id }
+        }
+    }
+
+    func dismissOffer(_ offer: WorktreeOffer) {
+        knownTrees[offer.repo] = Set(knownTrees[offer.repo] ?? []).union(offer.paths).sorted()
+        offers.removeAll { $0.repo == offer.repo }
+    }
+
+    // Opens the usual consolidation confirmation. Nothing changes until the
+    // user confirms there.
+    func acceptOffer(_ offer: WorktreeOffer) {
+        guard busy == nil, let repo = repos.first(where: { $0.id == offer.repo }) else { return }
+        offers.removeAll { $0.repo == offer.repo }
+        panel = .confirm([repo])
     }
 
     enum HookAction: String { case install, remove, status }
@@ -472,6 +874,7 @@ final class Store: ObservableObject {
                 throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
             }
             repos[i].hooks = response.hooks
+            repos[i].global = response.global ?? repos[i].global
             hookActivity = "\(repo.name) · Hooks · \(response.hooks.label)"
             errors[repo.path] = nil
         } catch { errors[repo.path] = error.localizedDescription }
@@ -538,7 +941,11 @@ final class Store: ObservableObject {
                 guard let i = repos.firstIndex(where: { $0.id == response.id }) else {
                     throw Failure(text: "O repositório mudou. Remova e adicione a pasta novamente.")
                 }
+                // Offline consolidation does not report the global coverage.
+                let coverage = response.global ?? repos[i].global
                 repos[i] = response
+                repos[i].global = coverage
+                reconcileWorktrees(response)
                 lastScan[repo.id] = Date()
                 replacements += response.replaced
                 reviewed += replacement?.reviewed ?? response.replaced

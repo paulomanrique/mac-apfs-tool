@@ -39,14 +39,19 @@ compression and long-running services. Measure both latency and sharing.
   checkout or merge. Preserve compatibility with previously managed hooks
   without silently rewriting user configuration.
 
-## Planned Git integration
+## Git integration
 
-The current installer is per repository. The intended next step is a single
-opt-in installation in the wizard and settings, with status, removal, exclusions
-and discovery of repositories encountered through Git. A local Git 2.54
-experiment confirmed named hooks can coexist with repository scripts.
-Feature-detect support, avoid taking over `core.hooksPath`, and test with
-isolated Git configuration. Keep existing clients working when unavailable.
+Hooks come per repository or as one opt-in global hook (`src/global.rs`): an
+app-owned fragment registered with a single exact `include.path` in the global
+Git config. Publish the fragment before registering it and unregister before
+deleting it. Decide ownership by key origin, pin the write destination shown to
+the user, and preserve user keys and exclusions. The global hook never spawns
+Git, never creates markers, prints nothing and always exits 0 within a short
+budget. Sharing a new worktree's files happens later through the app's offer,
+which runs the offline consolidation; never inside a hook. Feature-detect named
+hooks, avoid taking over `core.hooksPath`, and test with isolated `HOME`,
+`GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` and `MAC_APFS_TOOL_DATA_DIR`. Keep
+existing clients working when unavailable.
 
 ## Verification
 

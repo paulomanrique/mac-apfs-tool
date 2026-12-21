@@ -1,9 +1,172 @@
 import SwiftUI
 
+extension Coverage {
+    var symbol: String {
+        switch self {
+        case .covered: "checkmark.circle"
+        case .excluded: "minus.circle"
+        case .userDisabled: "exclamationmark.triangle"
+        case .partial: "circle.lefthalf.filled"
+        case .off: "circle.dashed"
+        case .stale: "wrench.and.screwdriver"
+        case .unknown: "questionmark.circle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .covered: .aqua
+        case .excluded, .unknown: .muted
+        case .userDisabled, .partial, .off, .stale: .amber
+        }
+    }
+}
+
+// The opt-in global hook: state, what installing writes, and its actions.
+struct GlobalHookCard: View {
+    @ObservedObject var store: Store
+    let wizard: Bool
+
+    private var stateText: (text: String, tint: Color) {
+        guard let hook = store.globalHook else {
+            return store.globalError == nil ? ("Verificando…", .muted) : ("Não foi possível verificar", .amber)
+        }
+        switch hook.state {
+        case .installed: return ("Ativo em todos os repositórios", .aqua)
+        case .missing: return ("Desativado", .muted)
+        case .stale: return ("Reparo necessário", .amber)
+        case .disabled: return ("Desativado na sua configuração do Git", .amber)
+        case .conflict: return ("Configuração existente preservada", .amber)
+        case .unsupported: return ("Indisponível nesta versão do Git", .amber)
+        case .other: return ("Estado desconhecido", .amber)
+        }
+    }
+
+    private var body_: String? {
+        switch store.globalHook?.state {
+        case .missing:
+            "Um único hook avisa o mac-apfs-tool sobre checkouts, merges e novas worktrees em qualquer repositório, inclusive as criadas por outras ferramentas. Ele só sinaliza; nunca altera seus arquivos. Repositórios ainda não adicionados ficam listados apenas neste Mac."
+        case .installed:
+            "O Git avisa o mac-apfs-tool sobre checkouts, merges e novas worktrees em qualquer repositório. Ele só sinaliza; nunca altera seus arquivos."
+        case .stale:
+            "O arquivo do hook não corresponde a este app ou foi removido. Repare para restaurá-lo."
+        case .disabled:
+            "O hook está instalado, mas hook.mac-apfs-tool.enabled=false na sua configuração do Git o mantém desativado."
+        case .unsupported:
+            "Requer Git com hooks nomeados (2.54 ou mais recente). Use os hooks por repositório abaixo."
+        default: nil
+        }
+    }
+
+    private func line(_ prefix: String, _ path: String) -> some View {
+        HStack(spacing: 4) {
+            if !prefix.isEmpty { Text(prefix).fixedSize() }
+            Text(path).lineLimit(1).truncationMode(.middle).help(path)
+        }.font(.system(size: 11, design: .monospaced)).foregroundStyle(Color.muted)
+    }
+
+    var body: some View {
+        let state = stateText
+        let hook = store.globalHook
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(Color.lilac)
+                Text("Hook global do Git").font(.headline)
+                Spacer(minLength: 8)
+                Text(state.text).font(.callout).foregroundStyle(state.tint)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
+            if let text = body_ {
+                Text(text).font(.callout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            if let hook, hook.state == .unsupported, let version = hook.gitVersion {
+                Text(version).font(.caption).foregroundStyle(Color.muted)
+            }
+            if let hook, hook.state == .conflict {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(hook.reasons.enumerated()), id: \.offset) { _, reason in
+                        Text("• " + reason).lineLimit(3).textSelection(.enabled)
+                    }
+                }.font(.caption).foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
+            }
+            if let hook, hook.state != .unsupported, hook.state != .other, !hook.destination.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    line("Grava uma linha include.path em", hook.destination)
+                    if let target = hook.destinationTarget { line("→", target) }
+                }
+            }
+            if let error = store.globalError {
+                Text(error).font(.caption).foregroundStyle(Color.amber).lineLimit(4)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                switch hook?.state {
+                case .missing:
+                    Button("Ativar para todos os repositórios") { Task { await store.installGlobal() } }
+                        .buttonStyle(ActionStyle(primary: wizard))
+                case .installed, .disabled, .conflict:
+                    Button("Remover") { Task { await store.removeGlobal() } }.buttonStyle(ActionStyle())
+                case .stale:
+                    Button("Reparar") { Task { await store.repairGlobal() } }.buttonStyle(ActionStyle(primary: true))
+                    Button("Remover") { Task { await store.removeGlobal() } }.buttonStyle(ActionStyle())
+                default: EmptyView()
+                }
+                Spacer(minLength: 0)
+                Button { Task { await store.loadSetup() } } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.plain).help("Verificar")
+            }
+        }.padding(14).background(Color.white.opacity(0.055), in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(hook?.state == .installed ? Color.aqua.opacity(0.25) : .clear))
+    }
+}
+
+// Repositories the global hook saw that the app does not track.
+struct DiscoveredSection: View {
+    @ObservedObject var store: Store
+    private let limit = 20
+
+    var body: some View {
+        let items = store.visibleDiscoveries
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Encontrados pelo Git").font(.headline)
+                Spacer()
+                Button("Limpar") { Task { await store.clearDiscovered() } }.buttonStyle(ActionStyle())
+                    .help("Limpar a lista. Os repositórios voltam quando o Git os usar de novo.")
+            }.padding(.top, 6)
+            ForEach(items.prefix(limit)) { item in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "folder.badge.questionmark").foregroundStyle(Color.lilac)
+                        Text((item.root as NSString).lastPathComponent).font(.headline)
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Adicionar") { Task { await store.adopt(item) } }.buttonStyle(ActionStyle())
+                        Button("Ignorar") { Task { await store.ignore(item) } }.buttonStyle(ActionStyle())
+                    }
+                    Text(item.root).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted).help(item.root)
+                }.padding(14).background(Color.white.opacity(0.055), in: .rect(cornerRadius: 12))
+            }
+            if items.count > limit {
+                Text("e mais \(items.count - limit)").font(.caption).foregroundStyle(Color.muted)
+            }
+        }
+    }
+}
+
 struct Setup: View {
     @ObservedObject var store: Store
     let wizard: Bool
-    @LocalState private var second = false
+    @LocalState private var second: Bool
+    // Height of the scrolling list. Only tests pass it, to render all of it.
+    private let listHeight: CGFloat?
+
+    init(store: Store, wizard: Bool, second: Bool = false, listHeight: CGFloat? = nil) {
+        self.store = store
+        self.wizard = wizard
+        self.listHeight = listHeight
+        _second = LocalState(initialValue: second)
+    }
 
     private var folders: Bool { wizard && !second }
     private func finish() {
@@ -21,11 +184,14 @@ struct Setup: View {
             }
             Text(folders
                  ? "Escolha uma ou mais pastas raiz de repositórios Git de confiança. O mac-apfs-tool encontra as worktrees registradas, mesmo fora da pasta principal."
-                 : "Após checkout ou merge, o Git avisa o mac-apfs-tool para atualizar a análise. A instalação é opcional e local a cada repositório. Os hooks nunca substituem seus arquivos.")
+                 : wizard
+                 ? "Recomendado: ative o hook global uma vez. Os hooks por repositório continuam disponíveis."
+                 : "Após checkout ou merge, o Git avisa o mac-apfs-tool para atualizar a análise. A instalação é opcional: global ou por repositório. Os hooks nunca substituem seus arquivos.")
                 .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 10) {
                     Issues(store: store)
+                    if !folders { GlobalHookCard(store: store, wizard: wizard) }
                     ForEach(store.repos) { repo in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -40,30 +206,56 @@ struct Setup: View {
                             }
                             Text(repo.path).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted).help(repo.path)
                             if !folders {
-                                HStack {
-                                    Label(repo.hooks.label, systemImage: repo.hooks == .installed ? "checkmark.circle" : "link")
-                                        .foregroundStyle(repo.hooks == .installed ? Color.aqua : Color.amber)
-                                    Spacer()
-                                    Button {
-                                        Task { await store.changeHooks(repo, .status) }
-                                    } label: { Image(systemName: "arrow.clockwise") }
-                                        .buttonStyle(.plain).help("Verificar hooks")
-                                    if repo.hooks != .custom && repo.hooks != .conflict {
-                                        Button([.installed, .stale].contains(repo.hooks) ? "Remover hooks" : "Instalar hooks") {
-                                            Task { await store.changeHooks(repo, [.installed, .stale].contains(repo.hooks) ? .remove : .install) }
-                                        }.buttonStyle(ActionStyle())
+                                let global = store.globalHook?.tracks == true
+                                let coverage = repo.global ?? .unknown
+                                if global {
+                                    HStack {
+                                        Label(coverage.label, systemImage: coverage.symbol)
+                                            .foregroundStyle(coverage.tint).lineLimit(1)
+                                        Spacer()
+                                        if coverage == .covered || coverage == .partial {
+                                            Button("Excluir do hook global") { Task { await store.exclude(repo) } }
+                                                .buttonStyle(ActionStyle())
+                                        } else if coverage == .excluded {
+                                            Button("Incluir") { Task { await store.include(repo) } }
+                                                .buttonStyle(ActionStyle())
+                                        }
+                                    }
+                                }
+                                // Covered repositories need no local scripts; show them only
+                                // when present, so they can still be removed.
+                                if !(global && coverage == .covered && repo.hooks == .missing) {
+                                    HStack {
+                                        Label(global ? "Hooks locais: " + repo.hooks.label.lowercased() : repo.hooks.label,
+                                              systemImage: repo.hooks == .installed ? "checkmark.circle" : "link")
+                                            .foregroundStyle(repo.hooks == .installed ? Color.aqua : global ? Color.muted : Color.amber)
+                                        Spacer()
+                                        Button {
+                                            Task { await store.changeHooks(repo, .status) }
+                                        } label: { Image(systemName: "arrow.clockwise") }
+                                            .buttonStyle(.plain).help("Verificar hooks")
+                                        if repo.hooks != .custom && repo.hooks != .conflict {
+                                            Button([.installed, .stale].contains(repo.hooks) ? "Remover hooks" : "Instalar hooks") {
+                                                Task { await store.changeHooks(repo, [.installed, .stale].contains(repo.hooks) ? .remove : .install) }
+                                            }.buttonStyle(ActionStyle())
+                                        }
                                     }
                                 }
                             }
                         }.padding(14).background(Color.white.opacity(0.055),in:.rect(cornerRadius:12))
                     }
+                    if !folders && !store.visibleDiscoveries.isEmpty { DiscoveredSection(store: store) }
                     if folders || !wizard {
                         Button { Task { await store.pick() } } label: {
                             Label("Selecionar pastas…", systemImage: "folder.badge.plus")
                         }.buttonStyle(ActionStyle(primary: store.repos.isEmpty)).padding(.top, 8)
                     }
+                    if !wizard && !store.ignored.isEmpty {
+                        Button("Mostrar ignorados novamente") { store.showIgnored() }
+                            .buttonStyle(.plain).font(.caption).foregroundStyle(Color.muted)
+                    }
                 }.padding(2).disabled(store.busy != nil)
-            }.frame(height: 228)
+            }.frame(height: listHeight ?? (folders ? 228 : 330))
             if store.busy != nil { ActivityBanner(store: store) }
             else if !folders, let status = store.hookActivity {
                 Text(status).foregroundStyle(Color.aqua).font(.callout).lineLimit(1).truncationMode(.middle)
@@ -85,6 +277,7 @@ struct Setup: View {
             }.disabled(store.busy != nil)
         }.padding(26).frame(width: 560).background(Color.ink).preferredColorScheme(.dark)
             .interactiveDismissDisabled()
+            .task(id: folders) { if !folders && store.autoloadSetup { await store.loadSetup() } }
             .onDisappear { store.hookActivity = nil }
     }
 }

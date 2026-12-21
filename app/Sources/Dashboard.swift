@@ -45,7 +45,7 @@ struct Sidebar: View {
                     Image(systemName: "gearshape").font(.title3)
                     Text("Ajustes e hooks").font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.9)
                     Spacer()
-                    if store.repos.contains(where: { $0.hooks != .installed }) {
+                    if store.repos.contains(where: { $0.hooks != .installed && $0.global != .covered }) {
                         Circle().fill(Color.amber).frame(width: 7, height: 7)
                     }
                 }.padding(11).contentShape(Rectangle())
@@ -104,6 +104,8 @@ struct GroupView: View {
     @ObservedObject var store: Store
     let repo: Repo
     @LocalState private var expanded = true
+    // Local hooks, or the global hook covering every worktree.
+    private var hooked: Bool { repo.hooks == .installed || repo.global == .covered }
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -119,9 +121,11 @@ struct GroupView: View {
                 Spacer(minLength: 0)
                 Text(repo.measured ? bytes(repo.totals.size) : "—").foregroundStyle(Color.muted)
                 Button { store.panel = .settings } label: {
-                    Label(repo.hooks == .installed ? "Hooks ativos" : "Hooks", systemImage: repo.hooks == .installed ? "checkmark.circle" : "link")
-                        .font(.callout).foregroundStyle(repo.hooks == .installed ? Color.aqua : Color.muted)
-                }.buttonStyle(.plain).help(repo.hooks.label).disabled(store.busy != nil)
+                    Label(hooked ? "Hooks ativos" : "Hooks", systemImage: hooked ? "checkmark.circle" : "link")
+                        .font(.callout).foregroundStyle(hooked ? Color.aqua : Color.muted)
+                }.buttonStyle(.plain)
+                    .help(repo.global == .covered && repo.hooks != .installed ? Coverage.covered.label : repo.hooks.label)
+                    .disabled(store.busy != nil)
                 if store.activeRepo == repo.id {
                     Label(store.deduplicating ? "Deduplicando…" : "Analisando…", systemImage: "hourglass")
                         .foregroundStyle(Color.aqua).font(.callout.bold())
@@ -146,6 +150,30 @@ struct GroupView: View {
                 }
             }
         }.padding(.vertical, 6).overlay(alignment: .top) { Color.line.frame(height: 1) }
+    }
+}
+
+// New worktrees whose files could be shared with the others.
+struct OfferCard: View {
+    @ObservedObject var store: Store
+    let repo: Repo
+    let offer: WorktreeOffer
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "square.on.square.dashed").font(.title3).foregroundStyle(Color.aqua)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Nova worktree em \(repo.name): \(offer.names)").font(.headline)
+                    .lineLimit(2).truncationMode(.middle)
+                Text("\(bytes(repo.totals.potential)) em duplicatas podem ser compartilhados com clones APFS.")
+                    .font(.callout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("Compartilhar arquivos…") { store.acceptOffer(offer) }
+                .buttonStyle(ActionStyle(primary: true)).disabled(store.busy != nil)
+            Button("Dispensar") { store.dismissOffer(offer) }.buttonStyle(ActionStyle())
+        }.padding(14).background(Color.aqua.opacity(0.075), in: .rect(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.aqua.opacity(0.25)))
     }
 }
 
@@ -186,6 +214,10 @@ struct Dashboard: View {
                                 .font(.callout).lineLimit(1).truncationMode(.middle)
                         }
                     }
+                }
+                // Pinned above the list (the next offers appear as these are handled).
+                ForEach(store.visibleOffers.prefix(3), id: \.offer.id) { item in
+                    OfferCard(store: store, repo: item.repo, offer: item.offer)
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {

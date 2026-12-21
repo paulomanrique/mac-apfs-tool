@@ -17,9 +17,10 @@ to move it out of the build directory, do that before installing hooks.
 1. Choose one or more trusted Git checkout roots. Selecting any linked worktree
    registers the same repository once. mac-apfs-tool stores the primary paths in local
    app preferences. Separate clones of the same remote remain separate.
-2. Optionally install hooks for each repository. Open **Ajustes e hooks** to
-   verify installation, remove managed hooks, add folders or forget a repository.
-   Forgetting a repository leaves its files and hooks in place.
+2. Optionally enable the [global Git hook](#global-git-hook) once, or install
+   hooks for each repository. Open **Ajustes e hooks** to verify installation,
+   remove managed hooks, add folders or forget a repository. Forgetting a
+   repository leaves its files and hooks in place.
 3. **Analisar worktrees** reads the local files, including untracked and
    Git-ignored files such as dependencies. Use the sidebar to filter results.
    Refresh after edits outside Git or after adding or removing worktrees.
@@ -95,6 +96,57 @@ on launch. There is no background daemon. A failed scan can be retried with
 the refresh button. See the [CLI protocol](../docs/cli.md#repositories-and-git-hooks)
 for hook conflicts and integration with custom hook managers.
 
+## Global Git hook
+
+The **Hook global do Git** card in **Ajustes e hooks** (and in step 2 of the
+first-run wizard, which recommends it) manages the opt-in hook described in
+the [CLI guide](../docs/cli.md#global-git-hook-opt-in). Nothing is installed
+until you press **Ativar para todos os repositórios**. The card shows the
+state the CLI reports, and what the installation writes: one `include.path`
+line in the file `git config --global` writes (a symlink shows its target).
+
+| State | Label | Actions |
+| --- | --- | --- |
+| `installed` | Ativo em todos os repositórios | Remover |
+| `missing` | Desativado | Ativar para todos os repositórios |
+| `stale` | Reparo necessário | Reparar, Remover |
+| `disabled` | Desativado na sua configuração do Git | Remover |
+| `conflict` | Configuração existente preservada | Remover (the CLI explains a refusal) |
+| `unsupported` | Indisponível nesta versão do Git | none (needs Git 2.54 or newer) |
+| status failed | Não foi possível verificar | Verificar |
+
+A failed status is shown as an error, never as "missing". Installing and
+removing pass the destination from the last status, and the CLI refuses when it
+changed. Activating also tracks every added repository (a per-repository
+failure is listed and does not undo the installation). Removing does not
+untrack. Adding a repository while the hook is installed tracks it too, except
+one that is excluded or disabled in its own configuration.
+
+With the hook installed, each repository row shows its coverage (**Coberto pelo
+hook global**, **Excluído**, **Desativado na configuração do repositório**,
+**Cobertura parcial nas worktrees**, **Fora do hook global**) and offers
+**Excluir do hook global** or **Incluir**. The overview shows **Hooks ativos**
+for a repository covered by either kind of hook, and the attention dot in
+the sidebar only for repositories covered by neither. A CLI that does not
+report `global` leaves the coverage unknown.
+
+**Encontrados pelo Git** lists repositories the hook saw that are neither added
+nor ignored: **Adicionar** adds the folder (and removes it from the queue),
+**Ignorar** remembers its common directory in the app preferences
+(`ignoredDiscoveries`) and removes it from the queue, **Limpar** empties the
+queue. **Mostrar ignorados novamente** clears the ignored list. Forgetting a
+repository also ignores it, and asks the CLI to untrack it (best effort).
+Repositories with non-UTF-8 paths are not listed. The queue is kept only on
+this Mac.
+
+The hook only signals. When a refresh finds a worktree the app has not seen
+before in a known repository, and that repository has duplicate bytes, a card
+offers **Compartilhar arquivos…**, which opens the usual consolidation
+confirmation (nothing changes until it is confirmed). **Dispensar** marks the
+new worktrees as seen. The worktrees seen so far are kept per repository in
+`knownWorktrees`; the first time a repository is seen, nothing is offered. A
+new worktree without duplicates is marked as seen quietly.
+
 ## Tests
 
 After building, run `./test.sh`. This compiles a Swift smoke test,
@@ -102,4 +154,15 @@ creates disposable repositories and worktrees, checks saved selections, a
 real checkout event, scoped deduplication and hook removal. It decodes old
 and new progress and report schemas, and uses a fake tool to prove that
 cancelling stops the child process, launches no further repository and keeps
-the previous totals. It then renders the native views to `target/mac-apfs-tool-*.png`. Run `cargo test --release --locked` on APFS for the CLI integration tests.
+the previous totals. It also drives the global hook through the built CLI
+(status, install, stale and repair, track, exclude and include, discovery by a
+real checkout, ignore and adopt, forget, remove), checks discovery filtering
+and the new-worktree offers, and then renders the native views to
+`target/mac-apfs-tool-*.png`, including the `global-*` screens.
+
+Every call to the built CLI in the smoke test runs with `GIT_CONFIG_GLOBAL`,
+`GIT_CONFIG_NOSYSTEM=1`, `HOME`, `XDG_CONFIG_HOME` and `MAC_APFS_TOOL_DATA_DIR`
+pointing into a temporary directory (`Native(tool:environment:)`, used only by
+tests), so the real Git configuration and the real app data are never read or
+written. The screens use fixture paths only. Run `cargo test --release --locked`
+on APFS for the CLI integration tests.
