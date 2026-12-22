@@ -715,6 +715,8 @@ final class Store: ObservableObject {
         set { defaults.set(newValue, forKey: "settledDependencies") }
     }
     private var watch: FolderWatch?
+    // Tests replace it to make the watch fail.
+    var makeWatch = FolderWatch.init
     // When to look at the dependency folders again. An event pushes it back, but
     // never past the periodic look: one busy folder must not hold up the others.
     private(set) var nextLook = Date.distantFuture
@@ -1376,7 +1378,7 @@ final class Store: ObservableObject {
         nextLook = .distantFuture
         periodicLook = .distantFuture
         guard autoShare, !copyFolders.isEmpty else { return }
-        watch = FolderWatch(copyFolders) { [weak self] in self?.dependenciesChanged($0) }
+        watch = makeWatch(copyFolders) { [weak self] in self?.dependenciesChanged($0) }
         periodicLook = Date().addingTimeInterval(1800)
         nextLook = Date().addingTimeInterval(TimeInterval(DependencyPlan.quiet))
     }
@@ -1384,13 +1386,7 @@ final class Store: ObservableObject {
     // An empty set: something changed, but the system could not tell where.
     func dependenciesChanged(_ roots: Set<String>, at now: Date = Date()) {
         guard autoShare else { return }
-        let second = Int(now.timeIntervalSince1970)
-        if roots.isEmpty {
-            folderEvents.since = second
-            folderEvents.dirty.formUnion(settled.keys)
-        }
-        for root in roots { folderEvents.touched[root] = second }
-        folderEvents.dirty.formUnion(roots)
+        folderEvents.record(roots, known: settled.keys, at: Int(now.timeIntervalSince1970))
         nextLook = min(periodicLook, now.addingTimeInterval(TimeInterval(DependencyPlan.quiet)))
     }
 
@@ -1399,6 +1395,9 @@ final class Store: ObservableObject {
     // a failure is shown and waits for the next event or the periodic look.
     func shareDependencies(now: Date = Date()) async {
         guard autoShare, !quitting, busy == nil, panel == nil, now >= nextLook else { return }
+        // Without the events nothing tells whether a folder is quiet. Try to
+        // watch again, which also starts the five minutes again.
+        guard watch != nil else { return startWatching() }
         // Events coalesce and can be missed: look again now and then regardless.
         periodicLook = now.addingTimeInterval(1800)
         nextLook = periodicLook
@@ -1439,7 +1438,8 @@ final class Store: ObservableObject {
                             self.progress = $0
                         }
                         // Someone started changing them during the analysis.
-                        if folderEvents.since != before.since || roots.contains(where: { folderEvents.touched[$0] != before.touched[$0] }) {
+                        if scan.totals.potential > 0 { await watch?.catchUp() }
+                        if !roots.allSatisfy({ folderEvents.unchanged($0, since: before) }) {
                             retry = true
                             continue
                         }
@@ -1473,9 +1473,10 @@ final class Store: ObservableObject {
                             continue
                         }
                         states[root.path] = root.changed
-                        // The events of the exchange itself come later and cost
-                        // one more look, which then finds nothing to share.
-                        folderEvents.dirty.remove(root.path)
+                        // The events of the exchange itself cost one more look,
+                        // which then finds nothing to share. They can't be told
+                        // from an edit.
+                        if folderEvents.unchanged(root.path, since: before) { folderEvents.dirty.remove(root.path) }
                     }
                     settled = states
                 }

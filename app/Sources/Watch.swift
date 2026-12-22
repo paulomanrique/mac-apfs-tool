@@ -31,6 +31,27 @@ enum DependencyPlan {
         // were shared.
         var touched: [String: Int] = [:]
         var dirty: Set<String> = []
+        // Counts events: two in the same second must not look like one.
+        private var losses = 0
+        private var counts: [String: Int] = [:]
+
+        // An empty set: something changed, but the system could not tell where.
+        mutating func record(_ roots: Set<String>, known: some Sequence<String>, at second: Int) {
+            if roots.isEmpty {
+                since = second
+                losses += 1
+                dirty.formUnion(known)
+            }
+            for root in roots {
+                touched[root] = second
+                counts[root, default: 0] += 1
+            }
+            dirty.formUnion(roots)
+        }
+
+        func unchanged(_ root: String, since before: Self) -> Bool {
+            since == before.since && losses == before.losses && counts[root] == before.counts[root]
+        }
     }
 
     static func roots(_ group: FoundDependencies.Group, settled: [String: Int], events: Events = Events(),
@@ -101,6 +122,16 @@ final class FolderWatch {
         guard !parts.contains(".mac-apfs-tool-exchange"),
               let i = parts.firstIndex(where: { $0 == "node_modules" || $0 == "vendor" }) else { return nil }
         return "/" + parts[...i].joined(separator: "/")
+    }
+
+    // Returns once what happened before the call was reported. The system needs
+    // a moment to learn of a change, and holds it back for `latency` unless
+    // asked; the answer then comes through the main queue.
+    @MainActor func catchUp() async {
+        try? await Task.sleep(for: .milliseconds(300))
+        guard let stream else { return }
+        FSEventStreamFlushSync(stream)
+        try? await Task.sleep(for: .milliseconds(200))
     }
 
     func stop() {

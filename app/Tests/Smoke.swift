@@ -1389,6 +1389,15 @@ struct Smoke {
         // Nothing is quiet until it has been watched for long enough.
         precondition(DependencyPlan.roots(all, settled: [:], events: .init(since: now - 299), now: now) == nil)
         precondition(DependencyPlan.roots(all, settled: [:], events: .init(since: now - 300), now: now) == ["/a", "/b"])
+        // Two events in one second are two, and a loss concerns every folder.
+        var events = DependencyPlan.Events()
+        events.record(["/a"], known: [], at: now)
+        let seen = events
+        precondition(events.unchanged("/a", since: seen))
+        events.record(["/a"], known: [], at: now)
+        precondition(!events.unchanged("/a", since: seen) && events.unchanged("/b", since: seen))
+        events.record([], known: ["/b"], at: 0)
+        precondition(!events.unchanged("/b", since: seen) && events.dirty == ["/a", "/b"])
         precondition(FolderWatch.dependencyRoot("/p/web/node_modules/react/node_modules/x/") == "/p/web/node_modules")
         precondition(FolderWatch.dependencyRoot("/p/api/vendor") == "/p/api/vendor" && FolderWatch.dependencyRoot("/p/web/src") == nil)
         precondition(FolderWatch.dependencyRoot("/p/web/node_modules/.mac-apfs-tool-exchange") == nil)
@@ -1470,6 +1479,27 @@ struct Smoke {
         await running.value
         precondition(again.lastActivity == nil && again.busy == nil && !again.deduplicating && again.nextLook == .distantFuture)
         check(await potential() == 180_000, "shared after the switch was turned off")
+        // A folder that can't be watched is never shared.
+        let watching = again.makeWatch
+        again.makeWatch = { _, _ in nil }
+        again.setAutoShare(true)
+        await again.shareDependencies(now: later.addingTimeInterval(8000))
+        again.makeWatch = watching
+        again.setAutoShare(false)
+        check(await potential() == 180_000, "shared without watching")
+        // A write still waiting to be reported is seen before the exchange.
+        FolderWatch.latency = 30
+        again.setAutoShare(true)
+        try await Task.sleep(for: .seconds(1))
+        let late = Task { @MainActor in await again.shareDependencies(now: Date().addingTimeInterval(400)) }
+        check(await waitFor { again.busy?.contains("node_modules") == true }, "the analysis never started")
+        try Data("late".utf8).write(to: dir.appendingPathComponent("extra/node_modules/package0/late.js"))
+        await late.value
+        precondition(again.lastActivity == nil, "shared a folder being changed")
+        again.setAutoShare(false)
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("extra/node_modules/package0/late.js"))
+        FolderWatch.latency = 0.2
+        check(await potential() == 180_000, "shared a folder being changed")
         // The chosen folder replaced by a link is not followed.
         let moved = dir.deletingLastPathComponent().appendingPathComponent(dir.lastPathComponent + "-moved")
         defer { try? FileManager.default.removeItem(at: moved) }
