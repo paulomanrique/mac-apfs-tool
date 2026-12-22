@@ -6,7 +6,7 @@ final class QuitDelegate: NSObject, NSApplicationDelegate {
     weak var store: Store?
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store, store.deduplicating else { return .terminateNow }
+        guard let store, store.beginQuitting() else { return .terminateNow }
         Task {
             await store.finishBeforeQuitting()
             sender.reply(toApplicationShouldTerminate: true)

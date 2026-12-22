@@ -719,8 +719,7 @@ final class Store: ObservableObject {
     // never past the periodic look: one busy folder must not hold up the others.
     private(set) var nextLook = Date.distantFuture
     private var periodicLook = Date.distantFuture
-    // The last file event in each dependency folder, in Unix seconds.
-    private var touched: [String: Int] = [:]
+    private var folderEvents = DependencyPlan.Events()
     // The running automatic look, which turning the switch off stops.
     private var automatic: CancelToken?
     private var quitting = false
@@ -1356,29 +1355,42 @@ final class Store: ObservableObject {
         startWatching()
     }
 
-    // Quitting waits for a running consolidation, never for a scan.
-    func finishBeforeQuitting() async {
+    // Quitting stops a scan at once and waits for a running consolidation.
+    // Returns whether there is one to wait for.
+    func beginQuitting() -> Bool {
         quitting = true
         batch?.cancel()
+        return deduplicating
+    }
+
+    func finishBeforeQuitting() async {
         while deduplicating { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
-    // Also looks once now: folders may have changed while the app was closed.
+    // Also looks once soon: folders may have changed while the app was closed.
+    // Not right away, because an edit in progress shows only in the events.
     private func startWatching() {
         watch?.stop()
         watch = nil
-        touched = [:]
+        folderEvents = DependencyPlan.Events(since: Int(Date().timeIntervalSince1970), dirty: folderEvents.dirty)
         nextLook = .distantFuture
         periodicLook = .distantFuture
         guard autoShare, !copyFolders.isEmpty else { return }
         watch = FolderWatch(copyFolders) { [weak self] in self?.dependenciesChanged($0) }
-        nextLook = Date()
+        periodicLook = Date().addingTimeInterval(1800)
+        nextLook = Date().addingTimeInterval(TimeInterval(DependencyPlan.quiet))
     }
 
     // An empty set: something changed, but the system could not tell where.
     func dependenciesChanged(_ roots: Set<String>, at now: Date = Date()) {
         guard autoShare else { return }
-        for root in roots { touched[root] = Int(now.timeIntervalSince1970) }
+        let second = Int(now.timeIntervalSince1970)
+        if roots.isEmpty {
+            folderEvents.since = second
+            folderEvents.dirty.formUnion(settled.keys)
+        }
+        for root in roots { folderEvents.touched[root] = second }
+        folderEvents.dirty.formUnion(roots)
         nextLook = min(periodicLook, now.addingTimeInterval(TimeInterval(DependencyPlan.quiet)))
     }
 
@@ -1415,19 +1427,19 @@ final class Store: ObservableObject {
             do {
                 let found = try await native.request(["copies", "deps", folder], as: FoundDependencies.self, cancel: token)
                 let moment = Int(now.timeIntervalSince1970)
-                retry = retry || DependencyPlan.waiting(found.groups, settled: settled, touched: touched, now: moment)
+                retry = retry || DependencyPlan.waiting(found.groups, settled: settled, events: folderEvents, now: moment)
                 for group in found.groups {
-                    guard let roots = DependencyPlan.roots(group, settled: settled, touched: touched, now: moment),
+                    guard let roots = DependencyPlan.roots(group, settled: settled, events: folderEvents, now: moment),
                           roots.allSatisfy({ $0.hasPrefix(folder + "/") }) else { continue }
                     let name = CopyTree(path: roots[1], totals: Totals()).name
                     busy = String(localized: "Sharing \(name)")
-                    let events = touched
+                    let before = folderEvents
                     do {
                         let scan = try await native.request(["copies", "scan"] + roots, as: CopyGroup.self, cancel: token) {
                             self.progress = $0
                         }
                         // Someone started changing them during the analysis.
-                        if roots.contains(where: { touched[$0] != events[$0] }) {
+                        if folderEvents.since != before.since || roots.contains(where: { folderEvents.touched[$0] != before.touched[$0] }) {
                             retry = true
                             continue
                         }
@@ -1456,7 +1468,14 @@ final class Store: ObservableObject {
                     let after = try await native.request(["copies", "deps", folder], as: FoundDependencies.self, cancel: token)
                     var states = settled
                     for root in after.groups.flatMap(\.roots) where roots.contains(root.path) {
-                        if root.changed <= finished { states[root.path] = root.changed } else { retry = true }
+                        guard root.changed <= finished else {
+                            retry = true
+                            continue
+                        }
+                        states[root.path] = root.changed
+                        // The events of the exchange itself come later and cost
+                        // one more look, which then finds nothing to share.
+                        folderEvents.dirty.remove(root.path)
                     }
                     settled = states
                 }

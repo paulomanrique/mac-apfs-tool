@@ -22,25 +22,39 @@ struct FoundDependencies: Decodable, Sendable {
 enum DependencyPlan {
     static let quiet = 300
 
-    // `touched` holds the last file event seen in each folder: `changed` alone
-    // misses an edit deep inside a package.
-    static func roots(_ group: FoundDependencies.Group, settled: [String: Int], touched: [String: Int] = [:],
+    // What the file events told: `changed` alone misses an edit deep inside a
+    // package.
+    struct Events: Equatable {
+        // When the watch began, or last lost track: nothing is known before it.
+        var since = 0
+        // The last event in each folder, and the folders with one since they
+        // were shared.
+        var touched: [String: Int] = [:]
+        var dirty: Set<String> = []
+    }
+
+    static func roots(_ group: FoundDependencies.Group, settled: [String: Int], events: Events = Events(),
                       now: Int) -> [String]? {
-        let done = group.roots.filter { settled[$0.path] == $0.changed }
-        let fresh = group.roots.filter { settled[$0.path] != $0.changed && now - last($0, touched) >= quiet }
-        guard let reference = done.first ?? fresh.first else { return nil }
+        let done = group.roots.filter { isDone($0, settled, events) }
+        let fresh = group.roots.filter { !isDone($0, settled, events) && now - last($0, events) >= quiet }
+        guard let reference = done.first ?? fresh.first(where: { settled[$0.path] != nil }) ?? fresh.first
+        else { return nil }
         let targets = fresh.filter { $0.path != reference.path }
         return targets.isEmpty ? nil : [reference.path] + targets.map(\.path)
     }
 
     // A folder still changing now is worth another look later.
-    static func waiting(_ groups: [FoundDependencies.Group], settled: [String: Int], touched: [String: Int] = [:],
+    static func waiting(_ groups: [FoundDependencies.Group], settled: [String: Int], events: Events = Events(),
                         now: Int) -> Bool {
-        groups.contains { $0.roots.contains { settled[$0.path] != $0.changed && now - last($0, touched) < quiet } }
+        groups.contains { $0.roots.contains { !isDone($0, settled, events) && now - last($0, events) < quiet } }
     }
 
-    private static func last(_ root: FoundDependencies.Root, _ touched: [String: Int]) -> Int {
-        max(root.changed, touched[root.path] ?? 0)
+    private static func isDone(_ root: FoundDependencies.Root, _ settled: [String: Int], _ events: Events) -> Bool {
+        settled[root.path] == root.changed && !events.dirty.contains(root.path)
+    }
+
+    private static func last(_ root: FoundDependencies.Root, _ events: Events) -> Int {
+        max(root.changed, events.since, events.touched[root.path] ?? 0)
     }
 }
 
@@ -65,7 +79,7 @@ final class FolderWatch {
             let lost = (0..<count).contains { flags[$0] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 }
             guard lost || !roots.isEmpty else { return }
             let watch = Unmanaged<FolderWatch>.fromOpaque(info).takeUnretainedValue()
-            MainActor.assumeIsolated { watch.changed(roots) }
+            MainActor.assumeIsolated { watch.changed(lost ? [] : roots) }
         }, &context, folders as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), Self.latency, flags)
         guard let stream else { return nil }
         // The callback runs on the main queue, where the stream is also stopped,

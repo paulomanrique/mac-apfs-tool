@@ -1380,8 +1380,15 @@ struct Smoke {
         // One quiet folder alone has nothing to share with.
         precondition(DependencyPlan.roots(group([("/a", 100), ("/c", now)]), settled: [:], now: now) == nil)
         // An edit deep inside a package counts, even with an old `changed`.
-        precondition(DependencyPlan.roots(all, settled: ["/b": 200], touched: ["/a": now - 5], now: now) == nil)
-        precondition(DependencyPlan.waiting([group([("/a", 100)])], settled: [:], touched: ["/a": now - 5], now: now))
+        precondition(DependencyPlan.roots(all, settled: ["/b": 200], events: .init(touched: ["/a": now - 5]), now: now) == nil)
+        precondition(DependencyPlan.waiting([group([("/a", 100)])], settled: [:], events: .init(touched: ["/a": now - 5]), now: now))
+        // Also after it was shared; the folder keeps its place as the reference.
+        let shared = ["/b": 200]
+        precondition(DependencyPlan.roots(all, settled: shared, events: .init(touched: ["/b": 9_000], dirty: ["/b"]), now: now) == ["/b", "/a"])
+        precondition(DependencyPlan.roots(all, settled: shared, events: .init(touched: ["/b": now - 5], dirty: ["/b"]), now: now) == nil)
+        // Nothing is quiet until it has been watched for long enough.
+        precondition(DependencyPlan.roots(all, settled: [:], events: .init(since: now - 299), now: now) == nil)
+        precondition(DependencyPlan.roots(all, settled: [:], events: .init(since: now - 300), now: now) == ["/a", "/b"])
         precondition(FolderWatch.dependencyRoot("/p/web/node_modules/react/node_modules/x/") == "/p/web/node_modules")
         precondition(FolderWatch.dependencyRoot("/p/api/vendor") == "/p/api/vendor" && FolderWatch.dependencyRoot("/p/web/src") == nil)
         precondition(FolderWatch.dependencyRoot("/p/web/node_modules/.mac-apfs-tool-exchange") == nil)
@@ -1438,9 +1445,12 @@ struct Smoke {
         precondition(store.lastActivity == nil)
         store.setAutoShare(false)
         store.setAutoShare(true)
-        try install("site")
+        // After a look the next one is far away, until an event brings it closer.
+        await store.shareDependencies(now: Date().addingTimeInterval(400))
+        precondition(store.lastActivity == nil)
         let before = store.nextLook
-        check(await waitFor(seconds: 25) { store.nextLook > before.addingTimeInterval(60) }, "the new install was not noticed")
+        try install("site")
+        check(await waitFor(seconds: 25) { store.nextLook < before.addingTimeInterval(-60) }, "the new install was not noticed")
         try await Task.sleep(for: .seconds(1))
         await store.shareDependencies(now: later.addingTimeInterval(4000))
         precondition(store.lastActivity?.contains(bytes(180_000)) == true, "\(store.lastActivity ?? "nothing shared") \(store.copyErrors)")

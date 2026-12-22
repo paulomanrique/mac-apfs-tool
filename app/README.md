@@ -209,7 +209,7 @@ cancelling a search keeps the previous results. See
 While the app is open, it then follows the system's file events for the chosen
 folders and shares a new or updated dependency folder after 5 minutes without
 changes, edits inside a package included, with a copy already shared. It also
-looks when the app starts and every 30 minutes. Turning it off stops a look at
+looks 5 minutes after the app starts and every 30 minutes. Turning it off stops a look at
 once; files already being exchanged are finished first, and quitting the app
 waits for them. There is no background service. Project copies are never
 shared without a confirmation.
