@@ -182,6 +182,26 @@ messages! {
         "The worktrees changed. Refresh the analysis before confirming.",
         "As worktrees mudaram. Atualize a análise antes de confirmar.";
 
+    // ------------------------------------------------------------- copies.rs
+    CopiesNeedRoots =>
+        "Choose at least two copy roots.",
+        "Escolha pelo menos duas raízes de cópias.";
+    CopiesCanonicalRoot { path: PathBuf } =>
+        "Use an absolute, canonical UTF-8 path for the copy root: {path:?}",
+        "Use um caminho absoluto, canônico e em UTF-8 para a raiz da cópia: {path:?}";
+    CopiesGitRoot { path: PathBuf } =>
+        "The copy root contains a .git entry: {path:?}",
+        "A raiz da cópia contém uma entrada .git: {path:?}";
+    CopiesStoreRoot { path: PathBuf } =>
+        "Choose a copy root outside version-control storage: {path:?}",
+        "Escolha uma raiz de cópia fora do armazenamento de controle de versão: {path:?}";
+    CopiesOverlap { path: PathBuf, other: PathBuf } =>
+        "Copy roots must be distinct and cannot contain one another: {path:?}, {other:?}",
+        "As raízes das cópias devem ser distintas e não podem conter umas às outras: {path:?}, {other:?}";
+    CopiesChanged =>
+        "The copy roots or their order changed. Run copies scan again before confirming.",
+        "As raízes das cópias ou sua ordem mudaram. Execute copies scan novamente antes de confirmar.";
+
     // ------------------------------------------------------------ worktree.rs
     CommandFailed { command: String, status: String } =>
         "{command} returned {status}",

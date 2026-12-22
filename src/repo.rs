@@ -340,14 +340,15 @@ pub fn run(args: &[OsString]) -> io::Result<()> {
             if scope.to_str() != Some(&repo.scope) {
                 return Err(err(Msg::WorktreesChanged));
             }
-            repo.replaced = scan::repository(&roots, scan::Pass::Prepare)?.replaced;
+            repo.replaced =
+                scan::repository(&roots, scan::Pass::Prepare, scan::Trees::Standard)?.replaced;
         }
         let pass = if expected.is_some() {
             scan::Pass::Verify
         } else {
             scan::Pass::Scan
         };
-        let scanned = scan::repository(&roots, pass)?;
+        let scanned = scan::repository(&roots, pass, scan::Trees::Standard)?;
         repo.omitted = scanned.omitted;
         for (tree, total) in repo.trees.iter_mut().zip(scanned.totals) {
             tree.totals = Some(total);

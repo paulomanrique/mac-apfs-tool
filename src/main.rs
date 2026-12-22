@@ -2,6 +2,8 @@
 #[cfg(target_os = "macos")]
 mod apfs;
 #[cfg(target_os = "macos")]
+mod copies;
+#[cfg(target_os = "macos")]
 mod find;
 #[cfg(target_os = "macos")]
 mod global;
@@ -21,6 +23,9 @@ const USAGE: &str = "Usage on macOS:
   mac-apfs-tool repo inspect|scan REPO
   mac-apfs-tool repo find DIR
   mac-apfs-tool repo dedup --offline REPO SCOPE
+  mac-apfs-tool copies find DIR
+  mac-apfs-tool copies scan ROOT ROOT...
+  mac-apfs-tool copies dedup --offline SCOPE ROOT ROOT...
   mac-apfs-tool hooks status|install|remove REPO
   mac-apfs-tool hooks global status
   mac-apfs-tool hooks global install|remove --destination PATH --target PATH
@@ -31,7 +36,7 @@ const USAGE: &str = "Usage on macOS:
   mac-apfs-tool hook [ARGS]
   mac-apfs-tool worktree REPO NEW_PATH [REVISION] [-b NEW_BRANCH]
 
-Repository and hooks commands return JSON. Use the scope from repo scan for offline dedup.
+Repository, copies and hooks commands return JSON. Use the scope from the corresponding scan for offline dedup.
 Hooks notify mac-apfs-tool of checkouts and merges without touching working files.
 The global hook is opt-in. Install and remove take the destination and target from hooks global status.
 Hook runs globally only with MAC_APFS_TOOL_HOOK=global, which Git's hook command sets.
@@ -70,6 +75,7 @@ fn main() -> std::process::ExitCode {
         {
             global::run(&args)
         }
+        Some("copies") => copies::run(&args[1..]),
         Some("repo" | "hooks" | "hook") => repo::run(&args),
         Some("worktree") if args.len() >= 3 => worktree::run(&args[1..]),
         _ => Err(std::io::Error::other(USAGE)),

@@ -148,6 +148,73 @@ which is safe; the reported count is not durable until the next scan. A
 subsequent run refuses to reuse that directory and stops if a legacy
 `.vdisk-exchange` directory is present.
 
+## Copies outside Git
+
+Use these commands for independent project copies, including copies of a
+Mercurial or Subversion checkout.
+
+```sh
+tool=target/release/mac-apfs-tool
+"$tool" copies find /path/to/projects
+"$tool" copies scan /path/to/reference /path/to/copy
+"$tool" copies dedup --offline SCOPE /path/to/reference /path/to/copy
+```
+
+`copies find DIR` reads directory entries and metadata without opening files
+or running a version-control command. It resolves `DIR` to its canonical path
+and looks up to five levels below it on the same device. The walk skips
+symlinks, dot-directories, `node_modules`, reserved staging names,
+`Library` directly under `HOME`, dataless directories and macOS packages
+ending in `.app`, `.framework`, `.bundle` or `.photoslibrary`
+(case-insensitive). A directory containing `CACHEDIR.TAG` or a `.git` entry
+of any type is excluded with its contents. A directory with `.hg` or `.svn`
+can be a root, and the walk stops there.
+
+A candidate must have at least eight entries. Its signature is the set of
+entry names, including hidden names, with `.DS_Store`, `.hg` and `.svn`
+removed. Two candidates are similar when their intersection has at least
+60% as many names as their union and neither path contains the other. A
+name present in more than 200 candidates does not generate a comparison,
+but still counts when comparing the full signatures. Each connected set of
+similar candidates forms a group. Candidates beneath any grouped root are
+dropped and the groups are computed again.
+
+The command prints one JSON line:
+
+```json
+{"groups":[{"roots":["/path/to/reference","/path/to/copy"]}],"skipped":0}
+```
+
+Roots in each group are ordered by depth, then path bytes. Groups are ordered
+by the path bytes of their first root. Unreadable directories and grouped
+roots with non-UTF-8 paths count in `skipped`. Groups with fewer than two
+roots are left out. An unreadable or non-directory starting path is an error.
+
+`copies scan` and `copies dedup` need at least two distinct, canonical,
+absolute UTF-8 directory paths on the same device. Roots may not contain
+one another or have a `.git` entry. The first root is the reference.
+Sharing and potential savings are charged to later roots. The scan skips
+`.hg` and `.svn` entries at every depth, case-insensitively, along with the
+usual repository scan exclusions. Hard-linked files are skipped, including
+working files already hard-linked between copies. Mercurial stores often
+contain hard-linked files.
+
+Both commands print one JSON line. Totals are logical bytes and file counts,
+and `omitted` counts entries the scan had to leave out because they could not
+be read or that changed during the scan. Set `MAC_APFS_TOOL_PROGRESS=1` for JSON
+progress events on standard error, as with `repo scan`.
+
+```json
+{"scope":"<hex>","trees":[{"path":"/path/to/reference","totals":{"size":8192,"shared":0,"potential":0,"files":1}},{"path":"/path/to/copy","totals":{"size":8192,"shared":0,"potential":8192,"files":1}}],"replaced":0,"omitted":0}
+```
+
+Use the scope from `copies scan` with the same roots in the same order.
+The scope checks the paths, devices and directory identities. A change to
+that scope requires a new scan. Deduplication applies the offline precautions
+above to every root before replacing any file. Back up the roots and stop
+all writers before confirming. The resulting totals come from a verification
+scan and `replaced` counts the files exchanged.
+
 ## Verification
 
 Run `cargo test --release --locked` on macOS with APFS.

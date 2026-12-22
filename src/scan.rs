@@ -263,12 +263,12 @@ struct Inventory {
 
 fn inventory(root: &Path, progress: Updates<'_>, policy: Policy) -> io::Result<Inventory> {
     let mut result = Inventory::default();
-    collect(root, progress, &mut result, None, policy)?;
+    collect(root, progress, &mut result, None, policy, Trees::Standard)?;
     Ok(result)
 }
 
 // Preserve recovery data from both the original and the standalone tool.
-fn reserved(name: &std::ffi::OsStr) -> bool {
+pub(crate) fn reserved(name: &std::ffi::OsStr) -> bool {
     let name = name.as_bytes();
     [b".mac-apfs-tool-".as_slice(), b".vdisk-"]
         .iter()
@@ -278,12 +278,24 @@ fn reserved(name: &std::ffi::OsStr) -> bool {
         })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Trees {
+    Standard,
+    Copies,
+}
+
+pub(crate) fn other_vcs_store(name: &std::ffi::OsStr) -> bool {
+    let name = name.as_bytes();
+    name.eq_ignore_ascii_case(b".hg") || name.eq_ignore_ascii_case(b".svn")
+}
+
 fn collect(
     root: &Path,
     progress: Updates<'_>,
     result: &mut Inventory,
     tree: Option<usize>,
     policy: Policy,
+    trees: Trees,
 ) -> io::Result<()> {
     // The root failing is always an error, in both policies.
     let dev = root.metadata()?.dev();
@@ -313,6 +325,11 @@ fn collect(
                 p.files = result.files.len();
                 p.skipped = result.skipped;
             });
+            let name = entry.file_name();
+            if trees == Trees::Copies && other_vcs_store(&name) {
+                result.skipped += 1;
+                continue;
+            }
             let m = match entry.metadata() {
                 Ok(m) => m,
                 Err(e) if tolerated(policy, &e) => {
@@ -321,8 +338,8 @@ fn collect(
                 }
                 Err(e) => return Err(e),
             };
-            if reserved(&entry.file_name())
-                || entry.file_name().as_bytes().eq_ignore_ascii_case(b".git")
+            if reserved(&name)
+                || name.as_bytes().eq_ignore_ascii_case(b".git")
                 || m.dev() != dev
                 || apfs::dataless(&m)
             {
@@ -609,6 +626,7 @@ fn analyze<'a>(
     inventory: &'a Inventory,
     progress: Updates<'_>,
     policy: Policy,
+    trees: Trees,
 ) -> io::Result<Report<'a>> {
     let threads = workers();
     let entries: Vec<Entry<'a>> = inventory
@@ -748,9 +766,10 @@ fn analyze<'a>(
         // Prefer an already shared seed. Replacing just one member
         // of a second shared set cannot free that set's data.
         group.sort_by_key(|&i| (!shared[i], entries[i].tree, entries[i].path));
+        // A copies reference can seed clones. Its files are never targets.
         let mut first = true;
         group.retain(|&i| {
-            let keep = first || !shared[i];
+            let keep = first || (!shared[i] && (trees != Trees::Copies || entries[i].tree != 0));
             first = false;
             keep
         });
@@ -805,6 +824,9 @@ fn analyze<'a>(
     // the valid members minus one, charged to the tree of each later member.
     for (size, members) in &streams {
         for &i in members.iter().filter(|&&i| !invalid[i]).skip(1) {
+            if trees == Trees::Copies && entries[i].tree == 0 {
+                continue;
+            }
             report.shared += 1;
             *report.shared_bytes.entry(entries[i].tree).or_default() += size;
         }
@@ -912,7 +934,7 @@ fn audit(root: &Path, watch: bool, progress: Updates<'_>) -> io::Result<()> {
         let pass = (|| -> io::Result<()> {
             let current = inventory(&root, progress, Policy::Tolerant)?;
             if previous.as_ref() != Some(&current) {
-                let report = analyze(&current, progress, Policy::Tolerant)?;
+                let report = analyze(&current, progress, Policy::Tolerant, Trees::Standard)?;
                 update(progress, "Writing report", &root, |p| {
                     p.groups = report.groups.len();
                     p.done = 0;
@@ -1078,7 +1100,7 @@ fn offline_stage(root: &Path) -> io::Result<PathBuf> {
 pub fn dedup(root: &Path) -> io::Result<()> {
     let stage = offline_stage(root)?;
     let inventory = inventory(&root.canonicalize()?, None, Policy::Strict)?;
-    let report = analyze(&inventory, None, Policy::Strict)?;
+    let report = analyze(&inventory, None, Policy::Strict, Trees::Standard)?;
     print_report(&inventory, &report);
     if report.groups.is_empty() {
         return Ok(());
@@ -1171,9 +1193,9 @@ pub struct Scanned {
     pub omitted: usize,
 }
 
-pub fn repository(roots: &[PathBuf], pass: Pass) -> io::Result<Scanned> {
+pub fn repository(roots: &[PathBuf], pass: Pass, trees: Trees) -> io::Result<Scanned> {
     if std::env::var("MAC_APFS_TOOL_PROGRESS").as_deref() != Ok("1") {
-        return repository_pass(roots, pass, None);
+        return repository_pass(roots, pass, None, trees);
     }
     let state = Tracker::new(Progress {
         pass: match pass {
@@ -1197,7 +1219,7 @@ pub fn repository(roots: &[PathBuf], pass: Pass) -> io::Result<Scanned> {
                 timer.emit();
             }
         });
-        let result = repository_pass(roots, pass, progress);
+        let result = repository_pass(roots, pass, progress, trees);
         drop(stop);
         result
     });
@@ -1205,7 +1227,12 @@ pub fn repository(roots: &[PathBuf], pass: Pass) -> io::Result<Scanned> {
     result
 }
 
-fn repository_pass(roots: &[PathBuf], pass: Pass, progress: Updates<'_>) -> io::Result<Scanned> {
+fn repository_pass(
+    roots: &[PathBuf],
+    pass: Pass,
+    progress: Updates<'_>,
+    trees: Trees,
+) -> io::Result<Scanned> {
     // Only the read-only scan tolerates a changing tree. The passes around a
     // replacement must stop at any change they detect.
     let (policy, offline) = match pass {
@@ -1223,10 +1250,10 @@ fn repository_pass(roots: &[PathBuf], pass: Pass, progress: Updates<'_>) -> io::
     };
     let mut inventory = Inventory::default();
     for (index, root) in roots.iter().enumerate() {
-        collect(root, progress, &mut inventory, Some(index), policy)?;
+        collect(root, progress, &mut inventory, Some(index), policy, trees)?;
     }
     emit(progress);
-    let report = analyze(&inventory, progress, policy)?;
+    let report = analyze(&inventory, progress, policy, trees)?;
     update(progress, "Summarizing", &roots[0], |p| {
         p.groups = report.groups.len();
         p.done = 0;
