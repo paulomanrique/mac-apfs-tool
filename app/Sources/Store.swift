@@ -696,9 +696,15 @@ final class Store: ObservableObject {
     @Published var discoveryError: String?
     @Published private(set) var ignored: [String]
     @Published var offers: [WorktreeOffer] = []
-    // Copies outside Git: where to look (kept in preferences), the groups the last
-    // complete search measured, and what it could not read, by path.
-    @Published private(set) var copyFolders: [String]
+    // The folders the user chose, the only place the app looks in. What each one
+    // holds (repositories, copies, dependencies) is for the search to find.
+    @Published private(set) var folders: [String]
+    // What the last search found in each folder; none before it ends.
+    @Published var findings: [String: Findings] = [:]
+    // Something was found that has not been measured yet.
+    private(set) var needsAnalysis = false
+    // Copies outside Git: the groups the last complete search measured, and what
+    // it could not read, by path.
     @Published var copies: [CopyGroup] = []
     @Published var copyErrors: [String: String] = [:]
     @Published var copiesChecked: Date?
@@ -765,8 +771,9 @@ final class Store: ObservableObject {
         self.native = native
         self.defaults = defaults
         ignored = defaults.stringArray(forKey: "ignoredDiscoveries") ?? []
-        copyFolders = defaults.stringArray(forKey: "copyFolders") ?? []
+        folders = defaults.stringArray(forKey: "folders") ?? []
         autoShare = defaults.bool(forKey: "autoShareDependencies")
+        migrateFolders()
         startWatching()
     }
 
@@ -776,20 +783,75 @@ final class Store: ObservableObject {
     func importRepositories(_ previous: [String]?) {
         guard defaults.object(forKey: "repositories") == nil, let previous else { return }
         paths = previous
+        if folders.isEmpty {
+            defaults.removeObject(forKey: "folders")
+            migrateFolders()
+            startWatching()
+        }
+    }
+
+    // Earlier versions kept repositories and folders of copies apart. Both are
+    // folders to look in now. The folders bring back what was forgotten inside
+    // them, which was the only way to clear that list.
+    private func migrateFolders() {
+        guard defaults.object(forKey: "folders") == nil else { return }
+        let chosen = defaults.stringArray(forKey: "copyFolders") ?? []
+        let known = chosen + paths.filter { path in !chosen.contains { Self.inside(path, $0) } }
+        guard !known.isEmpty else { return }
+        chosen.forEach(stopIgnoring)
+        saveFolders(known)
+        // Automatic sharing was accepted for the folders of copies only.
+        if known.count > chosen.count { setAutoShare(false) }
+        defaults.removeObject(forKey: "copyFolders")
+    }
+
+    private func saveFolders(_ list: [String]) {
+        folders = list
+        defaults.set(list, forKey: "folders")
+    }
+
+    private func stopIgnoring(inside folder: String) {
+        let kept = ignored.filter { !Self.inside(canonicalPath($0), folder) }
+        guard kept != ignored else { return }
+        ignored = kept
+        defaults.set(kept, forKey: "ignoredDiscoveries")
+    }
+
+    private static func inside(_ path: String, _ folder: String) -> Bool {
+        path == folder || path.hasPrefix(folder == "/" ? "/" : folder + "/")
     }
 
     func start() async {
-        if paths.isEmpty {
+        if folders.isEmpty {
             panel = .welcome
             // The first folders are added in the wizard: know the status by then.
             await loadGlobal()
         } else {
             // The status decides whether add() tracks each repository.
             await loadGlobal()
+            // Known repositories show at once, and stay if the search is canceled.
             await add(paths)
             await loadDiscovered()
-            await refresh(repos)
+            await scan()
         }
+    }
+
+    // Looks in every folder again and measures all of it.
+    func scan() async {
+        guard await search(folders) else { return }
+        await analyze(repos)
+    }
+
+    // Measures the repositories (those never measured, unless told which), then
+    // the copies. Canceling one skips the next.
+    func analyze(_ list: [Repo]? = nil) async {
+        guard busy == nil else { return }
+        needsAnalysis = false
+        lastActivity = nil
+        lastActivityCancelled = false
+        await refresh(list ?? repos.filter { lastScan[$0.id] == nil })
+        guard !lastActivityCancelled else { return }
+        await measureCopies()
     }
 
     // Discoveries the app has not dealt with: neither a tracked repository nor
@@ -820,66 +882,168 @@ final class Store: ObservableObject {
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = true
         picker.prompt = String(localized: "Add")
-        picker.message = String(localized: "Choose Git repositories you trust, or folders that contain them.")
+        picker.message = String(localized: "Choose as many folders as you like. mac-apfs-tool finds the repositories and copies inside them.")
         if picker.runModal() == .OK {
             await addFolders(picker.urls.map(\.path))
         }
     }
 
-    // A chosen folder may be a repository, a worktree or a folder holding many
-    // repositories. `repo find` lists one root per repository inside it (a lone
-    // repository or worktree lists itself), and each root is then added with
-    // all its worktrees, including those outside the folder.
-    func addFolders(_ folders: [String]) async {
+    // Remembers the folders and looks in them right away. Choosing a folder also
+    // brings back the repositories ignored inside it.
+    func addFolders(_ chosen: [String]) async {
         guard busy == nil else { return }
-        // The walk is read-only, so it can be cancelled like a refresh (a folder
-        // on a stalled volume would otherwise keep the app busy).
+        var list: [String] = []
+        for folder in chosen.map(canonicalPath) where !list.contains(folder) { list.append(folder) }
+        list.forEach(stopIgnoring)
+        let new = list.filter { !folders.contains($0) }
+        if !new.isEmpty {
+            saveFolders(folders + new)
+            startWatching()
+        }
+        await search(list, restoring: true)
+    }
+
+    // Everything that came only from this folder leaves with it. Nothing on disk
+    // changes, and nothing is ignored: adding the folder again brings it back.
+    func removeFolder(_ folder: String) {
+        guard busy == nil, folders.contains(folder) else { return }
+        let found = Set(findings[folder]?.repositories.map(\.common) ?? [])
+        saveFolders(folders.filter { $0 != folder })
+        findings[folder] = nil
+        startWatching()
+        let others = Set(findings.values.flatMap { $0.repositories.map(\.common) })
+        func kept(_ path: String) -> Bool { folders.contains { Self.inside(path, $0) } }
+        for repo in repos where found.contains(repo.common) || Self.inside(repo.path, folder) {
+            if !others.contains(repo.common) && !kept(repo.path) { release(repo.path) }
+        }
+        for path in paths where Self.inside(path, folder) && !kept(path) { release(path) }
+        // A group only partly inside another folder is another group there.
+        let gone = copies.filter { group in !folders.contains { f in group.roots.allSatisfy { Self.inside($0, f) } } }
+        copies.removeAll { group in gone.contains { $0.id == group.id } }
+        copyErrors = copyErrors.filter { kept($0.key) }
+        if gone.contains(where: { $0.roots.contains(where: kept) }) { needsAnalysis = true }
+        if folders.isEmpty { copiesChecked = nil }
+    }
+
+    // What one folder holds. `repo find` lists one root per repository (a lone
+    // repository or worktree lists itself); the copies are groups by name only.
+    struct Findings {
+        var repositories: [(root: String, common: String)] = []
+        var copies: [[String]] = []
+        var dependencies: [[String]] = []
+        // Items that could not be read may hide some.
+        var skipped = false
+        var error: String?
+        var empty: Bool { repositories.isEmpty && copies.isEmpty && dependencies.isEmpty }
+    }
+
+    // Finds what the folders hold, without measuring it, and adds the
+    // repositories with all their worktrees, including those outside the folder.
+    // Read-only and cancellable (a folder on a stalled volume would otherwise
+    // keep the app busy); a canceled search changes nothing. Returns whether it
+    // ran to the end. `restoring` also brings back ignored repositories, for
+    // worktrees whose repository is outside the folder.
+    @discardableResult
+    func search(_ list: [String], restoring: Bool = false) async -> Bool {
+        guard busy == nil, !list.isEmpty else { return false }
         let token = CancelToken()
         batch = token
         canCancel = true
         cancelling = false
-        var found: [(root: String, common: String)] = []
-        var parents: [String] = []
-        var cancelled = false
-        for folder in folders {
-            busy = String(localized: "Looking for repositories in \((folder as NSString).lastPathComponent)…")
+        lastActivity = nil
+        lastActivityCancelled = false
+        var results: [String: Findings] = [:]
+        for folder in list {
+            busy = String(localized: "Looking in \((folder as NSString).lastPathComponent)…")
+            var found = Findings()
             do {
-                let list = try await native.request(["repo", "find", folder], as: FoundRepositories.self, cancel: token)
-                // A cancel that lands after the child finished still wins.
-                if token.isCancelled || Task.isCancelled { cancelled = true; break }
-                errors[folder] = nil
-                if list.repositories.isEmpty && list.skipped == 0 {
-                    errors[folder] = String(localized: "No Git repositories found in this folder. To add a single repository, choose its root folder.")
-                } else if list.skipped > 0 {
-                    errors[folder] = String(localized: "Some items in this folder couldn't be read, so repositories may be missing.")
-                }
-                // A folder of projects may hold copies that are not Git, too.
-                if !list.repositories.isEmpty,
-                   !list.repositories.contains(where: { $0.root == canonicalPath(folder) }) {
-                    parents.append(folder)
-                }
-                for entry in list.repositories where !found.contains(where: { Array($0.root.utf8) == Array(entry.root.utf8) }) {
-                    found.append((entry.root, entry.common))
-                }
+                let repositories = try await native.request(["repo", "find", folder], as: FoundRepositories.self, cancel: token)
+                found.repositories = repositories.repositories.map { ($0.root, $0.common) }
+                found.skipped = repositories.skipped > 0
+                // Copies are looked for around repositories, not in a folder
+                // that is one.
+                let copies = try await native.request(["copies", "find", folder], as: FoundCopies.self, cancel: token)
+                found.copies = copies.groups.map(\.roots)
+                let installed = try await native.request(["copies", "deps", folder], as: FoundDependencies.self, cancel: token)
+                found.dependencies = installed.groups.map { $0.roots.map(\.path) }
+                found.skipped = found.skipped || copies.skipped > 0 || installed.skipped > 0
             } catch is ScanCancelled {
-                cancelled = true
                 break
-            } catch {
-                errors[folder] = error.localizedDescription
-            }
+            } catch { found.error = error.localizedDescription }
+            // A cancel that lands after the child finished still wins.
+            if token.isCancelled || Task.isCancelled { break }
+            results[folder] = found
         }
         batch = nil
         canCancel = false
         cancelling = false
-        // A cancelled search adds nothing. Otherwise each root must still belong
-        // to the repository the walk saw, or it is not added.
-        if cancelled || token.isCancelled || Task.isCancelled || found.isEmpty { busy = nil; return }
-        parents.forEach(rememberCopyFolder)
-        // Both paths come canonical from the CLI, so they are compared as given:
-        // resolving them again could follow a link to another repository.
-        await adding(found.map(\.root), expected: { _, root in
-            found.first { Array($0.root.utf8) == Array(root.utf8) }.map { (common: $0.common, exact: true) }
-        })
+        busy = nil
+        if token.isCancelled || Task.isCancelled {
+            lastActivity = String(localized: "Search canceled · \(Date().formatted(date: .omitted, time: .standard))")
+            lastActivityCancelled = true
+            return false
+        }
+        findings.merge(results) { $1 }
+        needsAnalysis = true
+        if restoring {
+            let found = Set(results.values.flatMap { $0.repositories.map(\.common) })
+            let kept = ignored.filter { !found.contains(canonicalPath($0)) }
+            if kept != ignored {
+                ignored = kept
+                defaults.set(kept, forKey: "ignoredDiscoveries")
+            }
+        }
+        var new: [(root: String, common: String)] = []
+        let hidden = Set(ignored.map(canonicalPath))
+        for entry in results.values.flatMap(\.repositories)
+        where !hidden.contains(entry.common) && !repos.contains(where: { $0.common == entry.common })
+            && !new.contains(where: { Array($0.root.utf8) == Array(entry.root.utf8) }) {
+            new.append(entry)
+        }
+        new.sort { $0.root < $1.root }
+        // Each root must still belong to the repository the walk saw. Both paths
+        // come canonical from the CLI, so they are compared as given: resolving
+        // them again could follow a link to another repository.
+        if !new.isEmpty {
+            await adding(new.map(\.root), expected: { _, root in
+                new.first { Array($0.root.utf8) == Array(root.utf8) }.map { (common: $0.common, exact: true) }
+            })
+        }
+        // Repositories deleted from a folder that could be read leave the list.
+        for path in Set(paths + repos.map(\.path)) where !FileManager.default.fileExists(atPath: path) {
+            if results.contains(where: { $0.value.error == nil && Self.inside(path, $0.key) }) { release(path) }
+        }
+        // A folder that is just a repository or worktree of one found in a folder
+        // around it adds nothing.
+        let redundant = folders.filter { folder in
+            guard let own = findings[folder]?.repositories, own.count == 1, own[0].root == folder else { return false }
+            return folders.contains { other in
+                other != folder && Self.inside(folder, other)
+                    && findings[other]?.repositories.contains { $0.common == own[0].common } == true
+            }
+        }
+        if !redundant.isEmpty {
+            saveFolders(folders.filter { !redundant.contains($0) })
+            redundant.forEach { findings[$0] = nil }
+            startWatching()
+        }
+        // With every folder read in full, a repository in none of them came from
+        // a folder removed before it was searched.
+        if folders.allSatisfy({ findings[$0].map { $0.error == nil && !$0.skipped } == true }) {
+            let found = Set(findings.values.flatMap { $0.repositories.map(\.common) })
+            for repo in repos where !found.contains(repo.common) && !folders.contains(where: { Self.inside(repo.path, $0) }) {
+                release(repo.path)
+            }
+        }
+        return true
+    }
+
+    // The repositories found in a folder: those the app shows and those ignored.
+    func repositories(in folder: String) -> (shown: Int, ignored: Int) {
+        let hidden = Set(ignored.map(canonicalPath))
+        let found = findings[folder]?.repositories ?? []
+        let out = found.filter { hidden.contains($0.common) }.count
+        return (found.count - out, out)
     }
 
     // `expectingCommon` is for a repository found by the global hook: the folder
@@ -1005,11 +1169,19 @@ final class Store: ObservableObject {
         }
     }
 
-    // Forgetting keeps files and hooks. The marker is removed in the background
-    // (best effort; the CLI keeps it when local hooks still use it), and the
-    // repository is remembered as ignored so discovery does not offer it again.
+    // Ignoring one repository keeps its files and hooks, and keeps it out of the
+    // next searches until its folder is added again.
     @discardableResult
     func forget(_ path: String) -> Task<Void, Never>? {
+        let found = findings.values.lazy.flatMap(\.repositories).first { $0.root == path }?.common
+        if let common = repos.first(where: { $0.path == path })?.common ?? found { remember(common) }
+        return release(path)
+    }
+
+    // Stops following a repository. The marker is removed in the background
+    // (best effort; the CLI keeps it when local hooks still use it).
+    @discardableResult
+    private func release(_ path: String) -> Task<Void, Never>? {
         var untrack: Task<Void, Never>?
         if let repo = repos.first(where: { $0.path == path }) {
             if selected == repo.id { selected = nil }
@@ -1018,7 +1190,6 @@ final class Store: ObservableObject {
             repos.removeAll { $0.id == repo.id }
             offers.removeAll { $0.repo == repo.id }
             knownTrees[repo.id] = nil
-            remember(repo.common)
             let native = native
             let task = Task { _ = try? await native.run(["hooks", "untrack", repo.path]) }
             pendingUntrack[canonicalPath(repo.common)] = task
@@ -1220,9 +1391,12 @@ final class Store: ObservableObject {
         defaults.set(ignored, forKey: "ignoredDiscoveries")
     }
 
-    func showIgnored() {
+    // Looks again, so the ones inside the folders come back.
+    func showIgnored() async {
+        guard busy == nil else { return }
         ignored = []
         defaults.removeObject(forKey: "ignoredDiscoveries")
+        await search(folders)
     }
 
     // Drops exactly this record (common directory and root, as the queue holds
@@ -1248,7 +1422,15 @@ final class Store: ObservableObject {
         }
         switch result {
         case .busy: return
-        case .added: await drop(item)
+        case .added:
+            // Found by Git outside every folder: its own folder joins the list.
+            let root = canonicalPath(item.root)
+            if !folders.contains(where: { Self.inside(root, $0) }) {
+                saveFolders(folders + [root])
+                startWatching()
+            }
+            needsAnalysis = true
+            await drop(item)
         case .mismatch:
             await spent(String(localized: "\(name) was not added and left the list: the repository in the folder changed since Git registered it."))
         case .failed(_, folderGone: true):
@@ -1336,16 +1518,6 @@ final class Store: ObservableObject {
         panel = .confirm([repo])
     }
 
-    // MARK: Copies outside Git
-
-    private func rememberCopyFolder(_ folder: String) {
-        let path = canonicalPath(folder)
-        guard !copyFolders.contains(path) else { return }
-        copyFolders.append(path)
-        defaults.set(copyFolders, forKey: "copyFolders")
-        startWatching()
-    }
-
     // MARK: Dependency folders
 
     // Turning it off stops a look at once; an exchange already running ends its
@@ -1377,8 +1549,8 @@ final class Store: ObservableObject {
         folderEvents = DependencyPlan.Events(since: Int(Date().timeIntervalSince1970), dirty: folderEvents.dirty)
         nextLook = .distantFuture
         periodicLook = .distantFuture
-        guard autoShare, !copyFolders.isEmpty else { return }
-        watch = makeWatch(copyFolders) { [weak self] in self?.dependenciesChanged($0) }
+        guard autoShare, !folders.isEmpty else { return }
+        watch = makeWatch(folders) { [weak self] in self?.dependenciesChanged($0) }
         periodicLook = Date().addingTimeInterval(1800)
         nextLook = Date().addingTimeInterval(TimeInterval(DependencyPlan.quiet))
     }
@@ -1419,7 +1591,7 @@ final class Store: ObservableObject {
         var freed: Int64 = 0
         var retry = false
         var written: Set<String> = []
-        search: for folder in copyFolders {
+        search: for folder in folders {
             // The folder as the user chose it: one replaced by a link would lead
             // somewhere else.
             guard canonicalPath(folder) == folder else { continue }
@@ -1503,41 +1675,23 @@ final class Store: ObservableObject {
         }
     }
 
-    // Results are about all the folders together, so they go with the folder;
-    // nothing on disk changes.
-    func forgetCopyFolder(_ folder: String) {
-        guard busy == nil else { return }
-        copyFolders.removeAll { $0 == folder }
-        defaults.set(copyFolders, forKey: "copyFolders")
-        startWatching()
-        copies = []
-        copyErrors = [:]
-        copiesChecked = nil
-        copiesSearched = []
+    // MARK: Copies outside Git
+
+    // Looks in every folder again and measures the copies, with only the
+    // repositories that are new.
+    func findCopies() async {
+        guard await search(folders) else { return }
+        await analyze()
     }
 
-    func pickCopyFolders() async {
-        let picker = NSOpenPanel()
-        picker.canChooseFiles = false
-        picker.canChooseDirectories = true
-        picker.allowsMultipleSelection = true
-        picker.prompt = String(localized: "Choose")
-        picker.message = String(localized: "Choose folders that contain copies or projects with dependencies.")
-        if picker.runModal() == .OK { await findCopies(adding: picker.urls.map(\.path)) }
-    }
-
-    // Looks for groups by name only, then measures each one. Read-only and
-    // cancellable; a cancelled search keeps the previous results.
-    func findCopies(adding folders: [String] = []) async {
-        guard busy == nil else { return }
-        folders.forEach(rememberCopyFolder)
-        guard !copyFolders.isEmpty else { return }
+    // Measures the groups the search found by name. Read-only and cancellable; a
+    // canceled one keeps the previous results.
+    private func measureCopies() async {
+        guard busy == nil, !findings.isEmpty else { return }
         let token = CancelToken()
         batch = token
         canCancel = true
         cancelling = false
-        lastActivity = nil
-        lastActivityCancelled = false
         defer {
             busy = nil
             progress = nil
@@ -1552,25 +1706,15 @@ final class Store: ObservableObject {
         }
         var failures: [String: String] = [:]
         var found: [[String]] = [], dependencies: [[String]] = []
-        for folder in copyFolders {
-            busy = String(localized: "Looking for copies in \((folder as NSString).lastPathComponent)…")
-            do {
-                let list = try await native.request(["copies", "find", folder], as: FoundCopies.self, cancel: token)
-                if stopped() { return cancelled() }
-                if list.skipped > 0 {
-                    failures[folder] = String(localized: "Some items in this folder couldn't be read, so copies may be missing.")
-                }
-                found += list.groups.map(\.roots)
-                let installed = try await native.request(["copies", "deps", folder], as: FoundDependencies.self, cancel: token)
-                if stopped() { return cancelled() }
-                if installed.skipped > 0 {
-                    failures[folder] = String(localized: "Some items in this folder couldn't be read, so copies may be missing.")
-                }
-                dependencies += installed.groups.map { $0.roots.map(\.path) }
-            } catch {
-                if error is ScanCancelled || stopped() { return cancelled() }
-                failures[folder] = error.localizedDescription
+        for folder in folders {
+            guard let finding = findings[folder] else { continue }
+            if let error = finding.error {
+                failures[folder] = error
+            } else if finding.skipped {
+                failures[folder] = String(localized: "Some items in this folder couldn't be read, so something may be missing.")
             }
+            found += finding.copies
+            dependencies += finding.dependencies
         }
         // Copies of a project are measured with their dependencies: only one of
         // them stands for the group when others outside it have the same ones.
@@ -1605,7 +1749,7 @@ final class Store: ObservableObject {
         copies = measured.sorted { $0.totals.potential > $1.totals.potential }
         copyErrors = failures
         copiesChecked = Date()
-        copiesSearched = Set(copyFolders)
+        copiesSearched = Set(folders.filter { findings[$0] != nil })
     }
 
     // Chosen folders may overlap, and the inner one sees only part of a group:
@@ -1624,7 +1768,7 @@ final class Store: ObservableObject {
         a == b || a.hasPrefix(b + "/") || b.hasPrefix(a + "/")
     }
 
-    var searchedEveryFolder: Bool { copiesChecked != nil && copiesSearched.isSuperset(of: copyFolders) }
+    var searchedEveryFolder: Bool { copiesChecked != nil && copiesSearched.isSuperset(of: folders) }
 
     // The offline consolidation of one group, after its confirmation. Never
     // cancellable. The scope pins the folders the user saw.
@@ -1657,7 +1801,7 @@ final class Store: ObservableObject {
             result = interrupted(group.name, path: group.roots[0], replaced: replacement?.replaced ?? 0, error: error)
             // The measurements no longer describe the folders: look again.
             copies.removeAll { $0.id == group.id }
-            copyErrors[group.roots[0]] = String(localized: "Deduplication stopped. Look for copies again to measure these folders.")
+            copyErrors[group.roots[0]] = String(localized: "Deduplication stopped. Look again to measure these folders.")
         }
     }
 
@@ -1815,6 +1959,7 @@ final class Store: ObservableObject {
 
     func checkEvents() async {
         guard busy == nil, panel == nil else { return }
+        if needsAnalysis { return await analyze() }
         let changed = repos.filter { $0.event != events[$0.id] }
         if !changed.isEmpty { await refresh(changed) }
     }

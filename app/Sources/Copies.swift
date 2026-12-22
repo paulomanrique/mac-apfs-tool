@@ -72,7 +72,8 @@ struct CopyGroupView: View {
     }
 }
 
-// Copies of a project that Git does not know about, found in chosen folders.
+// Copies of a project that Git does not know about, found in the folders of the
+// configuration.
 struct CopiesSection: View {
     @ObservedObject var store: Store
     private var potential: Int64 { store.copies.map(\.totals.potential).reduce(0, +) }
@@ -82,36 +83,15 @@ struct CopiesSection: View {
             HStack(spacing: 10) {
                 Text("Other duplicated files").font(.system(size: 20, weight: .bold))
                 Spacer(minLength: 8)
-                if !store.copyFolders.isEmpty {
-                    Button(store.copiesChecked == nil ? String(localized: "Look for copies") : String(localized: "Look again")) {
-                        Task { await store.findCopies() }
-                    }.buttonStyle(ActionStyle(primary: store.copiesChecked == nil))
+                if !store.folders.isEmpty {
+                    Button("Look again") { Task { await store.findCopies() } }.buttonStyle(ActionStyle())
                 }
-                Button { Task { await store.pickCopyFolders() } } label: {
-                    Label("Choose folders…", systemImage: "folder.badge.plus")
-                }.buttonStyle(ActionStyle(primary: store.copyFolders.isEmpty))
+                Button { store.panel = .settings } label: {
+                    Label("Folders…", systemImage: "gearshape")
+                }.buttonStyle(ActionStyle())
             }.disabled(store.busy != nil)
             Text("Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once.")
                 .font(.callout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
-            ForEach(store.copyFolders, id: \.self) { folder in
-                HStack(spacing: 8) {
-                    Image(systemName: "folder").foregroundStyle(Color.muted)
-                    Text(verbatim: (folder as NSString).abbreviatingWithTildeInPath)
-                        .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle).help(folder)
-                    Button { store.forgetCopyFolder(folder) } label: { Image(systemName: "minus.circle") }
-                        .buttonStyle(.plain).help("Stop looking in this folder. Keeps your files.")
-                        .disabled(store.busy != nil)
-                }.foregroundStyle(Color.muted)
-            }
-            if !store.copyFolders.isEmpty {
-                Toggle(isOn: Binding(get: { store.autoShare }, set: { store.setAutoShare($0) })) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Share node_modules and vendor automatically")
-                        Text("While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically.")
-                            .font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
-                    }
-                }.toggleStyle(.switch).tint(Color.aqua).padding(.vertical, 4)
-            }
             ForEach(store.copyErrors.keys.sorted(), id: \.self) { path in
                 Label {
                     Text(verbatim: "\((path as NSString).lastPathComponent) · \(store.copyErrors[path] ?? "")")

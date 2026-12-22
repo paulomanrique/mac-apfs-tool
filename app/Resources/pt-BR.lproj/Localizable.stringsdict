@@ -148,5 +148,69 @@
 			<string>%lld ignorados</string>
 		</dict>
 	</dict>
+	<key>%lld repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>1 repositório</string>
+			<key>other</key>
+			<string>%lld repositórios</string>
+		</dict>
+	</dict>
+	<key>%lld groups of copies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>1 grupo de cópias</string>
+			<key>other</key>
+			<string>%lld grupos de cópias</string>
+		</dict>
+	</dict>
+	<key>%lld groups of dependencies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>1 grupo de dependências</string>
+			<key>other</key>
+			<string>%lld grupos de dependências</string>
+		</dict>
+	</dict>
+	<key>%lld ignored repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>1 ignorado</string>
+			<key>other</key>
+			<string>%lld ignorados</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

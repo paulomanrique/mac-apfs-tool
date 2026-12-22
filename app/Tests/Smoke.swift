@@ -187,9 +187,9 @@ struct Smoke {
         defer { try? FileManager.default.removeItem(at: lone) }
         await store.addFolders([root, lone.path])
         precondition(store.repos.count == 2 && store.repos.map(\.trees.count) == [3, 2])
-        precondition(store.errors.keys.sorted() == [lone.path]
-                     && store.errors[lone.path] == tr("No Git repositories found in this folder. To add a single repository, choose its root folder."))
-        store.errors[lone.path] = nil
+        precondition(store.folders == [canonicalPath(root), lone.path] && defaults.stringArray(forKey: "folders") == store.folders)
+        precondition(store.repositories(in: canonicalPath(root)) == (2, 0) && store.findings[lone.path]?.empty == true)
+        precondition(store.errors.isEmpty && store.needsAnalysis)
         // An unreadable child may hide a repository: the folder says so.
         let locked = lone.appendingPathComponent("locked")
         try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
@@ -197,12 +197,12 @@ struct Smoke {
         await store.addFolders([lone.path])
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
         precondition(store.repos.count == 2 && store.busy == nil
-                     && store.errors[lone.path] == tr("Some items in this folder couldn't be read, so repositories may be missing."))
-        store.errors[lone.path] = nil
-        // A worktree chosen on its own adds nothing new.
+                     && store.findings[lone.path]?.skipped == true)
+        // A worktree inside a folder already chosen adds nothing new.
         await store.addFolders([root + "/wt 1"])
         precondition(store.repos.count == 2 && store.errors.isEmpty)
-        try render(Setup(store: store, wizard: true), "setup", NSSize(width: 560, height: 460))
+        precondition(store.folders == [canonicalPath(root), lone.path])
+        try render(Setup(store: store, wizard: true), "setup", NSSize(width: 560, height: 560))
         await store.changeHooks(store.repos[0], .install)
         precondition(store.repos[0].hooks == .installed)
         let restored = Store(native: native, defaults: defaults)
@@ -269,7 +269,7 @@ struct Smoke {
         await restored.refresh([restored.repos[1]], dedup: true)
         precondition(restored.result?.detail.contains(tr("%lld files replaced", 0)) == true)
         restored.result = nil
-        try render(Setup(store: restored, wizard: false), "hooks", NSSize(width: 560,height: 520))
+        try render(Setup(store: restored, wizard: false), "hooks", NSSize(width: 560,height: 600))
         try render(Dashboard(store: restored), "dashboard", NSSize(width: 1080,height: 710))
         try render(Confirmation(store: restored, repos: [restored.repos[0]]), "confirm", NSSize(width: 560,height: 470))
         restored.repos[0].omitted = 3
@@ -293,6 +293,7 @@ struct Smoke {
         store.importRepositories([root + "/atlas-web"])
         precondition(defaults.stringArray(forKey: "repositories") == [root + "/atlas-web"])
         try await cancelChecks(root: root)
+        try await folderChecks(tool: tool, environment: isolation)
         try await copyChecks(tool: tool, environment: isolation)
         try await dependencyChecks(tool: tool, environment: isolation)
         try await globalChecks(tool: tool)
@@ -540,7 +541,7 @@ struct Smoke {
         try git(charlie, ["checkout", "-q", "-b", "topic-2"], environment: environment)
         check(await discoveries(1, visible: false), "the hook never queued the second checkout")
         precondition(store.discovered.count == 1 && store.visibleDiscoveries.isEmpty)
-        store.showIgnored()
+        await store.showIgnored()
         precondition(store.ignored.isEmpty && defaults.object(forKey: "ignoredDiscoveries") == nil)
 
         // A record whose folder now belongs to another repository adds nothing,
@@ -1137,6 +1138,26 @@ struct Smoke {
         // give the list more room so every row can be inspected.
         let size = NSSize(width: 560, height: 600)
 
+        // The folders, in every state a row can have. The wizard starts with none.
+        let empty = try renderStore(tool: tool, defaults: defaults, global: [], hook: hookJSON("missing"))
+        try render(Setup(store: empty, wizard: true), "folders-empty", NSSize(width: 560, height: 560))
+        defaults.set(["/projects", "/projects-old", "/Volumes/archive", "/empty", "/new"], forKey: "folders")
+        defaults.set(["/projects/tide-kit/.git"], forKey: "ignoredDiscoveries")
+        let chosen = try renderStore(tool: tool, defaults: defaults, global: ["covered", "covered"], hook: hookJSON("installed"))
+        chosen.findings = [
+            "/projects": .init(repositories: ["atlas-web", "orbit-api", "tide-kit"].map { ("/projects/\($0)", "/projects/\($0)/.git") },
+                               copies: [["/a", "/b"]], dependencies: [["/a", "/b"], ["/c", "/d"]]),
+            "/projects-old": .init(copies: [["/a", "/b"]], skipped: true),
+            "/Volumes/archive": .init(error: "error: No such file or directory"),
+            "/empty": .init(),
+        ]
+        precondition(chosen.repositories(in: "/projects") == (2, 1))
+        try render(Setup(store: chosen, wizard: false), "folders", size)
+        try render(Setup(store: chosen, wizard: false, listHeight: 1040), "folders-full", NSSize(width: 560, height: 262 + 1040))
+        try render(Setup(store: chosen, wizard: true), "folders-wizard", NSSize(width: 560, height: 560))
+        defaults.removeObject(forKey: "ignoredDiscoveries")
+        defaults.set(["/projects"], forKey: "folders")
+
         // Wizard, step 2: the global hook is not installed yet.
         let wizard = try renderStore(tool: tool, defaults: defaults, global: ["off", "off"], hook: hookJSON("missing"))
         try render(Setup(store: wizard, wizard: true, second: true), "global-wizard", size)
@@ -1159,15 +1180,15 @@ struct Smoke {
         installed.discoveryError = tr("Couldn't read the repositories found: %@", "error: queue unreadable")
         precondition(installed.repos.map(\.coverageButton) == [.exclude, .include, .exclude, nil, .include])
         try render(Setup(store: installed, wizard: false), "global-installed", size)
-        try render(Setup(store: installed, wizard: false, listHeight: 1360), "global-installed-full",
-                   NSSize(width: 560, height: 262 + 1360))
+        try render(Setup(store: installed, wizard: false, listHeight: 1560), "global-installed-full",
+                   NSSize(width: 560, height: 262 + 1560))
         installed.discoveryError = nil
         installed.repos[0].global = .off
         installed.repos[1].global = nil
         installed.repos[2].global = .unknown
         installed.hookActivity = nil
-        try render(Setup(store: installed, wizard: false, listHeight: 1360), "global-installed-other",
-                   NSSize(width: 560, height: 262 + 1360))
+        try render(Setup(store: installed, wizard: false, listHeight: 1560), "global-installed-other",
+                   NSSize(width: 560, height: 262 + 1560))
         defaults.removeObject(forKey: "ignoredDiscoveries")
 
         let unsupported = try renderStore(tool: tool, defaults: defaults, global: ["off", "off"],
@@ -1210,6 +1231,108 @@ struct Smoke {
             "{\"path\":\"\($0.path)\",\"totals\":{\"size\":940000000,\"shared\":\($0.shared),\"potential\":\($0.potential),\"files\":62000}}"
         }.joined(separator: ",")
         return "{\"scope\":\"s1\",\"trees\":[\(list)],\"replaced\":\(replaced),\"omitted\":\(omitted)}"
+    }
+
+    // The one list of folders: what a search brings in, what leaves with a folder,
+    // what is ignored, and the lists of earlier versions.
+    @MainActor static func folderChecks(tool: URL, environment: [String: String]) async throws {
+        let dir = try tempDir("mac-apfs-tool-folders-")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var suites: [String] = []
+        defer { suites.forEach { UserDefaults.standard.removePersistentDomain(forName: $0) } }
+        func preferences() -> UserDefaults {
+            suites.append("mac-apfs-tool-folders-" + UUID().uuidString)
+            return UserDefaults(suiteName: suites.last!)!
+        }
+        func repository(_ path: String) throws -> String {
+            let root = dir.appendingPathComponent(path).path
+            try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+            try git(root, ["init", "-q"], environment: environment)
+            try Data(path.utf8).write(to: URL(fileURLWithPath: root + "/file"))
+            try git(root, ["add", "."], environment: environment)
+            try git(root, ["-c", "user.name=fixture", "-c", "user.email=fixture@localhost", "commit", "-qm", "test"],
+                    environment: environment)
+            return root
+        }
+        let native = Native(tool: tool, environment: environment)
+        let work = dir.appendingPathComponent("work").path, other = dir.appendingPathComponent("other").path
+        let one = try repository("work/one"), two = try repository("work/two"), three = try repository("other/three")
+        // A worktree of a repository in another folder.
+        try git(three, ["worktree", "add", "-q", other + "/../trees/three-fix"], environment: environment)
+        let trees = dir.appendingPathComponent("trees").path
+
+        let defaults = preferences()
+        let store = Store(native: native, defaults: defaults)
+        store.autoloadSetup = false
+        await store.addFolders([work, trees])
+        precondition(store.repos.map(\.path).sorted() == [three, one, two].sorted() && store.errors.isEmpty)
+        // Closing the screen measures what is new, once.
+        await store.checkEvents()
+        precondition(store.lastScan.count == 3 && !store.needsAnalysis && store.copiesChecked != nil)
+
+        // Ignored: the next searches leave it out, also after a restart, until
+        // its folder is added again.
+        await store.forget(one)?.value
+        await store.search(store.folders)
+        precondition(store.repos.count == 2 && store.repositories(in: work) == (1, 1))
+        let restarted = Store(native: native, defaults: defaults)
+        await restarted.start()
+        precondition(restarted.panel == nil && restarted.repos.count == 2)
+        await store.addFolders([work])
+        precondition(store.repos.count == 3 && store.ignored.isEmpty && store.folders == [work, trees])
+        // Also one whose main folder is elsewhere.
+        await store.forget(three)?.value
+        await store.addFolders([trees])
+        precondition(store.repos.contains { $0.path == three } && store.ignored.isEmpty)
+
+        // Cloned into, and deleted from, a folder: the next launch knows.
+        let four = try repository("work/four")
+        try FileManager.default.removeItem(atPath: two)
+        let next = Store(native: native, defaults: defaults)
+        await next.start()
+        precondition(next.repos.map(\.path).sorted() == [three, four, one].sorted() && next.errors.isEmpty, "\(next.errors)")
+        precondition(next.lastScan.count == 3)
+
+        // A folder leaves with what came only from it, and nothing is ignored.
+        await next.addFolders([other])
+        next.removeFolder(trees)
+        precondition(next.repos.contains { $0.path == three }, "found in another folder too")
+        next.removeFolder(work)
+        precondition(next.repos.map(\.path) == [three] && next.folders == [other] && next.ignored.isEmpty)
+        precondition(defaults.stringArray(forKey: "repositories") == [three] && FileManager.default.fileExists(atPath: four))
+        next.removeFolder(other)
+        precondition(next.repos.isEmpty && defaults.stringArray(forKey: "folders") == [])
+        // One repository chosen first is not listed apart from its parent.
+        await next.addFolders([one])
+        precondition(next.folders == [one] && next.repos.count == 1)
+        await next.addFolders([work])
+        precondition(next.folders == [work] && next.repos.count == 2)
+        // A folder that is gone says so and drops nothing found in it.
+        try FileManager.default.moveItem(atPath: work, toPath: work + "-away")
+        await next.search(next.folders)
+        precondition(next.findings[work]?.error != nil && next.repos.count == 2)
+        try FileManager.default.moveItem(atPath: work + "-away", toPath: work)
+
+        // Earlier versions kept two lists. What was ignored inside a chosen
+        // folder comes back; automatic sharing is asked for again when it would
+        // reach folders it was not accepted for.
+        let old = preferences()
+        old.set([work], forKey: "copyFolders")
+        old.set([one, three], forKey: "repositories")
+        old.set([one + "/.git", "/elsewhere/.git"], forKey: "ignoredDiscoveries")
+        old.set(true, forKey: "autoShareDependencies")
+        let migrated = Store(native: native, defaults: old)
+        precondition(migrated.folders == [work, three] && old.stringArray(forKey: "folders") == migrated.folders)
+        precondition(migrated.ignored == ["/elsewhere/.git"] && !migrated.autoShare && old.object(forKey: "copyFolders") == nil)
+        let same = preferences()
+        same.set([work], forKey: "copyFolders")
+        same.set(true, forKey: "autoShareDependencies")
+        let kept = Store(native: native, defaults: same)
+        precondition(kept.folders == [work] && kept.autoShare)
+        kept.setAutoShare(false)
+        // An emptied list stays empty.
+        kept.removeFolder(work)
+        precondition(Store(native: native, defaults: same).folders.isEmpty)
     }
 
     // Copies outside Git: the search over several folders, what it keeps when it
@@ -1256,6 +1379,7 @@ struct Smoke {
         cd '\(dir.path)'
         echo "$@" >> log
         case "$1 $2 $3" in
+        "repo find "*) echo '{"repositories":[],"skipped":0}' ;;
         "copies find "*) cat "find-$(echo "$3" | tr / _)" ;;
         "copies deps "*) cat deps ;;
         "copies scan /projects/shop") test -e hang && { echo ready > hanging; exec sleep 60; }; cat shop ;;
@@ -1269,14 +1393,16 @@ struct Smoke {
         try render(Dashboard(store: store), "copies-empty", NSSize(width: 980, height: 720))
         await store.findCopies()
         precondition(store.copiesChecked == nil && !FileManager.default.fileExists(atPath: log.path))
-        await store.findCopies(adding: ["/projects", "/projects/tickets", "/projects"])
-        precondition(store.copyFolders == ["/projects", "/projects/tickets"])
-        precondition(defaults.stringArray(forKey: "copyFolders") == store.copyFolders)
+        await store.addFolders(["/projects", "/projects/tickets", "/projects"])
+        precondition(store.copies.isEmpty && store.findings["/projects"]?.copies.count == 3)
+        await store.findCopies()
+        precondition(store.folders == ["/projects", "/projects/tickets"])
+        precondition(defaults.stringArray(forKey: "folders") == store.folders)
         // One group: the overlapping one is not repeated, the one without equal
         // files is left out and the unreadable one is an error.
         precondition(store.copies.map(\.roots) == [trees.map(\.path)] && store.copies[0].totals.potential == 1_540_000_000)
         precondition(store.copyErrors["/projects/broken-a"]?.contains("unreadable copy") == true)
-        precondition(store.copyErrors["/projects/tickets"] == tr("Some items in this folder couldn't be read, so copies may be missing."))
+        precondition(store.copyErrors["/projects/tickets"] == tr("Some items in this folder couldn't be read, so something may be missing."))
         precondition(store.copyErrors.count == 2 && store.errors.isEmpty && store.busy == nil && store.copiesChecked != nil)
         let requests = try String(contentsOf: log, encoding: .utf8)
         precondition(requests.contains("copies scan /projects/shop/vendor /projects/api/vendor\n") && !requests.contains("node_modules"))
@@ -1298,10 +1424,12 @@ struct Smoke {
         let defaults2 = UserDefaults(suiteName: suite2)!
         defer { defaults2.removePersistentDomain(forName: suite2) }
         let reversed = Store(native: Native(tool: fake), defaults: defaults2)
-        await reversed.findCopies(adding: ["/empty"])
+        await reversed.addFolders(["/empty"])
+        await reversed.findCopies()
         precondition(reversed.copies.isEmpty && reversed.searchedEveryFolder)
+        await reversed.addFolders(["/projects/tickets", "/projects", "/partial"])
         try file("hang", "")
-        let stopped = Task { @MainActor in await reversed.findCopies(adding: ["/projects/tickets", "/projects", "/partial"]) }
+        let stopped = Task { @MainActor in await reversed.findCopies() }
         check(await waitFor { FileManager.default.fileExists(atPath: dir.appendingPathComponent("hanging").path) }, "the scan never started")
         reversed.cancelRefresh()
         await stopped.value
@@ -1337,9 +1465,9 @@ struct Smoke {
         await store.deduplicateCopies(store.copies[0])
         precondition(store.result?.failedPath == "/projects/shop" && store.result?.detail.contains("stopped") == true)
         precondition(store.copies.isEmpty && store.copyErrors["/projects/shop"] != nil && store.busy == nil)
-        store.forgetCopyFolder("/projects")
-        precondition(store.copyFolders == ["/projects/tickets"] && store.copyErrors.isEmpty && store.copiesChecked == nil)
-        precondition(Store(native: Native(tool: fake), defaults: defaults).copyFolders == ["/projects/tickets"])
+        store.removeFolder("/projects")
+        precondition(store.folders == ["/projects/tickets"] && store.copyErrors.isEmpty)
+        precondition(Store(native: Native(tool: fake), defaults: defaults).folders == ["/projects/tickets"])
 
         // The real CLI, end to end.
         let real = dir.appendingPathComponent("real")
@@ -1352,7 +1480,8 @@ struct Smoke {
         let fresh = UserDefaults(suiteName: other)!
         defer { fresh.removePersistentDomain(forName: other) }
         let live = Store(native: Native(tool: tool, environment: environment), defaults: fresh)
-        await live.findCopies(adding: [real.path])
+        await live.addFolders([real.path])
+        await live.findCopies()
         precondition(live.copyErrors.isEmpty, "\(live.copyErrors)")
         precondition(live.copies.count == 1 && live.copies[0].totals.potential == 180_000)
         precondition(live.copies[0].trees.map(\.name) == ["shop", "SHOP-101"])
@@ -1420,7 +1549,8 @@ struct Smoke {
         try install("web")
         try install("admin")
         let store = Store(native: Native(tool: tool, environment: environment), defaults: defaults)
-        await store.findCopies(adding: [dir.path])
+        await store.addFolders([dir.path])
+        await store.findCopies()
         precondition(store.copyErrors.isEmpty, "\(store.copyErrors)")
         precondition(store.copies.map { $0.trees.map(\.name).sorted() } == [["admin/node_modules", "web/node_modules"]])
         precondition(store.copies[0].totals.potential == 180_000)
@@ -1466,7 +1596,7 @@ struct Smoke {
         check(await potential() == 0, "the new install was not shared")
         // The choice and what was shared survive a restart.
         let again = Store(native: Native(tool: tool, environment: environment), defaults: defaults)
-        precondition(again.autoShare && again.copyFolders == store.copyFolders)
+        precondition(again.autoShare && again.folders == store.folders)
         await again.shareDependencies(now: later.addingTimeInterval(4000))
         precondition(again.lastActivity == nil && again.copyErrors.isEmpty)
         // Turned off while it looks: nothing is written.

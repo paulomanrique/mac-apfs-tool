@@ -14,21 +14,12 @@ to move it out of the build directory, do that before installing hooks.
 
 ## First run
 
-1. Choose trusted Git repositories, or folders that contain them. For each
-   folder the app runs `repo find`, which lists one root per repository up to
-   eight levels deep (hidden folders and `node_modules` are skipped; a warning
-   says when unreadable items may hide some) and folds worktrees into
-   their repository. Each repository is then added with all its registered
-   worktrees, including those outside the folder. Selecting any linked worktree
-   registers the same repository once. mac-apfs-tool stores the primary paths in
-   local app preferences, not the folder itself, so repositories cloned into the
-   folder later are not picked up until it is added again. Separate clones of the
-   same remote remain separate.
+1. Add as many folders as you like: a folder with all your projects, a single
+   repository, or both. The app remembers the folders and finds what each one
+   holds (see [Folders](#folders)).
 2. Optionally enable the [global Git hook](#global-git-hook) once, or install
-   hooks for each repository. Open **Setup and hooks** to verify installation,
-   remove managed hooks, add folders or forget a repository. Forgetting a
-   repository leaves its files and hooks in place.
-3. **Analyze worktrees** reads the local files, including untracked and
+   hooks for each repository.
+3. **Analyze** reads the local files, including untracked and
    Git-ignored files such as dependencies. Use the sidebar to filter results.
    Refresh after edits outside Git or after adding or removing worktrees.
 4. **Deduplicate** targets the repository and its listed worktrees.
@@ -41,11 +32,42 @@ to move it out of the build directory, do that before installing hooks.
    before replacing files. The batch has no global rollback. After a failure,
    inspect the reported path and any remaining `.mac-apfs-tool-exchange` directories.
 
+## Folders
+
+**Configuration** holds the list of folders, the only places the app looks in.
+Each search of a folder finds:
+
+- Git repositories, with `repo find`: one per repository up to eight levels deep
+  (hidden folders and `node_modules` are skipped), with all their registered
+  worktrees, including those outside the folder. Separate clones of the same
+  remote remain separate.
+- Groups of [copies that are not Git worktrees](#other-duplicated-files) and of
+  repeated `node_modules` and `vendor` folders, with `copies find` and
+  `copies deps`, up to five levels deep.
+
+The row of a folder says what was found, or that some items could not be read.
+Adding a folder searches it at once; closing the screen measures what is new.
+The app searches every folder again at launch, so repositories cloned or deleted
+since then are picked up, and **Search again** does it at any time. A search is
+read-only and can be cancelled, which changes nothing. Loose files that repeat
+in unrelated folders are not looked for.
+
+The minus button of a folder takes away what was found only in it. The minus
+button of a repository ignores that one: searches leave it out until its folder
+is added again or **Show ignored again** clears the list. Neither touches files
+or hooks. A repository or worktree added on its own is not listed apart from a
+folder around it that holds the same repository.
+
+Earlier versions kept repositories and folders of copies in separate lists. The
+first launch joins them, and brings back repositories ignored inside those
+folders. Automatic sharing is turned off if the joined list has folders it was not
+accepted for.
+
 ## Upgrading from Grove
 
 On first launch the app imports the saved checkout list from the earlier
 app preferences if available. The original preferences remain unchanged.
-Use **Setup and hooks** to remove and reinstall previously managed scripts
+Use **Configuration** to remove and reinstall previously managed scripts
 marked **Reinstall needed**. The new executable has its own signal
 file. Edited or third-party hooks are left untouched.
 
@@ -74,8 +96,8 @@ is not a failure: the repository being scanned and those not yet scanned keep
 their previous totals and last scan time, and no error is recorded. Hook events
 seen before the batch started do not restart the cancelled repositories; a
 newer event still does. A muted line, **Analysis canceled**, stays until the
-next refresh. Consolidation, hook changes and adding folders cannot be
-cancelled.
+next refresh. Searching folders can be cancelled too. Consolidation and hook
+changes cannot.
 
 ## Partial results
 
@@ -106,7 +128,7 @@ for hook conflicts and integration with custom hook managers.
 
 ## Global Git hook
 
-The **Global Git hook** card in **Setup and hooks** (and in step 2 of the
+The **Global Git hook** card in **Configuration** (and in step 2 of the
 first-run wizard, which recommends it) manages the opt-in hook described in
 the [CLI guide](../docs/cli.md#global-git-hook-opt-in). Nothing is installed
 until you press **Turn on for all repositories**. The card shows the
@@ -135,7 +157,7 @@ decided by its effective coverage (covered, partial, stale, unknown or not
 reported): one that is excluded, disabled in its own configuration or outside
 the hook is left alone, while a partly excluded one (`excluded_by_app` with
 partial coverage) still gets its marker. The same rule applies when a folder is
-added. Forgetting a
+added. Ignoring a
 repository untracks it in the background; adding the same folder again waits for
 that, so the new marker is never removed afterwards.
 
@@ -151,7 +173,8 @@ the sidebar only for repositories covered by neither. A CLI that does not
 report `global` leaves the coverage unknown.
 
 **Found by Git** lists repositories the hook saw that are neither added
-nor ignored: **Add** adds the folder (and removes it from the queue),
+nor ignored: **Add** adds the repository, and its folder when no chosen folder
+contains it (and removes it from the queue),
 **Ignore** remembers its common directory in the app preferences
 (`ignoredDiscoveries`) and removes it from the queue, **Clear** empties the
 queue. Before adding, the app runs `repo inspect` on the folder and requires
@@ -164,8 +187,9 @@ directory and root (`hooks discovered drop COMMON_DIR ROOT`); a CLI that
 refuses the root as a usage error gets the drop again without it. Requests to
 the queue (list, drop, clear) run one after the other in the order they were
 made, and only the newest answer is shown, so an older read never brings back
-rows a clear removed. A failed read, drop or clear is reported under the card. **Show ignored again** clears the ignored list. Forgetting a
-repository also ignores it, and asks the CLI to untrack it (best effort).
+rows a clear removed. A failed read, drop or clear is reported under the card. **Show ignored again** clears the ignored list
+and searches the folders. Ignoring a repository in the list, or removing its
+folder, also asks the CLI to untrack it (best effort).
 Repositories with non-UTF-8 paths are not listed. The queue is kept only on
 this Mac.
 
@@ -192,17 +216,16 @@ marked as seen quietly.
 
 The overview also lists copies of a project that are not Git worktrees, such as
 a Mercurial checkout copied to another folder, and `node_modules` or Composer
-`vendor` folders installed more than once. **Choose folders…** adds folders to
-look in; adding a parent folder of repositories adds it here too. **Look for
-copies** runs `copies find` and `copies deps` on each folder and `copies scan`
-on each group found, and shows the estimated savings per copy. Dependencies
+`vendor` folders installed more than once, found in the
+[configured folders](#folders). It runs `copies scan` on each group found and
+shows the estimated savings per copy. **Look again** searches the folders and
+measures the groups again. Dependencies
 inside a copied project are measured with the project; when a folder outside it
 has the same ones, one of the copies stands for them all. Dependencies inside a
 Git worktree also count in that repository's totals. The first folder of a
 group is the reference and is never changed. **Deduplicate** asks for
-confirmation with every path listed. The minus button stops looking in a folder
-and changes nothing on disk. A folder that could not be read is reported, and
-cancelling a search keeps the previous results. See
+confirmation with every path listed. A folder that could not be read
+is reported, and cancelling a search keeps the previous results. See
 [copies outside Git](../docs/cli.md#copies-outside-git).
 
 **Share node_modules and vendor automatically** is off until you turn it on.

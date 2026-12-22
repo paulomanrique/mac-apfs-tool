@@ -31,8 +31,8 @@ struct Sidebar: View {
             HStack {
                 Text("Repositories").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.muted)
                 Spacer()
-                Button { store.panel = .welcome } label: { Image(systemName: "plus.circle").font(.title3) }
-                    .buttonStyle(.plain).help("Add repositories").disabled(store.busy != nil)
+                Button { store.panel = .settings } label: { Image(systemName: "plus.circle").font(.title3) }
+                    .buttonStyle(.plain).help("Add folders").disabled(store.busy != nil)
             }.padding(.horizontal, 12).padding(.top, 21).padding(.bottom, 3)
             ScrollView {
                 VStack(spacing: 2) {
@@ -43,7 +43,7 @@ struct Sidebar: View {
             Button { store.panel = .settings } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "gearshape").font(.title3)
-                    Text("Setup and hooks").font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.9)
+                    Text("Configuration").font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.9)
                     Spacer()
                     if store.repos.contains(where: { $0.hooks != .installed && $0.global != .covered }) {
                         Circle().fill(Color.amber).frame(width: 7, height: 7)
@@ -251,11 +251,16 @@ struct Dashboard: View {
                             VStack(spacing: 14) {
                                 Layers().frame(width: 320,height: 175)
                                 Text("Keep track of your worktrees").font(.title2.bold())
-                                Text("Select repositories to measure shared space.").foregroundStyle(Color.muted)
-                                Button("Add repositories") { store.panel = .welcome }.buttonStyle(ActionStyle(primary: true))
+                                if store.folders.isEmpty {
+                                    Text("Choose the folders to look in.").foregroundStyle(Color.muted)
+                                } else {
+                                    Text("No Git repositories found in your folders.").foregroundStyle(Color.muted)
+                                }
+                                Button("Add folders") { store.panel = store.folders.isEmpty ? .welcome : .settings }
+                                    .buttonStyle(ActionStyle(primary: true))
                             }.frame(maxWidth:.infinity).padding(.top,54)
                         }
-                        if store.selected == nil { CopiesSection(store: store) }
+                        if store.selected == nil && !store.folders.isEmpty { CopiesSection(store: store) }
                     }.padding(.horizontal, 2)
                 }
             }.padding(.horizontal, 27).padding(.top, 37).padding(.bottom, 8)

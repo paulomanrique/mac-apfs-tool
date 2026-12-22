@@ -17,8 +17,6 @@
 /* Dashboard */
 "Overview" = "Overview";
 "Repositories" = "Repositories";
-"Add repositories" = "Add repositories";
-"Setup and hooks" = "Setup and hooks";
 "Main" = "Main";
 "Analysis unavailable" = "Analysis unavailable";
 "Waiting for analysis" = "Waiting for analysis";
@@ -43,7 +41,6 @@
 "Potential" = "Potential";
 "Estimates use logical bytes. The space freed may vary with APFS metadata and snapshots." = "Estimates use logical bytes. The space freed may vary with APFS metadata and snapshots.";
 "Keep track of your worktrees" = "Keep track of your worktrees";
-"Select repositories to measure shared space." = "Select repositories to measure shared space.";
 
 /* Setup panels */
 "Checking…" = "Checking…";
@@ -76,22 +73,16 @@
 "Turn on Git hooks" = "Turn on Git hooks";
 "2 of 2" = "2 of 2";
 "1 of 2" = "1 of 2";
-"Choose Git repositories you trust, or a folder that contains them. mac-apfs-tool finds each repository's worktrees, even outside the folder." = "Choose Git repositories you trust, or a folder that contains them. mac-apfs-tool finds each repository's worktrees, even outside the folder.";
 "Recommended: turn on the global hook once. Per-repository hooks are still available." = "Recommended: turn on the global hook once. Per-repository hooks are still available.";
-"After a checkout or merge, Git tells mac-apfs-tool to refresh the analysis. The global hook also shares the files of new worktrees as they are created. Installing is optional: global or per repository." = "After a checkout or merge, Git tells mac-apfs-tool to refresh the analysis. The global hook also shares the files of new worktrees as they are created. Installing is optional: global or per repository.";
-"Forget in mac-apfs-tool. Keeps your files and hooks." = "Forget in mac-apfs-tool. Keeps your files and hooks.";
 "Include" = "Include";
 "Exclude from the global hook" = "Exclude from the global hook";
 "Check hooks" = "Check hooks";
 "Remove hooks" = "Remove hooks";
 "Install hooks" = "Install hooks";
-"Choose folders…" = "Choose folders…";
 "Show ignored again" = "Show ignored again";
-"Existing and custom hooks are kept. Forgetting a folder leaves installed hooks in place." = "Existing and custom hooks are kept. Forgetting a folder leaves installed hooks in place.";
 "Back" = "Back";
 "Close" = "Close";
 "Continue" = "Continue";
-"Analyze worktrees" = "Analyze worktrees";
 "Done" = "Done";
 "Deduplicate on APFS?" = "Deduplicate on APFS?";
 "mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone.";
@@ -159,8 +150,6 @@
 "%@ was not added: %@" = "%@ was not added: %@";
 
 /* Store: picker and busy */
-"Choose Git repositories you trust, or folders that contain them." = "Choose Git repositories you trust, or folders that contain them.";
-"Looking for repositories in %@…" = "Looking for repositories in %@…";
 "Checking the global Git hook…" = "Checking the global Git hook…";
 "Finding worktrees for %@…" = "Finding worktrees for %@…";
 "Registering %@ with the global hook…" = "Registering %@ with the global hook…";
@@ -184,7 +173,6 @@
 "Global hook repaired" = "Global hook repaired";
 "%@ · Global hook · %@" = "%@ · Global hook · %@";
 "%@ · Hooks · %@" = "%@ · Hooks · %@";
-"%lld repositories" = "%lld repositories";
 "Final check failed · %@" = "Final check failed · %@";
 "Deduplication interrupted · %@" = "Deduplication interrupted · %@";
 "Analysis canceled · %@ · %@" = "Analysis canceled · %@ · %@";
@@ -201,28 +189,45 @@
 "The new language applies after the app restarts." = "The new language applies after the app restarts.";
 "Restart now" = "Restart now";
 "Restarting…" = "Restarting…";
-"No Git repositories found in this folder. To add a single repository, choose its root folder." = "No Git repositories found in this folder. To add a single repository, choose its root folder.";
-"Some items in this folder couldn't be read, so repositories may be missing." = "Some items in this folder couldn't be read, so repositories may be missing.";
 "Couldn't restart: %@" = "Couldn't restart: %@";
 
 /* Copies outside Git */
 "Other duplicated files" = "Other duplicated files";
-"Look for copies" = "Look for copies";
 "Look again" = "Look again";
 "can be shared using APFS clones" = "can be shared using APFS clones";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once.";
 "Share node_modules and vendor automatically" = "Share node_modules and vendor automatically";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically.";
-"Stop looking in this folder. Keeps your files." = "Stop looking in this folder. Keeps your files.";
 "Checking dependency folders…" = "Checking dependency folders…";
 "Sharing %@" = "Sharing %@";
 "Dependencies shared automatically · %@ · %@" = "Dependencies shared automatically · %@ · %@";
-"Choose folders that contain copies or projects with dependencies." = "Choose folders that contain copies or projects with dependencies.";
 "No copies with duplicate files found." = "No copies with duplicate files found.";
-"Choose" = "Choose";
 "Search for copies canceled · %@" = "Search for copies canceled · %@";
-"Looking for copies in %@…" = "Looking for copies in %@…";
-"Some items in this folder couldn't be read, so copies may be missing." = "Some items in this folder couldn't be read, so copies may be missing.";
 "Comparing copies of %@ · %lld of %lld" = "Comparing copies of %@ · %lld of %lld";
-"Deduplication stopped. Look for copies again to measure these folders." = "Deduplication stopped. Look for copies again to measure these folders.";
 "mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone.";
+
+/* Folders to look in */
+"Configuration" = "Configuration";
+"Folders" = "Folders";
+"Folders…" = "Folders…";
+"Add folders" = "Add folders";
+"Add folders…" = "Add folders…";
+"Choose folders" = "Choose folders";
+"Search again" = "Search again";
+"No folders yet." = "No folders yet.";
+"Not searched yet" = "Not searched yet";
+"Nothing found" = "Nothing found";
+"Repositories found" = "Repositories found";
+"Analyze" = "Analyze";
+"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies.";
+"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies.";
+"Choose as many folders as you like. mac-apfs-tool finds the repositories and copies inside them." = "Choose as many folders as you like. mac-apfs-tool finds the repositories and copies inside them.";
+"Choose the folders to look in." = "Choose the folders to look in.";
+"No Git repositories found in your folders." = "No Git repositories found in your folders.";
+"Stop looking in this folder. Keeps your files and hooks." = "Stop looking in this folder. Keeps your files and hooks.";
+"Ignore this repository. Keeps your files and hooks." = "Ignore this repository. Keeps your files and hooks.";
+"Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place." = "Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place.";
+"Some items in this folder couldn't be read, so something may be missing." = "Some items in this folder couldn't be read, so something may be missing.";
+"Deduplication stopped. Look again to measure these folders." = "Deduplication stopped. Look again to measure these folders.";
+"Looking in %@…" = "Looking in %@…";
+"Search canceled · %@" = "Search canceled · %@";

@@ -26,9 +26,9 @@ open target/release/mac-apfs-tool.app
 
 The build produces a locally signed desktop app and a standalone CLI.
 The interface is in English and Brazilian Portuguese (Settings > Language).
-Select trusted repositories, or a folder that contains many of them, to discover
-each repository's registered worktrees, including those outside the selected
-folders. Independent clones of a remote are separate repositories.
+Add as many folders as you like in its Configuration. The app finds the Git
+repositories in them, with their registered worktrees even outside those
+folders, copies of projects outside Git and repeated dependencies. Independent clones of a remote are separate repositories.
 
 ## Command line
 

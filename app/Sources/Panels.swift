@@ -178,6 +178,78 @@ struct DiscoveredSection: View {
     }
 }
 
+// The folders the app looks in and what the last search found in each one.
+struct FoldersSection: View {
+    @ObservedObject var store: Store
+
+    private func summary(_ folder: String) -> String {
+        guard let found = store.findings[folder] else { return String(localized: "Not searched yet") }
+        let repositories = store.repositories(in: folder)
+        var parts: [String] = []
+        if repositories.shown > 0 { parts.append(plural("%lld repositories", repositories.shown)) }
+        if !found.copies.isEmpty { parts.append(plural("%lld groups of copies", found.copies.count)) }
+        if !found.dependencies.isEmpty { parts.append(plural("%lld groups of dependencies", found.dependencies.count)) }
+        if repositories.ignored > 0 { parts.append(plural("%lld ignored repositories", repositories.ignored)) }
+        return parts.isEmpty ? String(localized: "Nothing found") : parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Folders").font(.headline)
+                Spacer()
+                if !store.folders.isEmpty {
+                    Button("Search again") { Task { await store.search(store.folders) } }.buttonStyle(ActionStyle())
+                }
+                Button { Task { await store.pick() } } label: {
+                    Label("Add folders…", systemImage: "folder.badge.plus")
+                }.buttonStyle(ActionStyle(primary: store.folders.isEmpty))
+            }
+            if store.folders.isEmpty {
+                Text("No folders yet.").foregroundStyle(Color.muted)
+                    .frame(maxWidth: .infinity, minHeight: 90)
+                    .background(Color.white.opacity(0.035), in: .rect(cornerRadius: 12))
+            }
+            ForEach(store.folders, id: \.self) { folder in
+                let found = store.findings[folder]
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 9) {
+                        Image(systemName: "folder.fill").foregroundStyle(Color.lilac)
+                        Text(verbatim: (folder as NSString).abbreviatingWithTildeInPath)
+                            .font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle).help(folder)
+                        Spacer(minLength: 8)
+                        Button { store.removeFolder(folder) } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.plain).help("Stop looking in this folder. Keeps your files and hooks.")
+                    }
+                    if let error = found?.error {
+                        Text(verbatim: error).font(.caption).foregroundStyle(Color.amber).lineLimit(3).textSelection(.enabled)
+                    } else {
+                        Text(verbatim: summary(folder)).font(.callout).foregroundStyle(Color.muted)
+                        if found?.skipped == true {
+                            Text("Some items in this folder couldn't be read, so something may be missing.")
+                                .font(.caption).foregroundStyle(Color.amber)
+                        }
+                    }
+                }.fixedSize(horizontal: false, vertical: true)
+                    .padding(14).background(Color.white.opacity(0.055), in: .rect(cornerRadius: 12))
+            }
+            if !store.ignored.isEmpty {
+                Button("Show ignored again") { Task { await store.showIgnored() } }
+                    .buttonStyle(.plain).font(.caption).foregroundStyle(Color.muted)
+            }
+            if !store.folders.isEmpty {
+                Toggle(isOn: Binding(get: { store.autoShare }, set: { store.setAutoShare($0) })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Share node_modules and vendor automatically")
+                        Text("While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically.")
+                            .font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.toggleStyle(.switch).tint(Color.aqua).padding(.vertical, 4)
+            }
+        }
+    }
+}
+
 struct Setup: View {
     @ObservedObject var store: Store
     let wizard: Bool
@@ -195,78 +267,81 @@ struct Setup: View {
     private var folders: Bool { wizard && !second }
     private func finish() {
         store.panel = nil
-        Task { await store.refresh(store.repos) }
+        if store.needsAnalysis { Task { await store.analyze() } }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack {
                 Sprout().frame(width: 40,height: 40)
-                (folders ? Text("Add repositories") : wizard ? Text("Turn on Git hooks") : Text("Setup and hooks"))
+                (folders ? Text("Choose folders") : wizard ? Text("Turn on Git hooks") : Text("Configuration"))
                     .font(.system(size: 23, weight: .bold))
                 Spacer()
                 if wizard { (second ? Text("2 of 2") : Text("1 of 2")).foregroundStyle(Color.muted) }
             }
             (folders
-                 ? Text("Choose Git repositories you trust, or a folder that contains them. mac-apfs-tool finds each repository's worktrees, even outside the folder.")
+                 ? Text("Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies.")
                  : wizard
                  ? Text("Recommended: turn on the global hook once. Per-repository hooks are still available.")
-                 : Text("After a checkout or merge, Git tells mac-apfs-tool to refresh the analysis. The global hook also shares the files of new worktrees as they are created. Installing is optional: global or per repository."))
+                 : Text("mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies."))
                 .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 10) {
+                    if folders || !wizard { FoldersSection(store: store) }
                     Issues(store: store)
-                    if !folders { GlobalHookCard(store: store, wizard: wizard) }
-                    ForEach(store.repos) { repo in
+                    if !folders { GlobalHookCard(store: store, wizard: wizard).padding(.top, wizard ? 0 : 6) }
+                    if !folders && !store.repos.isEmpty {
+                        Text("Repositories found").font(.headline)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                    }
+                    ForEach(folders ? [] : store.repos) { repo in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Image(systemName:"folder.fill").foregroundStyle(Color.lilac)
                                 Text(verbatim: repo.name).font(.headline)
                                 Spacer()
                                 Text(verbatim: plural("%lld worktrees", repo.trees.count)).foregroundStyle(Color.muted)
-                                if folders || !wizard {
+                                if !wizard {
                                     Button { store.forget(repo.path) } label: { Image(systemName:"minus.circle") }
-                                        .buttonStyle(.plain).help("Forget in mac-apfs-tool. Keeps your files and hooks.")
+                                        .buttonStyle(.plain).help("Ignore this repository. Keeps your files and hooks.")
                                 }
                             }
                             Text(verbatim: repo.path).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.muted).help(repo.path)
-                            if !folders {
-                                let global = store.globalHook?.tracks == true
-                                let coverage = repo.global ?? .unknown
-                                if global {
-                                    HStack {
-                                        Label(coverage.label, systemImage: coverage.symbol)
-                                            .foregroundStyle(coverage.tint).lineLimit(1)
-                                        Spacer()
-                                        // An exclusion the app registered can always be undone,
-                                        // whatever the coverage says (partial, for one).
-                                        switch repo.coverageButton {
-                                        case .include:
-                                            Button("Include") { Task { await store.include(repo) } }
-                                                .buttonStyle(ActionStyle())
-                                        case .exclude:
-                                            Button("Exclude from the global hook") { Task { await store.exclude(repo) } }
-                                                .buttonStyle(ActionStyle())
-                                        case nil: EmptyView()
-                                        }
+                            let global = store.globalHook?.tracks == true
+                            let coverage = repo.global ?? .unknown
+                            if global {
+                                HStack {
+                                    Label(coverage.label, systemImage: coverage.symbol)
+                                        .foregroundStyle(coverage.tint).lineLimit(1)
+                                    Spacer()
+                                    // An exclusion the app registered can always be undone,
+                                    // whatever the coverage says (partial, for one).
+                                    switch repo.coverageButton {
+                                    case .include:
+                                        Button("Include") { Task { await store.include(repo) } }
+                                            .buttonStyle(ActionStyle())
+                                    case .exclude:
+                                        Button("Exclude from the global hook") { Task { await store.exclude(repo) } }
+                                            .buttonStyle(ActionStyle())
+                                    case nil: EmptyView()
                                     }
                                 }
-                                // Covered repositories need no local scripts; show them only
-                                // when present, so they can still be removed.
-                                if !(global && coverage == .covered && repo.hooks == .missing) {
-                                    HStack {
-                                        Label(global ? repo.hooks.localLabel : repo.hooks.label,
-                                              systemImage: repo.hooks == .installed ? "checkmark.circle" : "link")
-                                            .foregroundStyle(repo.hooks == .installed ? Color.aqua : global ? Color.muted : Color.amber)
-                                        Spacer()
-                                        Button {
-                                            Task { await store.changeHooks(repo, .status) }
-                                        } label: { Image(systemName: "arrow.clockwise") }
-                                            .buttonStyle(.plain).help("Check hooks")
-                                        if repo.hooks != .custom && repo.hooks != .conflict {
-                                            Button([.installed, .stale].contains(repo.hooks) ? String(localized: "Remove hooks") : String(localized: "Install hooks")) {
-                                                Task { await store.changeHooks(repo, [.installed, .stale].contains(repo.hooks) ? .remove : .install) }
-                                            }.buttonStyle(ActionStyle())
-                                        }
+                            }
+                            // Covered repositories need no local scripts; show them only
+                            // when present, so they can still be removed.
+                            if !(global && coverage == .covered && repo.hooks == .missing) {
+                                HStack {
+                                    Label(global ? repo.hooks.localLabel : repo.hooks.label,
+                                          systemImage: repo.hooks == .installed ? "checkmark.circle" : "link")
+                                        .foregroundStyle(repo.hooks == .installed ? Color.aqua : global ? Color.muted : Color.amber)
+                                    Spacer()
+                                    Button {
+                                        Task { await store.changeHooks(repo, .status) }
+                                    } label: { Image(systemName: "arrow.clockwise") }
+                                        .buttonStyle(.plain).help("Check hooks")
+                                    if repo.hooks != .custom && repo.hooks != .conflict {
+                                        Button([.installed, .stale].contains(repo.hooks) ? String(localized: "Remove hooks") : String(localized: "Install hooks")) {
+                                            Task { await store.changeHooks(repo, [.installed, .stale].contains(repo.hooks) ? .remove : .install) }
+                                        }.buttonStyle(ActionStyle())
                                     }
                                 }
                             }
@@ -279,22 +354,13 @@ struct Setup: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if !folders && !store.visibleDiscoveries.isEmpty { DiscoveredSection(store: store) }
-                    if folders || !wizard {
-                        Button { Task { await store.pick() } } label: {
-                            Label("Choose folders…", systemImage: "folder.badge.plus")
-                        }.buttonStyle(ActionStyle(primary: store.repos.isEmpty)).padding(.top, 8)
-                    }
-                    if !wizard && !store.ignored.isEmpty {
-                        Button("Show ignored again") { store.showIgnored() }
-                            .buttonStyle(.plain).font(.caption).foregroundStyle(Color.muted)
-                    }
                 }.padding(2).disabled(store.busy != nil)
-            }.frame(height: listHeight ?? (folders ? 228 : 330))
+            }.frame(height: listHeight ?? (folders ? 300 : 330))
             if store.busy != nil { ActivityBanner(store: store) }
             else if !folders, let status = store.hookActivity {
                 Text(status).foregroundStyle(Color.aqua).font(.callout).lineLimit(1).truncationMode(.middle)
             } else if !folders {
-                Text("Existing and custom hooks are kept. Forgetting a folder leaves installed hooks in place.")
+                Text("Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place.")
                     .font(.caption).foregroundStyle(Color.muted)
             }
             HStack {
@@ -304,9 +370,9 @@ struct Setup: View {
                     }.buttonStyle(ActionStyle())
                 }
                 Spacer()
-                Button(folders ? String(localized: "Continue") : wizard ? String(localized: "Analyze worktrees") : String(localized: "Done")) {
+                Button(folders ? String(localized: "Continue") : wizard ? String(localized: "Analyze") : String(localized: "Done")) {
                     if folders { second = true } else { finish() }
-                }.buttonStyle(ActionStyle(primary: true)).disabled(folders && store.repos.isEmpty)
+                }.buttonStyle(ActionStyle(primary: true)).disabled(folders && store.folders.isEmpty)
                     .keyboardShortcut(.defaultAction)
             }.disabled(store.busy != nil)
         }.padding(26).frame(width: 560).background(Color.ink).preferredColorScheme(.dark)
