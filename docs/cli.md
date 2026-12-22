@@ -188,8 +188,11 @@ entry names, including hidden names, with `.DS_Store`, `.hg` and `.svn`
 removed. Matching ignores common boilerplate. A member resembles the first
 root in one of two ways: among names found in at most 32 candidates, they
 share at least two and at least 60% of their union; or among all names, they
-share at least five and at least 80% of their union, which also matches more
-than 32 copies of one project. The first roots are considered in depth and
+share at least five and at least 75% of their union, which also matches more
+than 32 copies of one project. Above 32 copies the shared names count only
+for that stricter rule, so copies that differ more can split or be left out.
+It compares each root with at most about 2,000 later candidates, to stay fast
+in very large trees. The first roots are considered in depth and
 path order, and only reported groups exclude overlapping candidates.
 
 The command prints one JSON line:

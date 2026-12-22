@@ -1368,7 +1368,7 @@ fn apply(
     verbose: bool,
     progress: Updates<'_>,
 ) -> io::Result<usize> {
-    let _caught = signals::catch()?;
+    let caught = signals::catch()?;
     let replaced = apply_batches(
         report,
         stages,
@@ -1377,6 +1377,7 @@ fn apply(
         (BATCH_SIZE, BATCH_AGE),
         holders::writable_files,
     )?;
+    drop(caught);
     // A request during the last settlement also skips what would follow.
     if signals::requested() {
         return Err(err(Msg::StoppedOnRequest));

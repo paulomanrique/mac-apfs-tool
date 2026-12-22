@@ -276,40 +276,81 @@ fn boilerplate(name: &OsStr) -> bool {
         .any(|word| bytes.eq_ignore_ascii_case(word.as_bytes()))
 }
 
+// Whether two sorted sets share at least `least` items and the given part of
+// their union. Stops at the first difference too many.
+fn similar(a: &[usize], b: &[usize], least: usize, (part, whole): (usize, usize)) -> bool {
+    let total = a.len() + b.len();
+    let needed = (part * total).div_ceil(whole + part).max(least);
+    let Some(mut spare) = total.checked_sub(2 * needed) else {
+        return false;
+    };
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        let order = a[i].cmp(&b[j]);
+        i += usize::from(order.is_le());
+        j += usize::from(order.is_ge());
+        if order.is_ne() {
+            if spare == 0 {
+                return false;
+            }
+            spare -= 1;
+        }
+    }
+    a.len() - i + b.len() - j <= spare
+}
+
 fn copy_groups(candidates: &[Candidate]) -> Vec<Group> {
-    let index = name_index(candidates);
-    let names: Vec<HashSet<&OsStr>> = candidates
-        .iter()
-        .map(|candidate| {
-            let names = candidate.names.iter().map(OsString::as_os_str);
-            names.filter(|name| !boilerplate(name)).collect()
-        })
-        .collect();
     // A name found in many folders says little about any of them, and would
     // pair them all.
     const MAX_FREQUENCY: usize = 32;
-    let signatures: Vec<HashSet<&OsStr>> = names
+    // More copies than that of one project still agree on most of all their
+    // names.
+    const LEAST: usize = 5;
+    const PART: (usize, usize) = (3, 4);
+    // Folders that all draw on the same few names would otherwise be compared
+    // each with every other.
+    const MAX_PEERS: usize = 2000;
+
+    let index = name_index(candidates);
+    // Number the names from the rarest to the most common.
+    let mut order: Vec<_> = index.keys().copied().collect();
+    order.sort_unstable_by_key(|&name| (index[name].len(), name));
+    let ids: HashMap<_, _> = order
         .iter()
-        .map(|names| {
-            let names = names.iter().copied();
+        .enumerate()
+        .map(|(i, &name)| (name, i))
+        .collect();
+    let rare = order.partition_point(|&name| index[name].len() <= MAX_FREQUENCY);
+    let names: Vec<Vec<usize>> = candidates
+        .iter()
+        .map(|candidate| {
+            let names = candidate.names.iter().map(OsString::as_os_str);
+            let mut names: Vec<_> = names
+                .filter(|name| !boilerplate(name))
+                .map(|name| ids[name])
+                .collect();
+            names.sort_unstable();
             names
-                .filter(|name| index[name].len() <= MAX_FREQUENCY)
-                .collect()
         })
         .collect();
-    // More copies than that of one project still agree on most of all their
-    // names. Two sets that share four fifths of their union also share one of
-    // the rarest names of each, so looking those up finds every such pair.
-    let mut rarest: HashMap<&OsStr, Vec<usize>> = HashMap::new();
-    let mut prefixes = Vec::with_capacity(candidates.len());
-    for (i, names) in names.iter().enumerate() {
-        let mut prefix: Vec<_> = names.iter().copied().collect();
-        prefix.sort_unstable_by_key(|&name| (index[name].len(), name));
-        prefix.truncate(names.len() - (4 * names.len()).div_ceil(5) + 1);
-        for &name in &prefix {
-            rarest.entry(name).or_default().push(i);
+    let signature = |i: usize| &names[i][..names[i].partition_point(|&name| name < rare)];
+    // Two sets that share that part of their union also share one of the
+    // rarest names of each, so looking those up finds every such pair.
+    let prefix = |i: usize| {
+        let len = names[i].len();
+        let (part, whole) = PART;
+        let size = if len < LEAST {
+            0
+        } else {
+            len - (part * len).div_ceil(whole) + 1
+        };
+        &names[i][..size]
+    };
+    let mut prefixed = vec![Vec::new(); order.len()];
+    for i in 0..candidates.len() {
+        for &name in prefix(i) {
+            prefixed[name].push(i);
         }
-        prefixes.push(prefix);
     }
     let mut grouped = HashSet::new();
     let mut grouped_ancestors = HashSet::new();
@@ -323,10 +364,15 @@ fn copy_groups(candidates: &[Candidate]) -> Vec<Group> {
         if unavailable(path, &grouped, &grouped_ancestors) {
             continue;
         }
-        let signature = &signatures[i];
         peers.clear();
-        let rare = signature.iter().map(|name| &index[name]);
-        for found in rare.chain(prefixes[i].iter().map(|name| &rarest[name])) {
+        for &name in prefix(i) {
+            let found = &prefixed[name];
+            let next = found.partition_point(|&j| j <= i);
+            let room = MAX_PEERS.saturating_sub(peers.len());
+            peers.extend(found[next..].iter().take(room));
+        }
+        for &name in signature(i) {
+            let found = &index[order[name]];
             peers.extend(found.iter().copied().rev().take_while(|&j| j > i));
         }
         peers.sort_unstable();
@@ -335,17 +381,15 @@ fn copy_groups(candidates: &[Candidate]) -> Vec<Group> {
         let mut members = HashSet::from([path]);
         let mut roots = vec![path.to_owned()];
         for &j in &peers {
-            let other = candidates[j].path.as_path();
-            if unavailable(other, &grouped, &grouped_ancestors)
-                || has_grouped_ancestor(other, &members)
+            if !similar(signature(i), signature(j), 2, (3, 5))
+                && !similar(&names[i], &names[j], LEAST, PART)
             {
                 continue;
             }
-            let similar = |a: &HashSet<_>, b: &HashSet<_>, least, fifths| {
-                let common = a.intersection(b).count();
-                common >= least && 5 * common >= fifths * (a.len() + b.len() - common)
-            };
-            if similar(signature, &signatures[j], 2, 3) || similar(&names[i], &names[j], 5, 4) {
+            let other = candidates[j].path.as_path();
+            if !unavailable(other, &grouped, &grouped_ancestors)
+                && !has_grouped_ancestor(other, &members)
+            {
                 members.insert(other);
                 roots.push(other.to_owned());
             }
@@ -712,4 +756,67 @@ pub(crate) fn run(args: &[OsString]) -> io::Result<()> {
     };
     println!("{line}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn similarity_matches_its_definition() {
+        let set = |bits: usize| -> Vec<usize> { (0..7).filter(|i| bits >> i & 1 == 1).collect() };
+        for (a, b) in (0..128_usize).flat_map(|a| (0..128).map(move |b| (a, b))) {
+            let (common, union) = ((a & b).count_ones(), (a | b).count_ones());
+            for (least, part, whole) in [(2, 3, 5), (5, 3, 4)] {
+                let expected = common >= least && whole * common >= part * union;
+                let fraction = (part as usize, whole as usize);
+                let found = similar(&set(a), &set(b), least as usize, fraction);
+                assert_eq!(found, expected, "{a:b} {b:b}");
+            }
+        }
+    }
+
+    // Of this thread, so that other tests do not count.
+    fn cpu_time() -> std::time::Duration {
+        // SAFETY: zero is a valid timespec and the destination is writable.
+        let time = unsafe {
+            let mut time: libc::timespec = std::mem::zeroed();
+            assert_eq!(
+                libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time),
+                0
+            );
+            time
+        };
+        std::time::Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+    }
+
+    // Folders that share a small vocabulary, or little more than boilerplate.
+    #[test]
+    fn many_folders_with_common_names_stay_fast() {
+        let mut seed = 1_u64;
+        let mut random = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % below
+        };
+        for few in [true, false] {
+            let candidates: Vec<_> = (0..20_000)
+                .map(|i| {
+                    let mut names = HashSet::new();
+                    while names.len() < if few { 2 } else { 10 } {
+                        names.insert(OsString::from(format!("name{}", random(40))));
+                    }
+                    Candidate {
+                        path: PathBuf::from(format!("/fixture/{i:05}")),
+                        names,
+                        details: (),
+                    }
+                })
+                .collect();
+            let start = cpu_time();
+            copy_groups(&candidates);
+            let elapsed = cpu_time() - start;
+            println!("few {few}: {elapsed:?}");
+            assert!(elapsed.as_secs() < 20, "few {few}: {elapsed:?}");
+        }
+    }
 }

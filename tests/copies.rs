@@ -761,9 +761,14 @@ fn many_copies_that_differ_a_little_are_one_group() {
     let lacking = |copy: &Path, i: usize| {
         fs::remove_file(copy.join(format!("part{}", i % 12))).unwrap();
     };
+    let several = |copy: &Path, i: usize| {
+        for note in ["note", "plan"] {
+            fs::write(copy.join(format!("{note}{}", i / 2)), []).unwrap();
+        }
+    };
     type Change = fn(&Path, usize);
-    let changes: [Change; 3] = [half, pairs, lacking];
-    for (case, (count, change)) in [33, 34, 40].into_iter().zip(changes).enumerate() {
+    let changes: [Change; 4] = [half, pairs, lacking, several];
+    for (case, (count, change)) in [33, 34, 40, 34].into_iter().zip(changes).enumerate() {
         let f = Fixture::new();
         for i in 0..count {
             change(&f.project(&format!("tickets/copy{i:03}"), "part", 12), i);
