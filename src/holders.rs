@@ -180,7 +180,8 @@ fn writer<T>(
     if bytes <= 0 {
         let e = io::Error::last_os_error();
         return match e.raw_os_error() {
-            Some(libc::EBADF) => Ok(false),
+            // A port that is gone reports EINVAL.
+            Some(libc::EBADF | libc::EINVAL) => Ok(false),
             // One vnode can be denied, or already revoked, in an otherwise
             // inspectable process. Inspect the others.
             Some(libc::EPERM | libc::ENOENT) => Ok(true),
@@ -289,7 +290,22 @@ fn mappings(pid: libc::pid_t, held: &mut HashSet<Identity>) -> io::Result<()> {
 
 pub(crate) fn writable_files() -> io::Result<HashSet<Identity>> {
     let own_pid = std::process::id() as libc::pid_t;
-    inspect(pids()?.into_iter().filter(|&pid| pid > 0 && pid != own_pid))
+    passes(|| {
+        let mut pids = pids()?;
+        pids.retain(|&pid| pid > 0 && pid != own_pid);
+        Ok(pids)
+    })
+}
+
+// One pass can miss a file that stays open: a descriptor can move to a number
+// already read while its own is reused, or pass to a process started after the
+// listing. Every pass lists the processes again, and one sighting is enough.
+fn passes(mut list: impl FnMut() -> io::Result<Vec<libc::pid_t>>) -> io::Result<HashSet<Identity>> {
+    let mut held = HashSet::new();
+    for _ in 0..3 {
+        held.extend(inspect(list()?)?);
+    }
+    Ok(held)
 }
 
 pub(crate) fn inspect(
@@ -346,6 +362,66 @@ mod tests {
             // The copy exists before the old number goes.
             file = file.try_clone().unwrap();
         }
+    }
+
+    unsafe extern "C" {
+        fn fileport_makeport(fd: libc::c_int, port: *mut u32) -> libc::c_int;
+    }
+
+    fn held_file(name: &str) -> (std::path::PathBuf, fs::File, Identity) {
+        let path = std::env::temp_dir().join(format!("mac-apfs-{name}-{}", std::process::id()));
+        let file = fs::File::create(&path).unwrap();
+        let meta = file.metadata().unwrap();
+        (path, file, (meta.dev(), meta.ino()))
+    }
+
+    #[test]
+    fn a_process_started_during_the_query_is_found() {
+        let (path, file, identity) = held_file("late");
+        let mut listings = 0;
+        let held = passes(|| {
+            listings += 1;
+            Ok(if listings == 1 {
+                Vec::new()
+            } else {
+                vec![std::process::id() as libc::pid_t]
+            })
+        });
+        drop(file);
+        fs::remove_file(path).unwrap();
+        assert!(held.unwrap().contains(&identity));
+    }
+
+    #[test]
+    fn a_file_held_only_by_a_port_is_found() {
+        let (path, file, identity) = held_file("port");
+        let mut port = 0;
+        // SAFETY: the descriptor is open and port is a valid destination.
+        let made = unsafe { fileport_makeport(std::os::fd::AsRawFd::as_raw_fd(&file), &mut port) };
+        drop(file);
+        fs::remove_file(path).unwrap();
+        assert_eq!(made, 0);
+        assert!(
+            inspect([std::process::id() as libc::pid_t])
+                .unwrap()
+                .contains(&identity)
+        );
+    }
+
+    #[test]
+    fn a_port_that_is_gone_asks_for_another_reading() {
+        let pid = std::process::id() as libc::pid_t;
+        let complete = writer::<VnodeFdInfoWithPath>(
+            &mut HashSet::new(),
+            // SAFETY: the buffer has the size and layout of
+            // vnode_fdinfowithpath, and no port has this name.
+            |buffer, size| unsafe {
+                let flavor = PROC_PIDFILEPORTVNODEPATHINFO;
+                libc::proc_pidfileportinfo(pid, u32::MAX - 1, flavor, buffer, size)
+            },
+            |info| &info.info,
+        );
+        assert!(!complete.unwrap());
     }
 
     // A descriptor that keeps changing its number may leave the answer unknown,

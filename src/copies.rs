@@ -297,18 +297,19 @@ fn copy_groups(candidates: &[Candidate]) -> Vec<Group> {
                 .collect()
         })
         .collect();
-    // More copies than that of one project still agree on every name, but for
-    // those only one folder has.
-    let mut alike: HashMap<Vec<&OsStr>, Vec<usize>> = HashMap::new();
-    let mut keys = Vec::with_capacity(candidates.len());
+    // More copies than that of one project still agree on most of all their
+    // names. Two sets that share four fifths of their union also share one of
+    // the rarest names of each, so looking those up finds every such pair.
+    let mut rarest: HashMap<&OsStr, Vec<usize>> = HashMap::new();
+    let mut prefixes = Vec::with_capacity(candidates.len());
     for (i, names) in names.iter().enumerate() {
-        let names = names.iter().copied();
-        let mut key: Vec<_> = names.filter(|name| index[name].len() > 1).collect();
-        key.sort_unstable();
-        if key.len() >= 5 {
-            alike.entry(key.clone()).or_default().push(i);
+        let mut prefix: Vec<_> = names.iter().copied().collect();
+        prefix.sort_unstable_by_key(|&name| (index[name].len(), name));
+        prefix.truncate(names.len() - (4 * names.len()).div_ceil(5) + 1);
+        for &name in &prefix {
+            rarest.entry(name).or_default().push(i);
         }
-        keys.push(key);
+        prefixes.push(prefix);
     }
     let mut grouped = HashSet::new();
     let mut grouped_ancestors = HashSet::new();
@@ -324,11 +325,9 @@ fn copy_groups(candidates: &[Candidate]) -> Vec<Group> {
         }
         let signature = &signatures[i];
         peers.clear();
-        if let Some(same) = alike.get(&keys[i]) {
-            peers.extend(same.iter().copied().filter(|&j| j > i));
-        }
-        for name in signature {
-            peers.extend(index[name].iter().copied().rev().take_while(|&j| j > i));
+        let rare = signature.iter().map(|name| &index[name]);
+        for found in rare.chain(prefixes[i].iter().map(|name| &rarest[name])) {
+            peers.extend(found.iter().copied().rev().take_while(|&j| j > i));
         }
         peers.sort_unstable();
         peers.dedup();
@@ -342,13 +341,11 @@ fn copy_groups(candidates: &[Candidate]) -> Vec<Group> {
             {
                 continue;
             }
-            let similar = |a: &HashSet<_>, b: &HashSet<_>, fifths| {
+            let similar = |a: &HashSet<_>, b: &HashSet<_>, least, fifths| {
                 let common = a.intersection(b).count();
-                common >= 2 && 5 * common >= fifths * (a.len() + b.len() - common)
+                common >= least && 5 * common >= fifths * (a.len() + b.len() - common)
             };
-            if similar(signature, &signatures[j], 3)
-                || keys[i] == keys[j] && keys[i].len() >= 5 && similar(&names[i], &names[j], 4)
-            {
+            if similar(signature, &signatures[j], 2, 3) || similar(&names[i], &names[j], 5, 4) {
                 members.insert(other);
                 roots.push(other.to_owned());
             }

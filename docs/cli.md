@@ -136,8 +136,8 @@ and keeps the displaced original in the stage.
 After 1,024 swaps or about five seconds, and at the end of the run, the
 command settles the pending exchanges. It looks for writable descriptors,
 descriptors held through Mach ports and shared writable memory mappings of
-each original in the user's processes. Only then does it read the original
-again, and removes it if no process can write to it and its hash and
+each original in the user's processes, three times over with a new process
+list each time. Only then does it read the original again, and removes it if no process can write to it and its hash and
 identity are the recorded ones. An original that is still held or has changed
 goes back to its place, provided the installed clone still has the recorded
 content, and is not counted as replaced. The displaced clone gets the same
@@ -145,8 +145,9 @@ check before it is removed. If any answer is missing, both versions stay and
 the error names the target, the stage and how many other files are affected.
 
 Processes of other users, including root, cannot be inspected. Neither can a
-descriptor that is in transit in a socket, or that passes from one process to
-another during the check. Keep all writers stopped.
+descriptor that is in transit in a socket. One that keeps moving between
+numbers or processes can still escape all three readings, which makes that
+unlikely but not impossible. Keep all writers stopped.
 
 SIGINT, SIGTERM, SIGHUP and SIGQUIT during the exchanges stop the run after
 the current file. The command settles what it exchanged and exits with an
@@ -184,11 +185,12 @@ can be a root, and the walk stops there.
 
 A candidate must have at least eight entries. Its signature is the set of
 entry names, including hidden names, with `.DS_Store`, `.hg` and `.svn`
-removed. Matching ignores common boilerplate and names found in more than
-10% of the candidates, with the cutoff rounded down and kept between eight
-and 32. Each member shares at least two of the remaining names with the first
-root, and the intersection must be at least 60% of their union. The first roots are considered in depth and path order,
-and only reported groups exclude overlapping candidates.
+removed. Matching ignores common boilerplate. A member resembles the first
+root in one of two ways: among names found in at most 32 candidates, they
+share at least two and at least 60% of their union; or among all names, they
+share at least five and at least 80% of their union, which also matches more
+than 32 copies of one project. The first roots are considered in depth and
+path order, and only reported groups exclude overlapping candidates.
 
 The command prints one JSON line:
 

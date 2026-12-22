@@ -161,7 +161,8 @@ fn interrupted() -> bool {
 // Only the standalone foreground hook installs these handlers.
 pub(crate) fn handle_checkout_signals(git: libc::pid_t) -> bool {
     GIT.store(git, Ordering::Relaxed);
-    signals::catch()
+    // The hook handles them until it exits.
+    signals::catch().map(std::mem::forget).is_ok()
 }
 
 struct Scratch {

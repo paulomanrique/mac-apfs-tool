@@ -748,3 +748,29 @@ fn many_copies_of_one_project_are_one_group() {
         assert_eq!(groups[0]["roots"].as_array().unwrap().len(), count);
     }
 }
+
+// Names that only some of the copies have do not split the group.
+#[test]
+fn many_copies_that_differ_a_little_are_one_group() {
+    let half = |copy: &Path, i: usize| {
+        if i.is_multiple_of(2) {
+            fs::create_dir(copy.join("dist")).unwrap();
+        }
+    };
+    let pairs = |copy: &Path, i: usize| fs::write(copy.join(format!("note{}", i / 2)), []).unwrap();
+    let lacking = |copy: &Path, i: usize| {
+        fs::remove_file(copy.join(format!("part{}", i % 12))).unwrap();
+    };
+    type Change = fn(&Path, usize);
+    let changes: [Change; 3] = [half, pairs, lacking];
+    for (case, (count, change)) in [33, 34, 40].into_iter().zip(changes).enumerate() {
+        let f = Fixture::new();
+        for i in 0..count {
+            change(&f.project(&format!("tickets/copy{i:03}"), "part", 12), i);
+        }
+        let found = report(f.copies(&["find"], &[&f.0]));
+        let groups = found["groups"].as_array().unwrap();
+        assert_eq!(groups.len(), 1, "case {case}");
+        assert_eq!(groups[0]["roots"].as_array().unwrap().len(), count);
+    }
+}

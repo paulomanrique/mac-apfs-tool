@@ -1368,17 +1368,20 @@ fn apply(
     verbose: bool,
     progress: Updates<'_>,
 ) -> io::Result<usize> {
-    if !signals::catch() {
-        return Err(io::Error::last_os_error());
-    }
-    apply_batches(
+    let _caught = signals::catch()?;
+    let replaced = apply_batches(
         report,
         stages,
         verbose,
         progress,
         (BATCH_SIZE, BATCH_AGE),
         holders::writable_files,
-    )
+    )?;
+    // A request during the last settlement also skips what would follow.
+    if signals::requested() {
+        return Err(err(Msg::StoppedOnRequest));
+    }
+    Ok(replaced)
 }
 
 fn apply_batches(
