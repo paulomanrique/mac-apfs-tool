@@ -34,8 +34,9 @@ to move it out of the build directory, do that before installing hooks.
 4. **Deduplicate** targets the repository and its listed worktrees.
    **Deduplicate pending** targets the visible repositories with candidates.
    Check the complete list and the [offline safeguards](../docs/cli.md#consolidate-existing-copies-offline).
-   Stop every writer first. Open editors, build
-   tools, databases and sync clients can lose writes during replacement.
+   Stop every writer first. A file that another of your processes still has
+   open for writing gets its original back, but the check cannot see processes
+   of other users.
    mac-apfs-tool refuses changes in the set of available worktree roots and rescans
    before replacing files. The batch has no global rollback. After a failure,
    inspect the reported path and any remaining `.mac-apfs-tool-exchange` directories.
@@ -195,7 +196,8 @@ a Mercurial checkout copied to another folder, and `node_modules` or Composer
 look in; adding a parent folder of repositories adds it here too. **Look for
 copies** runs `copies find` and `copies deps` on each folder and `copies scan`
 on each group found, and shows the estimated savings per copy. Dependencies
-inside a copied project are measured with the project. Dependencies inside a
+inside a copied project are measured with the project; when a folder outside it
+has the same ones, one of the copies stands for them all. Dependencies inside a
 Git worktree also count in that repository's totals. The first folder of a
 group is the reference and is never changed. **Deduplicate** asks for
 confirmation with every path listed. The minus button stops looking in a folder
@@ -206,8 +208,10 @@ cancelling a search keeps the previous results. See
 **Share node_modules and vendor automatically** is off until you turn it on.
 While the app is open, it then follows the system's file events for the chosen
 folders and shares a new or updated dependency folder after 5 minutes without
-changes, with a copy already shared. It also looks when the app starts and
-every 30 minutes. There is no background service. Project copies are never
+changes, edits inside a package included, with a copy already shared. It also
+looks when the app starts and every 30 minutes. Turning it off stops a look at
+once; files already being exchanged are finished first, and quitting the app
+waits for them. There is no background service. Project copies are never
 shared without a confirmation.
 
 ## Languages

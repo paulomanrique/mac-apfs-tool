@@ -715,8 +715,15 @@ final class Store: ObservableObject {
         set { defaults.set(newValue, forKey: "settledDependencies") }
     }
     private var watch: FolderWatch?
-    // When to look at the dependency folders again; every event pushes it back.
+    // When to look at the dependency folders again. An event pushes it back, but
+    // never past the periodic look: one busy folder must not hold up the others.
     private(set) var nextLook = Date.distantFuture
+    private var periodicLook = Date.distantFuture
+    // The last file event in each dependency folder, in Unix seconds.
+    private var touched: [String: Int] = [:]
+    // The running automatic look, which turning the switch off stops.
+    private var automatic: CancelToken?
+    private var quitting = false
     // Tests that render fixed state turn this off so the Setup panel does not
     // replace it with what the CLI reports.
     var autoloadSetup = true
@@ -1340,36 +1347,52 @@ final class Store: ObservableObject {
 
     // MARK: Dependency folders
 
+    // Turning it off stops a look at once; an exchange already running ends its
+    // group and nothing else starts.
     func setAutoShare(_ on: Bool) {
         autoShare = on
         defaults.set(on, forKey: "autoShareDependencies")
+        if !on { automatic?.cancel() }
         startWatching()
+    }
+
+    // Quitting waits for a running consolidation, never for a scan.
+    func finishBeforeQuitting() async {
+        quitting = true
+        batch?.cancel()
+        while deduplicating { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     // Also looks once now: folders may have changed while the app was closed.
     private func startWatching() {
         watch?.stop()
         watch = nil
+        touched = [:]
         nextLook = .distantFuture
+        periodicLook = .distantFuture
         guard autoShare, !copyFolders.isEmpty else { return }
-        watch = FolderWatch(copyFolders) { [weak self] in self?.dependenciesChanged() }
+        watch = FolderWatch(copyFolders) { [weak self] in self?.dependenciesChanged($0) }
         nextLook = Date()
     }
 
-    func dependenciesChanged() {
+    // An empty set: something changed, but the system could not tell where.
+    func dependenciesChanged(_ roots: Set<String>, at now: Date = Date()) {
         guard autoShare else { return }
-        nextLook = Date().addingTimeInterval(TimeInterval(DependencyPlan.quiet))
+        for root in roots { touched[root] = Int(now.timeIntervalSince1970) }
+        nextLook = min(periodicLook, now.addingTimeInterval(TimeInterval(DependencyPlan.quiet)))
     }
 
-    // Shares what changed with the copy already shared, never the whole group
+    // Shares what changed with a copy already shared, never the whole group
     // again. Folders still changing are looked at again once they can be quiet;
     // a failure is shown and waits for the next event or the periodic look.
     func shareDependencies(now: Date = Date()) async {
-        guard autoShare, busy == nil, panel == nil, now >= nextLook else { return }
+        guard autoShare, !quitting, busy == nil, panel == nil, now >= nextLook else { return }
         // Events coalesce and can be missed: look again now and then regardless.
-        nextLook = now.addingTimeInterval(1800)
+        periodicLook = now.addingTimeInterval(1800)
+        nextLook = periodicLook
         let token = CancelToken()
         batch = token
+        automatic = token
         canCancel = true
         cancelling = false
         busy = String(localized: "Checking dependency folders…")
@@ -1377,64 +1400,86 @@ final class Store: ObservableObject {
             busy = nil
             progress = nil
             batch = nil
+            automatic = nil
             canCancel = false
             cancelling = false
             deduplicating = false
         }
         var freed: Int64 = 0
-        var states = settled
         var retry = false
-        for folder in copyFolders {
+        var written: Set<String> = []
+        search: for folder in copyFolders {
+            // The folder as the user chose it: one replaced by a link would lead
+            // somewhere else.
+            guard canonicalPath(folder) == folder else { continue }
             do {
-                let before = try await native.request(["copies", "deps", folder], as: FoundDependencies.self, cancel: token)
+                let found = try await native.request(["copies", "deps", folder], as: FoundDependencies.self, cancel: token)
                 let moment = Int(now.timeIntervalSince1970)
-                retry = retry || DependencyPlan.waiting(before.groups, settled: states, now: moment)
-                var shared: Set<String> = []
-                for group in before.groups {
-                    guard let roots = DependencyPlan.roots(group, settled: states, now: moment) else { continue }
+                retry = retry || DependencyPlan.waiting(found.groups, settled: settled, touched: touched, now: moment)
+                for group in found.groups {
+                    guard let roots = DependencyPlan.roots(group, settled: settled, touched: touched, now: moment),
+                          roots.allSatisfy({ $0.hasPrefix(folder + "/") }) else { continue }
                     let name = CopyTree(path: roots[1], totals: Totals()).name
                     busy = String(localized: "Sharing \(name)")
+                    let events = touched
                     do {
                         let scan = try await native.request(["copies", "scan"] + roots, as: CopyGroup.self, cancel: token) {
                             self.progress = $0
                         }
+                        // Someone started changing them during the analysis.
+                        if roots.contains(where: { touched[$0] != events[$0] }) {
+                            retry = true
+                            continue
+                        }
                         if scan.totals.potential > 0 {
                             // From here on files are exchanged: never cancellable.
-                            if token.isCancelled { throw ScanCancelled() }
+                            if token.isCancelled || !autoShare || quitting { throw ScanCancelled() }
                             canCancel = false
                             deduplicating = true
                             defer {
                                 canCancel = true
                                 deduplicating = false
                             }
+                            written.formUnion(roots)
                             let done = try await native.request(["copies", "dedup", "--offline", scan.scope] + roots,
                                                                 as: CopyGroup.self) { self.progress = $0 }
                             freed += max(0, scan.totals.potential - done.totals.potential)
                         }
-                        shared.formUnion(roots)
                         copyErrors[roots[1]] = nil
                     } catch let error where !(error is ScanCancelled) {
                         copyErrors[roots[1]] = error.localizedDescription
+                        continue
                     }
+                    // Sharing itself touches the folders. Remember the state it
+                    // left right away, unless something newer is already there.
+                    let finished = Int(Date().timeIntervalSince1970)
+                    let after = try await native.request(["copies", "deps", folder], as: FoundDependencies.self, cancel: token)
+                    var states = settled
+                    for root in after.groups.flatMap(\.roots) where roots.contains(root.path) {
+                        if root.changed <= finished { states[root.path] = root.changed } else { retry = true }
+                    }
+                    settled = states
                 }
-                guard !shared.isEmpty else { continue }
-                // Sharing itself touches the folders. Remember the state it left,
-                // unless something newer than this moment is already there.
-                let finished = Int(Date().timeIntervalSince1970)
-                let after = try await native.request(["copies", "deps", folder], as: FoundDependencies.self, cancel: token)
-                for root in after.groups.flatMap(\.roots) where shared.contains(root.path) {
-                    if root.changed <= finished { states[root.path] = root.changed } else { retry = true }
-                }
-                settled = states
             } catch {
-                if error is ScanCancelled || token.isCancelled { return }
+                if error is ScanCancelled || token.isCancelled { break search }
                 copyErrors[folder] = error.localizedDescription
             }
         }
-        if retry { nextLook = min(nextLook, now.addingTimeInterval(TimeInterval(DependencyPlan.quiet))) }
+        if retry && autoShare {
+            nextLook = min(nextLook, now.addingTimeInterval(TimeInterval(DependencyPlan.quiet)))
+        }
         if freed > 0 {
             lastActivityCancelled = false
             lastActivity = String(localized: "Dependencies shared automatically · \(bytes(freed)) · \(Date().formatted(date: .omitted, time: .standard))")
+        }
+        // The numbers on screen no longer describe the folders just shared.
+        for group in copies where group.roots.contains(where: { a in written.contains { Self.overlap(a, $0) } }) {
+            busy = String(localized: "Checking dependency folders…")
+            let fresh = try? await native.request(["copies", "scan"] + group.roots, as: CopyGroup.self, cancel: token) {
+                self.progress = $0
+            }
+            guard let i = copies.firstIndex(where: { $0.id == group.id }) else { continue }
+            if let fresh { copies[i] = fresh } else { copies.remove(at: i) }
         }
     }
 
@@ -1507,11 +1552,16 @@ final class Store: ObservableObject {
                 failures[folder] = error.localizedDescription
             }
         }
-        // Dependencies inside a copied project are measured with the project.
+        // Copies of a project are measured with their dependencies: only one of
+        // them stands for the group when others outside it have the same ones.
         var groups = Self.distinct(found)
-        let projects = groups.flatMap { $0 }
+        let projects = groups
         groups += Self.distinct(dependencies.map { roots in
-            roots.filter { root in !projects.contains { Self.overlap($0, root) } }
+            var counted: Set<Int> = []
+            return roots.filter { root in
+                guard let i = projects.firstIndex(where: { $0.contains { Self.overlap($0, root) } }) else { return true }
+                return counted.insert(i).inserted
+            }
         }.filter { $0.count > 1 })
         var measured: [CopyGroup] = []
         for (index, roots) in groups.enumerated() {

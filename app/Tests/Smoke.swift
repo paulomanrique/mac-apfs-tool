@@ -1240,8 +1240,13 @@ struct Smoke {
                  groups([[trees[1].path, trees[2].path]], skipped: 2))
         try file("shop", copiesJSON(trees, omitted: 1))
         try file("icons", copiesJSON([("/projects/icons-a", 0, 0), ("/projects/icons-b", 0, 0)]))
-        // Dependencies inside a copied project are left to the project's group.
-        try file("deps", "{\"groups\":[{\"kind\":\"vendor\",\"roots\":[{\"path\":\"/projects/shop/vendor\",\"changed\":1},{\"path\":\"/projects/api/vendor\",\"changed\":1}]}],\"skipped\":0}")
+        // Dependencies found only inside the copies of one project are left to its
+        // group; with others outside it, one of the copies stands for them all.
+        func deps(_ kind: String, _ projects: [String]) -> String {
+            "{\"kind\":\"\(kind)\",\"roots\":[" + projects.map { "{\"path\":\"\($0)/\(kind)\",\"changed\":1}" }.joined(separator: ",") + "]}"
+        }
+        try file("deps", "{\"groups\":[" + deps("vendor", ["/projects/shop", "/projects/tickets/SHOP-101", "/projects/api"]) + ","
+                 + deps("node_modules", ["/projects/shop", "/projects/tickets/SHOP-101"]) + "],\"skipped\":0}")
         try file("partial", copiesJSON([("/projects/partial-a", 0, 0), ("/projects/partial-b", 0, 0)], omitted: 3))
         try file("find-/partial".replacingOccurrences(of: "/", with: "_"),
                  groups([["/projects/partial-a", "/projects/partial-b"]]))
@@ -1254,7 +1259,7 @@ struct Smoke {
         "copies find "*) cat "find-$(echo "$3" | tr / _)" ;;
         "copies deps "*) cat deps ;;
         "copies scan /projects/shop") test -e hang && { echo ready > hanging; exec sleep 60; }; cat shop ;;
-        "copies scan /projects/icons-a") cat icons ;;
+        "copies scan /projects/icons-a"|"copies scan /projects/shop/vendor") cat icons ;;
         "copies scan /projects/partial-a") cat partial ;;
         "copies dedup --offline") test -e fail && { echo "error: stopped" >&2; exit 1; }; cat deduped ;;
         *) echo "error: unreadable copy" >&2; exit 1 ;;
@@ -1273,6 +1278,8 @@ struct Smoke {
         precondition(store.copyErrors["/projects/broken-a"]?.contains("unreadable copy") == true)
         precondition(store.copyErrors["/projects/tickets"] == tr("Some items in this folder couldn't be read, so copies may be missing."))
         precondition(store.copyErrors.count == 2 && store.errors.isEmpty && store.busy == nil && store.copiesChecked != nil)
+        let requests = try String(contentsOf: log, encoding: .utf8)
+        precondition(requests.contains("copies scan /projects/shop/vendor /projects/api/vendor\n") && !requests.contains("node_modules"))
         try render(Dashboard(store: store), "copies-errors", NSSize(width: 980, height: 860))
         store.copyErrors = [:]
         store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("atlas-web").utf8))]
@@ -1372,8 +1379,12 @@ struct Smoke {
         precondition(!DependencyPlan.waiting([all], settled: ["/a": 100, "/b": 200, "/c": now - 10], now: now))
         // One quiet folder alone has nothing to share with.
         precondition(DependencyPlan.roots(group([("/a", 100), ("/c", now)]), settled: [:], now: now) == nil)
-        precondition(FolderWatch.relevant("/p/web/node_modules/react/") && FolderWatch.relevant("/p/api/vendor"))
-        precondition(!FolderWatch.relevant("/p/web/src") && !FolderWatch.relevant("/p/web/node_modules/.mac-apfs-tool-exchange"))
+        // An edit deep inside a package counts, even with an old `changed`.
+        precondition(DependencyPlan.roots(all, settled: ["/b": 200], touched: ["/a": now - 5], now: now) == nil)
+        precondition(DependencyPlan.waiting([group([("/a", 100)])], settled: [:], touched: ["/a": now - 5], now: now))
+        precondition(FolderWatch.dependencyRoot("/p/web/node_modules/react/node_modules/x/") == "/p/web/node_modules")
+        precondition(FolderWatch.dependencyRoot("/p/api/vendor") == "/p/api/vendor" && FolderWatch.dependencyRoot("/p/web/src") == nil)
+        precondition(FolderWatch.dependencyRoot("/p/web/node_modules/.mac-apfs-tool-exchange") == nil)
 
         let dir = try tempDir("mac-apfs-tool-deps-")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -1410,8 +1421,15 @@ struct Smoke {
         await store.shareDependencies(now: Date())
         check(await potential() == 180_000, "a folder that just changed was shared")
         precondition(store.nextLook <= Date().addingTimeInterval(TimeInterval(DependencyPlan.quiet)))
+        try await Task.sleep(for: .seconds(1))   // late events of the installs above
+        // One folder that never stops can't postpone the periodic look.
+        for i in 1...20 { store.dependenciesChanged(["/elsewhere/vendor"], at: Date().addingTimeInterval(Double(i) * 240)) }
+        precondition(store.nextLook <= Date().addingTimeInterval(1800))
+        store.setAutoShare(true)
+        // The results on screen are measured again with the folders they show.
         await store.shareDependencies(now: later)
         precondition(store.copyErrors.isEmpty, "\(store.copyErrors)")
+        precondition(store.copies.map(\.totals.potential) == [0], "the old potential stayed on screen")
         precondition(store.lastActivity?.contains(bytes(180_000)) == true, "\(store.lastActivity ?? "nothing shared")")
         check(await potential() == 0, "the dependencies were not shared")
         // A third install is noticed by the system's events, then shared alone.
@@ -1423,6 +1441,7 @@ struct Smoke {
         try install("site")
         let before = store.nextLook
         check(await waitFor(seconds: 25) { store.nextLook > before.addingTimeInterval(60) }, "the new install was not noticed")
+        try await Task.sleep(for: .seconds(1))
         await store.shareDependencies(now: later.addingTimeInterval(4000))
         precondition(store.lastActivity?.contains(bytes(180_000)) == true, "\(store.lastActivity ?? "nothing shared") \(store.copyErrors)")
         check(await potential() == 0, "the new install was not shared")
@@ -1431,6 +1450,24 @@ struct Smoke {
         precondition(again.autoShare && again.copyFolders == store.copyFolders)
         await again.shareDependencies(now: later.addingTimeInterval(4000))
         precondition(again.lastActivity == nil && again.copyErrors.isEmpty)
+        // Turned off while it looks: nothing is written.
+        try install("extra")
+        again.setAutoShare(true)
+        try await Task.sleep(for: .seconds(1))
+        let running = Task { @MainActor in await again.shareDependencies(now: later.addingTimeInterval(8000)) }
+        check(await waitFor { again.busy != nil }, "the look never started")
+        again.setAutoShare(false)
+        await running.value
+        precondition(again.lastActivity == nil && again.busy == nil && !again.deduplicating && again.nextLook == .distantFuture)
+        check(await potential() == 180_000, "shared after the switch was turned off")
+        // The chosen folder replaced by a link is not followed.
+        let moved = dir.deletingLastPathComponent().appendingPathComponent(dir.lastPathComponent + "-moved")
+        defer { try? FileManager.default.removeItem(at: moved) }
+        try FileManager.default.moveItem(at: dir, to: moved)
+        try FileManager.default.createSymbolicLink(at: dir, withDestinationURL: moved)
+        again.setAutoShare(true)
+        await again.shareDependencies(now: later.addingTimeInterval(8000))
+        precondition(again.lastActivity == nil && again.copyErrors.isEmpty, "a link was followed")
         again.setAutoShare(false)
         store.setAutoShare(false)
         precondition(store.nextLook == .distantFuture)

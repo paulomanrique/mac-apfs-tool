@@ -22,17 +22,25 @@ struct FoundDependencies: Decodable, Sendable {
 enum DependencyPlan {
     static let quiet = 300
 
-    static func roots(_ group: FoundDependencies.Group, settled: [String: Int], now: Int) -> [String]? {
+    // `touched` holds the last file event seen in each folder: `changed` alone
+    // misses an edit deep inside a package.
+    static func roots(_ group: FoundDependencies.Group, settled: [String: Int], touched: [String: Int] = [:],
+                      now: Int) -> [String]? {
         let done = group.roots.filter { settled[$0.path] == $0.changed }
-        let fresh = group.roots.filter { settled[$0.path] != $0.changed && now - $0.changed >= quiet }
+        let fresh = group.roots.filter { settled[$0.path] != $0.changed && now - last($0, touched) >= quiet }
         guard let reference = done.first ?? fresh.first else { return nil }
         let targets = fresh.filter { $0.path != reference.path }
         return targets.isEmpty ? nil : [reference.path] + targets.map(\.path)
     }
 
     // A folder still changing now is worth another look later.
-    static func waiting(_ groups: [FoundDependencies.Group], settled: [String: Int], now: Int) -> Bool {
-        groups.contains { $0.roots.contains { settled[$0.path] != $0.changed && now - $0.changed < quiet } }
+    static func waiting(_ groups: [FoundDependencies.Group], settled: [String: Int], touched: [String: Int] = [:],
+                        now: Int) -> Bool {
+        groups.contains { $0.roots.contains { settled[$0.path] != $0.changed && now - last($0, touched) < quiet } }
+    }
+
+    private static func last(_ root: FoundDependencies.Root, _ touched: [String: Int]) -> Int {
+        max(root.changed, touched[root.path] ?? 0)
     }
 }
 
@@ -42,19 +50,22 @@ final class FolderWatch {
     // Seconds the system gathers events before telling; tests shorten it.
     @MainActor static var latency = 10.0
     private var stream: FSEventStreamRef?
-    private let changed: @MainActor @Sendable () -> Void
+    private let changed: @MainActor @Sendable (Set<String>) -> Void
 
-    @MainActor init?(_ folders: [String], changed: @escaping @MainActor @Sendable () -> Void) {
+    @MainActor init?(_ folders: [String], changed: @escaping @MainActor @Sendable (Set<String>) -> Void) {
         self.changed = changed
         guard !folders.isEmpty else { return nil }
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
                                            retain: nil, release: nil, copyDescription: nil)
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes)
-        stream = FSEventStreamCreate(nil, { _, info, _, paths, _, _ in
-            guard let info, let list = unsafeBitCast(paths, to: NSArray.self) as? [String],
-                  list.contains(where: FolderWatch.relevant) else { return }
+        stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, _ in
+            guard let info, let list = unsafeBitCast(paths, to: NSArray.self) as? [String] else { return }
+            let roots = Set(list.compactMap(FolderWatch.dependencyRoot))
+            // Too many events to list: anything below may have changed.
+            let lost = (0..<count).contains { flags[$0] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 }
+            guard lost || !roots.isEmpty else { return }
             let watch = Unmanaged<FolderWatch>.fromOpaque(info).takeUnretainedValue()
-            MainActor.assumeIsolated { watch.changed() }
+            MainActor.assumeIsolated { watch.changed(roots) }
         }, &context, folders as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), Self.latency, flags)
         guard let stream else { return nil }
         // The callback runs on the main queue, where the stream is also stopped,
@@ -68,13 +79,14 @@ final class FolderWatch {
         }
     }
 
-    // Directory-level events: installing creates or replaces entries inside a
-    // node_modules or vendor folder. A coalesced event may name only a parent,
-    // which the store's periodic look covers.
-    static func relevant(_ path: String) -> Bool {
+    // The outermost dependency folder of a changed directory, as `copies deps`
+    // reports it. A project moved into place names only its parent, which the
+    // store's periodic look covers.
+    static func dependencyRoot(_ path: String) -> String? {
         let parts = path.split(separator: "/")
-        return (parts.contains("node_modules") || parts.contains("vendor"))
-            && !parts.contains(".mac-apfs-tool-exchange")
+        guard !parts.contains(".mac-apfs-tool-exchange"),
+              let i = parts.firstIndex(where: { $0 == "node_modules" || $0 == "vendor" }) else { return nil }
+        return "/" + parts[...i].joined(separator: "/")
     }
 
     func stop() {
