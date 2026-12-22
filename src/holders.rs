@@ -10,6 +10,8 @@ const PROC_PIDREGIONPATHINFO: i32 = 8;
 // Absent from the public header: visits only regions backed by a file, but
 // leaves the share mode empty.
 const PROC_PIDREGIONPATHINFO2: i32 = 22;
+const PROC_PIDLISTFILEPORTS: i32 = 14;
+const PROC_PIDFILEPORTVNODEPATHINFO: i32 = 2;
 const FWRITE: u32 = 2; // sys/fcntl.h, kernel flags rather than O_ACCMODE
 const SM_COW: u32 = 1;
 
@@ -26,6 +28,19 @@ struct ProcFileInfo {
 struct VnodeFdInfo {
     file: ProcFileInfo,
     vnode: libc::vnode_info,
+}
+
+#[repr(C)]
+struct VnodeFdInfoWithPath {
+    info: VnodeFdInfo,
+    path: [u8; libc::MAXPATHLEN as usize],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FileportInfo {
+    port: u32,
+    kind: u32,
 }
 
 #[repr(C)]
@@ -62,6 +77,8 @@ struct RegionWithPathInfo {
 const _: () = {
     assert!(size_of::<libc::proc_fdinfo>() == 8);
     assert!(size_of::<VnodeFdInfo>() == 176);
+    assert!(size_of::<VnodeFdInfoWithPath>() == 1200);
+    assert!(size_of::<FileportInfo>() == 8);
     assert!(size_of::<ProcRegionInfo>() == 96);
     assert!(size_of::<RegionWithPathInfo>() == 1272);
 };
@@ -106,22 +123,17 @@ fn pids() -> io::Result<Vec<libc::pid_t>> {
     }
 }
 
-fn descriptors(pid: libc::pid_t) -> io::Result<Vec<MaybeUninit<libc::proc_fdinfo>>> {
-    let mut buffers = vec![MaybeUninit::<libc::proc_fdinfo>::uninit(); 256];
+// The descriptors of a process, or the ones it holds through Mach ports.
+fn list<T: Copy>(pid: libc::pid_t, flavor: i32) -> io::Result<Vec<T>> {
+    let mut buffers = vec![MaybeUninit::<T>::uninit(); 256];
     loop {
-        let capacity = byte_size::<libc::proc_fdinfo>(buffers.len())?;
-        // A live process can have zero descriptors. libproc returns zero
-        // on failure too, so clear errno before the call.
+        let capacity = byte_size::<T>(buffers.len())?;
+        // A live process can have none. libproc returns zero on failure too,
+        // so clear errno before the call.
         // SAFETY: errno is thread-local and the buffer has capacity bytes.
         let bytes = unsafe {
             *libc::__error() = 0;
-            libc::proc_pidinfo(
-                pid,
-                libc::PROC_PIDLISTFDS,
-                0,
-                buffers.as_mut_ptr().cast(),
-                capacity,
-            )
+            libc::proc_pidinfo(pid, flavor, 0, buffers.as_mut_ptr().cast(), capacity)
         };
         if bytes <= 0 {
             let e = io::Error::last_os_error();
@@ -129,12 +141,17 @@ fn descriptors(pid: libc::pid_t) -> io::Result<Vec<MaybeUninit<libc::proc_fdinfo
                 return Err(e);
             }
         }
-        if bytes > capacity || !(bytes as usize).is_multiple_of(size_of::<libc::proc_fdinfo>()) {
+        if bytes > capacity || !(bytes as usize).is_multiple_of(size_of::<T>()) {
             return Err(err(Msg::UnexpectedProcessInfo));
         }
         if bytes < capacity {
-            buffers.truncate(bytes as usize / size_of::<libc::proc_fdinfo>());
-            return Ok(buffers);
+            buffers.truncate(bytes as usize / size_of::<T>());
+            // SAFETY: the kernel initialized exactly this prefix with plain
+            // integer structures.
+            return Ok(buffers
+                .into_iter()
+                .map(|item| unsafe { item.assume_init() })
+                .collect());
         }
         buffers.resize(buffers.len() * 2, MaybeUninit::uninit());
     }
@@ -150,46 +167,69 @@ fn insert(held: &mut HashSet<Identity>, vnode: &libc::vnode_info) {
     }
 }
 
+// Record the file behind one descriptor if it is open for writing. False if the
+// descriptor was closed after being listed.
+fn writer<T>(
+    held: &mut HashSet<Identity>,
+    query: impl FnOnce(*mut libc::c_void, i32) -> i32,
+    vnode: impl FnOnce(&T) -> &VnodeFdInfo,
+) -> io::Result<bool> {
+    let mut info = MaybeUninit::<T>::uninit();
+    let size = size_of::<T>() as i32;
+    let bytes = query(info.as_mut_ptr().cast(), size);
+    if bytes <= 0 {
+        let e = io::Error::last_os_error();
+        return match e.raw_os_error() {
+            Some(libc::EBADF) => Ok(false),
+            // One vnode can be denied, or already revoked, in an otherwise
+            // inspectable process. Inspect the others.
+            Some(libc::EPERM | libc::ENOENT) => Ok(true),
+            _ => Err(e),
+        };
+    }
+    if bytes != size {
+        return Err(err(Msg::UnexpectedProcessInfo));
+    }
+    // SAFETY: libproc returned one complete structure.
+    let info = unsafe { info.assume_init() };
+    let info = vnode(&info);
+    if info.file.open_flags & FWRITE != 0 {
+        insert(held, &info.vnode);
+    }
+    Ok(true)
+}
+
 // Whether every descriptor could be read. One closed after being listed may
 // have been duplicated to a number already passed.
 fn writers(pid: libc::pid_t, held: &mut HashSet<Identity>) -> io::Result<bool> {
+    let vnode = libc::PROX_FDTYPE_VNODE as u32;
     let mut complete = true;
-    for fd in descriptors(pid)? {
-        // SAFETY: descriptors returned exactly the initialized prefix.
-        let fd = unsafe { fd.assume_init() };
-        if fd.proc_fdtype != libc::PROX_FDTYPE_VNODE as u32 {
-            continue;
+    for fd in list::<libc::proc_fdinfo>(pid, libc::PROC_PIDLISTFDS)? {
+        if fd.proc_fdtype == vnode {
+            complete &= writer::<VnodeFdInfo>(
+                held,
+                // SAFETY: the buffer has the size and layout of vnode_fdinfo.
+                |buffer, size| unsafe {
+                    libc::proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEINFO, buffer, size)
+                },
+                |info| info,
+            )?;
         }
-        let mut info = MaybeUninit::<VnodeFdInfo>::uninit();
-        let size = size_of::<VnodeFdInfo>() as i32;
-        // SAFETY: the buffer has the size and layout of vnode_fdinfo.
-        let bytes = unsafe {
-            libc::proc_pidfdinfo(
-                pid,
-                fd.proc_fd,
-                PROC_PIDFDVNODEINFO,
-                info.as_mut_ptr().cast(),
-                size,
-            )
-        };
-        if bytes <= 0 {
-            let e = io::Error::last_os_error();
-            match e.raw_os_error() {
-                Some(libc::EBADF) => complete = false,
-                // One vnode can be denied, or already revoked, in an
-                // otherwise inspectable process. Inspect the others.
-                Some(libc::EPERM | libc::ENOENT) => {}
-                _ => return Err(e),
-            }
-            continue;
-        }
-        if bytes != size {
-            return Err(err(Msg::UnexpectedProcessInfo));
-        }
-        // SAFETY: libproc returned one complete vnode_fdinfo.
-        let info = unsafe { info.assume_init() };
-        if info.file.open_flags & FWRITE != 0 {
-            insert(held, &info.vnode);
+    }
+    // After the descriptors: one can be closed once it has a port.
+    for port in list::<FileportInfo>(pid, PROC_PIDLISTFILEPORTS)? {
+        if port.kind == vnode {
+            // A port that is gone may have become a descriptor.
+            complete &= writer::<VnodeFdInfoWithPath>(
+                held,
+                // SAFETY: the buffer has the size and layout of
+                // vnode_fdinfowithpath.
+                |buffer, size| unsafe {
+                    let flavor = PROC_PIDFILEPORTVNODEPATHINFO;
+                    libc::proc_pidfileportinfo(pid, port.port, flavor, buffer, size)
+                },
+                |info| &info.info,
+            )?;
         }
     }
     Ok(complete)
@@ -219,7 +259,16 @@ fn region(pid: libc::pid_t, flavor: i32, address: u64) -> io::Result<Option<Regi
 
 fn mappings(pid: libc::pid_t, held: &mut HashSet<Identity>) -> io::Result<()> {
     let mut address = 0;
-    while let Some(file) = region(pid, PROC_PIDREGIONPATHINFO2, address)? {
+    loop {
+        // A file unmapped during the call ends the listing early as well: only
+        // a second answer from the same address is the end of the map.
+        let file = match region(pid, PROC_PIDREGIONPATHINFO2, address)? {
+            Some(file) => file,
+            None => match region(pid, PROC_PIDREGIONPATHINFO2, address)? {
+                Some(file) => file,
+                None => return Ok(()),
+            },
+        };
         // Max protection also covers a mapping that can later be made
         // writable with mprotect. An exclusive reference can report
         // SM_PRIVATE even for a file-backed shared mapping.
@@ -236,7 +285,6 @@ fn mappings(pid: libc::pid_t, held: &mut HashSet<Identity>) -> io::Result<()> {
             .filter(|&next| next > address)
             .ok_or_else(|| err(Msg::UnexpectedProcessInfo))?;
     }
-    Ok(())
 }
 
 pub(crate) fn writable_files() -> io::Result<HashSet<Identity>> {
@@ -252,15 +300,17 @@ pub(crate) fn inspect(
     // Check descriptors first, so a descriptor turned into a mapping
     // during the query can still be found in the second pass.
     for pid in pids {
-        // A few more readings settle a process that was closing files.
-        for _ in 0..4 {
+        // Read a process that is closing files again until one reading is
+        // complete. Without one the answer is unknown, never "no writer".
+        let mut readings = 0;
+        loop {
             match writers(pid, &mut held) {
-                Ok(false) => continue,
-                Ok(true) => {}
+                Ok(true) => break,
+                Ok(false) if readings < 50 => readings += 1,
+                Ok(false) => return Err(err(Msg::UnexpectedProcessInfo)),
                 Err(e) if vanished_or_denied(&e) => break,
                 Err(e) => return Err(e),
             }
-            break;
         }
         mapped.push(pid);
     }
@@ -272,4 +322,63 @@ pub(crate) fn inspect(
         }
     }
     Ok(held)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::fs::MetadataExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    const FILE: &str = "MAC_APFS_TEST_MOVING_FILE";
+
+    #[test]
+    fn moving_descriptor_child() {
+        let Some(path) = std::env::var_os(FILE) else {
+            return;
+        };
+        let mut file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        println!("holder-ready");
+        loop {
+            // The copy exists before the old number goes.
+            file = file.try_clone().unwrap();
+        }
+    }
+
+    // A descriptor that keeps changing its number may leave the answer unknown,
+    // but never "no writer".
+    #[test]
+    fn a_descriptor_that_moves_is_never_missed() {
+        let dir = std::env::temp_dir().join(format!("mac-apfs-moving-{}", std::process::id()));
+        fs::write(&dir, b"held").unwrap();
+        let meta = fs::metadata(&dir).unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "holders::tests::moving_descriptor_child"])
+            .arg("--nocapture")
+            .env(FILE, &dir)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = BufReader::new(child.stdout.take().unwrap());
+        let ready = output
+            .lines()
+            .any(|line| line.unwrap().contains("holder-ready"));
+        let stop = Instant::now() + Duration::from_secs(1);
+        let (mut known, mut missed) = (0, 0);
+        while Instant::now() < stop {
+            if let Ok(held) = inspect([child.id() as libc::pid_t]) {
+                known += 1;
+                missed += usize::from(!held.contains(&(meta.dev(), meta.ino())));
+            }
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        fs::remove_file(&dir).unwrap();
+        assert!(ready);
+        assert!(known > 0);
+        assert_eq!(missed, 0, "of {known}");
+    }
 }

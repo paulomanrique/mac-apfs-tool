@@ -2534,6 +2534,41 @@ fn creation_args(args: &[OsString]) -> bool {
         && !old.is_empty() && old.as_bytes().iter().all(|&b| b == b'0'))
 }
 
+// The process that ran the hook, past the shells in between, and when it
+// started.
+fn hook_caller() -> Option<(libc::pid_t, SystemTime)> {
+    // SAFETY: getppid has no preconditions.
+    let mut pid = unsafe { libc::getppid() };
+    for _ in 0..4 {
+        let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+        let size = size_of::<libc::proc_bsdinfo>() as i32;
+        // SAFETY: the buffer holds one proc_bsdinfo.
+        let bytes = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                info.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        if pid <= 1 || bytes != size {
+            return None;
+        }
+        // SAFETY: libproc filled the whole structure.
+        let info = unsafe { info.assume_init() };
+        // SAFETY: the kernel terminates the name within its buffer.
+        let name = unsafe { CStr::from_ptr(info.pbi_comm.as_ptr()) };
+        if !matches!(name.to_bytes(), b"sh" | b"bash" | b"dash" | b"zsh" | b"ksh") {
+            let started = Duration::from_secs(info.pbi_start_tvsec)
+                + Duration::from_micros(info.pbi_start_tvusec);
+            return Some((pid, SystemTime::UNIX_EPOCH + started));
+        }
+        pid = info.pbi_ppid as libc::pid_t;
+    }
+    None
+}
+
 fn registered_root(admin: &Path) -> Option<PathBuf> {
     let link = read_link_file(&admin.join("gitdir")).ok()?;
     let dot = admin.join(OsStr::from_bytes(trim_eol(&link)));
@@ -2581,7 +2616,7 @@ fn main_worktree(root: &Path, common: &Path) -> Option<PathBuf> {
     (git_dir_of(&path).ok()?.canonicalize().ok()? == common).then_some(path)
 }
 
-fn share_new_worktree() -> Option<bool> {
+fn share_new_worktree(started: SystemTime) -> Option<bool> {
     let root = std::env::current_dir().ok()?.canonicalize().ok()?;
     let admin = git_dir_of(&root).ok()?.canonicalize().ok()?;
     let common = common_dir_of(&admin).ok()?;
@@ -2591,6 +2626,9 @@ fn share_new_worktree() -> Option<bool> {
         || admin.parent()? != worktrees
         || registered_root(&admin)? != root
         || admin.metadata().ok()?.dev() != device
+        // Leaving an unborn branch passes the arguments of a creation too.
+        // Only a new worktree is younger than the command that ran the hook.
+        || admin.metadata().ok()?.created().ok()? < started
     {
         return None;
     }
@@ -2646,10 +2684,13 @@ pub fn hook(args: &[OsString]) -> bool {
         return false;
     }
     close_inherited_fds();
-    let sync =
-        mode == "global-sync" && creation_args(args) && crate::worktree::handle_checkout_signals();
+    let started = (mode == "global-sync" && creation_args(args))
+        .then(hook_caller)
+        .flatten()
+        .filter(|&(git, _)| crate::worktree::handle_checkout_signals(git))
+        .map(|(_, started)| started);
     signal_with_budget();
-    if sync && share_new_worktree() == Some(true) {
+    if started.and_then(share_new_worktree) == Some(true) {
         signal_with_budget();
     }
     true

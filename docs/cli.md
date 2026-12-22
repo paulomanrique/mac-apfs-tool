@@ -129,22 +129,30 @@ time and change time can change. Directory timestamps can change too.
 Each candidate is cloned under a private `.mac-apfs-tool-exchange` directory.
 A write barrier (`F_BARRIERFSYNC`) makes the numbered `exchange-N` file and
 `target-N` path record durable before an atomic name swap. A device that
-rejects barriers gets a full flush instead. The command verifies both files
-after the swap and keeps the displaced original in the stage.
+rejects barriers gets a full flush instead. The command compares the clone with
+the original byte for byte before the swap, records the hash of that content
+and keeps the displaced original in the stage.
 
-The command checks for writable descriptors and shared writable memory
-mappings after 1,024 swaps or about five seconds. It checks any remaining
-files at the end of the run. Processes belonging to other users, including
-root, cannot be inspected. A process can pass a descriptor to another
-process during the check. Keep all writers stopped.
-The command removes the old file only after checking for writers and
-verifying that the file stayed unchanged. If a writer still holds the old
-file or changed it, the command restores it when the installed clone is
-unchanged. Restored files are skipped in the replacement count. The command
-checks the displaced clone before removing it. If the check is inconclusive,
-the command keeps both versions and reports the target and stage paths.
+After 1,024 swaps or about five seconds, and at the end of the run, the
+command settles the pending exchanges. It looks for writable descriptors,
+descriptors held through Mach ports and shared writable memory mappings of
+each original in the user's processes. Only then does it read the original
+again, and removes it if no process can write to it and its hash and
+identity are the recorded ones. An original that is still held or has changed
+goes back to its place, provided the installed clone still has the recorded
+content, and is not counted as replaced. The displaced clone gets the same
+check before it is removed. If any answer is missing, both versions stay and
+the error names the target, the stage and how many other files are affected.
 
-A stopped run can leave one or more numbered pairs, unpaired files, or an
+Processes of other users, including root, cannot be inspected. Neither can a
+descriptor that is in transit in a socket, or that passes from one process to
+another during the check. Keep all writers stopped.
+
+SIGINT, SIGTERM, SIGHUP and SIGQUIT during the exchanges stop the run after
+the current file. The command settles what it exchanged and exits with an
+error. A closed output pipe does not stop it.
+
+A run that is killed, or a crash, can leave one or more numbered pairs, unpaired files, or an
 empty stage. Each `target-N` contains the raw destination path and can be
 partial if the run stopped before the swap. Compare the matching
 `exchange-N` and the named destination. Either version can be in the stage.
@@ -520,11 +528,17 @@ The signal works as follows:
 The foreground form checks the arguments again, sends the same signal, then
 shares tracked regular files only in a verified new linked worktree. It tries
 up to four worktrees on the same volume, with the main worktree first when
-available. It verifies a private clone against the destination file, preserves
-its mode and modification time, and checks its identity before replacing it.
-It stops starting files after 120 seconds and finishes any files in flight.
-After a replacement, it refreshes the Git index with a 60-second timeout and
-signals again. Creation takes longer because `git worktree add` waits for
+available. New means that the worktree's Git directory is younger than the
+command that ran the hook. It verifies a private clone against the destination
+file, preserves its mode and modification time, and checks its identity before
+exchanging both. The displaced files stay in `mac-apfs-tool-share-PID` in the
+worktree's Git directory until the same settlement as in an offline
+consolidation removes them or puts them back. If that stays uncertain, the
+directory is kept, with the path of each `exchange-N` in `exchange-N.target`.
+It stops starting files after 120 seconds, on a signal, or when the Git command
+is gone, and settles the exchanges already made. After a replacement, it
+refreshes a private copy of the Git index with a 60-second timeout, publishes it
+if the index did not change meanwhile, and signals again. Creation takes longer because `git worktree add` waits for
 these steps to finish. When `git clone` passes the same creation arguments, it
 waits for the initial signal and the linked-worktree check.
 

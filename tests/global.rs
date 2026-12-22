@@ -3371,3 +3371,118 @@ fn configured_main_worktree_with_a_separate_git_dir_can_seed() {
     );
     clean_checkout(&e, &linked);
 }
+
+#[test]
+fn a_file_held_for_writing_during_worktree_add_gets_its_original_back() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    write_tracked(&e, &repo, &[("held", "data\n"), ("z", "other\n")]);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(
+        repo.join(".git/info/attributes"),
+        "held filter=hold\nz filter=wait\n",
+    )
+    .unwrap();
+    let held = e.root.join("linked/held");
+    let (opened, go, done) = (
+        e.root.join("opened"),
+        e.root.join("go"),
+        e.root.join("done"),
+    );
+    // Started while Git writes the first file, it opens that file and keeps it
+    // open; Git only goes on to the next file, and the hook, after that.
+    let writer = e.root.join("writer");
+    script(
+        &writer,
+        &format!(
+            "until [ -s '{0}' ]; do sleep 0.02; done\nexec 3>>'{0}'\ntouch '{1}'\n\
+             n=0\nuntil [ -e '{2}' ] || [ $n -gt 500 ]; do sleep 0.02; n=$((n+1)); done\n\
+             echo late >&3\ntouch '{3}'\n",
+            held.display(),
+            opened.display(),
+            go.display(),
+            done.display()
+        ),
+    );
+    let (hold, wait) = (e.root.join("hold"), e.root.join("wait"));
+    script(
+        &hold,
+        &format!("'{}' </dev/null >/dev/null 2>&1 &\ncat\n", writer.display()),
+    );
+    script(
+        &wait,
+        &format!(
+            "n=0\nuntil [ -e '{}' ] || [ $n -gt 200 ]; do sleep 0.02; n=$((n+1)); done\ncat\n",
+            opened.display()
+        ),
+    );
+    for (name, command) in [("hold", &hold), ("wait", &wait)] {
+        let command = format!("'{}'", command.display());
+        e.git(
+            &repo,
+            &["config", &format!("filter.{name}.smudge"), &command],
+        );
+        e.git(&repo, &["config", &format!("filter.{name}.clean"), "cat"]);
+    }
+    e.install();
+    e.git(&repo, &["worktree", "add", "-q", "--detach", "../linked"]);
+    assert!(opened.exists());
+    assert_eq!(
+        stream(&e.root.join("linked/z")),
+        stream(&repo.join("z")),
+        "the others are shared"
+    );
+    fs::write(&go, "").unwrap();
+    assert!(wait_for(|| done.exists()));
+    assert_eq!(fs::read(&held).unwrap(), b"data\nlate\n");
+    assert_eq!(fs::read(repo.join("held")).unwrap(), b"data\n");
+}
+
+#[test]
+fn leaving_an_unborn_branch_in_an_existing_worktree_shares_nothing() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    write_tracked(&e, &repo, &[("tracked", "data")]);
+    e.git(&repo, &["worktree", "add", "-qb", "feature", "../linked"]);
+    e.install();
+    let linked = e.root.join("linked");
+    e.git(&linked, &["checkout", "-q", "--orphan", "unborn"]);
+    e.git(&linked, &["checkout", "-q", "feature"]);
+    settle();
+    assert_ne!(
+        stream(&linked.join("tracked")),
+        stream(&repo.join("tracked"))
+    );
+}
+
+#[test]
+fn the_index_is_not_locked_while_it_is_refreshed() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    write_tracked(&e, &repo, &[("tracked", "data")]);
+    fs::create_dir_all(repo.join(".git/info")).unwrap();
+    fs::write(
+        repo.join(".git/info/attributes"),
+        "tracked filter=observe\n",
+    )
+    .unwrap();
+    let (seen, locked) = (e.root.join("seen"), e.root.join("locked"));
+    let observe = e.root.join("observe");
+    script(
+        &observe,
+        &format!(
+            "case \"$GIT_INDEX_FILE\" in *mac-apfs-tool-share-*) touch '{}'\n\
+             [ ! -e '{}/.git/worktrees/linked/index.lock' ] || touch '{}' ;; esac\ncat\n",
+            seen.display(),
+            repo.display(),
+            locked.display()
+        ),
+    );
+    let command = format!("'{}'", observe.display());
+    e.git(&repo, &["config", "filter.observe.clean", &command]);
+    e.install();
+    e.git(&repo, &["worktree", "add", "-q", "--detach", "../linked"]);
+    assert!(seen.exists(), "the refresh read the file");
+    assert!(!locked.exists());
+    clean_checkout(&e, &e.root.join("linked"));
+}

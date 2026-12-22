@@ -246,12 +246,6 @@ messages! {
     TargetChangedBeforeExchange =>
         "Target changed before exchange",
         "O alvo mudou antes da troca";
-    PostExchangeVerificationFailed =>
-        "Post-exchange verification failed",
-        "A verificação após a troca falhou";
-    FilesChangedDuringVerification =>
-        "Files changed during post-exchange verification",
-        "Os arquivos mudaram durante a verificação após a troca";
     UnexpectedProcessInfo =>
         "Unexpected process information from macOS",
         "O macOS retornou informações inesperadas sobre os processos";
@@ -261,6 +255,12 @@ messages! {
     CannotSettleExchange =>
         "A file changed or is still held for writing. Both versions were kept",
         "Um arquivo mudou ou ainda está aberto para escrita. As duas versões foram mantidas";
+    MoreUnsettled { first: String, pairs: usize, stages: String } =>
+        "{first} {pairs} more files are in the same state. Their versions are in {stages}",
+        "{first} Outros {pairs} arquivos estão na mesma situação. As versões deles estão em {stages}";
+    StoppedOnRequest =>
+        "Stopped on request. The exchanges already made were finished",
+        "Interrompido a pedido. As trocas já feitas foram concluídas";
     ExchangeErrors { first: String, second: String } =>
         "{first} An additional exchange failed. {second}",
         "{first} Outra troca falhou. {second}";

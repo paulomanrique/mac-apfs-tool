@@ -18,6 +18,16 @@ pub(crate) struct Stamp {
     modified: (i64, i64),
 }
 
+impl Stamp {
+    // A swap updates the change time and nothing else.
+    pub(crate) fn same_but_renamed(&self, other: &Self) -> bool {
+        Self {
+            changed: other.changed,
+            ..*self
+        } == *other
+    }
+}
+
 impl From<&Metadata> for Stamp {
     fn from(m: &Metadata) -> Self {
         Self {
@@ -167,18 +177,21 @@ pub fn publish(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-pub fn equal(mut a: &File, mut b: &File) -> io::Result<bool> {
+// The hash of the content of both files, None if they differ.
+pub fn equal(mut a: &File, mut b: &File) -> io::Result<Option<blake3::Hash>> {
+    let mut hasher = blake3::Hasher::new();
     let mut left = [0u8; 32768];
     let mut right = [0u8; 32768];
     loop {
         let n = a.read(&mut left)?;
         if n == 0 {
-            return Ok(b.read(&mut right[..1])? == 0);
+            return Ok((b.read(&mut right[..1])? == 0).then(|| hasher.finalize()));
         }
         b.read_exact(&mut right[..n])?;
         if left[..n] != right[..n] {
-            return Ok(false);
+            return Ok(None);
         }
+        hasher.update(&left[..n]);
     }
 }
 

@@ -16,6 +16,8 @@ mod repo;
 #[cfg(target_os = "macos")]
 mod scan;
 #[cfg(target_os = "macos")]
+mod signals;
+#[cfg(target_os = "macos")]
 mod worktree;
 
 const USAGE: &str = "Usage on macOS:

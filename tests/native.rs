@@ -1,10 +1,12 @@
 #![cfg(target_os = "macos")]
 
 use std::fs;
+use std::io::Read;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 struct Temp(PathBuf);
 impl Temp {
@@ -729,4 +731,70 @@ fn parallel_and_sequential_analysis_produce_identical_reports() {
     assert_eq!(plain, run_threads(&src, &["scan", "."], None));
     assert!(plain.contains("duplicate_groups="), "{plain}");
     assert!(plain.trim_end().ends_with(" omitted=0"), "{plain}");
+}
+
+// Many small equal files, and a run over them that is already exchanging.
+fn exchanging(dir: &Path, stdout: Stdio) -> Child {
+    for i in 0..3000 {
+        fs::write(dir.join(format!("file-{i}")), [7u8; 5000]).unwrap();
+    }
+    let child = Command::new(BIN)
+        .current_dir(dir)
+        .args(["dedup", "--offline", "."])
+        .stdout(stdout)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stop = Instant::now() + Duration::from_secs(30);
+    while !dir.join(".mac-apfs-tool-exchange/target-20").exists() {
+        assert!(Instant::now() < stop, "no exchange started");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    child
+}
+
+fn assert_nothing_left(dir: &Path) {
+    let names: Vec<_> = fs::read_dir(dir).unwrap().collect();
+    assert_eq!(names.len(), 3000);
+    for name in names {
+        assert_eq!(fs::read(name.unwrap().path()).unwrap(), [7u8; 5000]);
+    }
+}
+
+#[test]
+fn a_signal_finishes_the_exchanges_already_made() {
+    let t = Temp::new();
+    let mut child = exchanging(&t.0, Stdio::null());
+    success(run(&t.0, "/bin/kill", &["-TERM", &child.id().to_string()]));
+    let mut errors = String::new();
+    let mut stderr = child.stderr.take().unwrap();
+    stderr.read_to_string(&mut errors).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(1), "{errors}");
+    assert!(errors.contains("Stopped on request"), "{errors}");
+    assert_nothing_left(&t.0);
+    let out = success(run(&t.0, BIN, &["dedup", "--offline", "."]));
+    assert!(!out.contains("replaced=0\n"), "{out}");
+}
+
+#[test]
+fn a_closed_pipe_does_not_stop_an_exchange() {
+    let t = Temp::new();
+    // Take the pipe away once the report was printed and files are exchanged.
+    let (reader, writer) = std::io::pipe().unwrap();
+    let mut drain = reader.try_clone().unwrap();
+    let draining = std::thread::spawn(move || {
+        let mut buffer = [0; 4096];
+        let mut last = Vec::new();
+        while !String::from_utf8_lossy(&last).contains("candidate_logical_bytes") {
+            let n = drain.read(&mut buffer).unwrap();
+            last.drain(..last.len().saturating_sub(4096));
+            last.extend_from_slice(&buffer[..n]);
+        }
+    });
+    drop(reader);
+    let child = exchanging(&t.0, writer.into());
+    draining.join().unwrap();
+    let done = child.wait_with_output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+    assert_nothing_left(&t.0);
 }

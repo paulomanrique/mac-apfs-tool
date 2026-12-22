@@ -1,5 +1,8 @@
 use crate::apfs::{self, Stamp};
+use crate::holders;
 use crate::msg::{Msg, err};
+use crate::scan::{self, Exchange};
+use crate::signals;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
@@ -9,7 +12,8 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -90,7 +94,7 @@ fn share(src: &Path, checkout: &Path, scratch: &Path) -> io::Result<u64> {
     };
     let expected = apfs::open(checkout)?;
     let m = expected.metadata()?;
-    if verified_clone(&source, &expected, &m, scratch)? {
+    if verified_clone(&source, &expected, &m, scratch)?.is_some() {
         fs::rename(scratch, checkout)?;
         return Ok(m.len());
     }
@@ -102,17 +106,17 @@ fn verified_clone(
     mut expected: &File,
     m: &Metadata,
     scratch: &Path,
-) -> io::Result<bool> {
+) -> io::Result<Option<blake3::Hash>> {
     let seed = source.metadata()?;
     if seed.dev() != m.dev() || seed.len() != m.len() || !eligible(source)? || !eligible(expected)?
     {
-        return Ok(false);
+        return Ok(None);
     }
     if apfs::safe_attrs(expected)?.is_none() || apfs::safe_attrs(source)?.is_none() {
-        return Ok(false);
+        return Ok(None);
     }
     apfs::clone_to(source, scratch)?;
-    let mut verify = || -> io::Result<bool> {
+    let mut verify = || -> io::Result<Option<blake3::Hash>> {
         let cloned = apfs::open(scratch)?;
         let c = cloned.metadata()?;
         expected.rewind()?;
@@ -120,15 +124,17 @@ fn verified_clone(
             || c.gid() != m.gid()
             || !eligible(&cloned)?
             || apfs::safe_attrs(&cloned)?.is_none()
-            || !apfs::equal(expected, &cloned)?
         {
-            return Ok(false);
+            return Ok(None);
         }
-        cloned.set_permissions(m.permissions())?;
-        Ok(true)
+        let digest = apfs::equal(expected, &cloned)?;
+        if digest.is_some() {
+            cloned.set_permissions(m.permissions())?;
+        }
+        Ok(digest)
     };
     let result = verify();
-    if !matches!(result, Ok(true)) {
+    if !matches!(result, Ok(Some(_))) {
         fs::remove_file(scratch)?;
     }
     result
@@ -138,40 +144,48 @@ fn verified_clone(
 // files before refreshing the index.
 const SHARE_BUDGET: Duration = Duration::from_secs(120);
 const REFRESH_BUDGET: Duration = Duration::from_secs(60);
-static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
-extern "C" fn interrupt(_: libc::c_int) {
-    INTERRUPTED.store(true, Ordering::Relaxed);
+// The Git process that ran the hook. Once it is gone, whoever started it can
+// already be using the checkout.
+static GIT: AtomicI32 = AtomicI32::new(0);
+
+fn interrupted() -> bool {
+    let git = GIT.load(Ordering::Relaxed);
+    signals::requested()
+        || git > 0
+            // SAFETY: signal zero only checks that the process exists.
+            && unsafe { libc::kill(git, 0) } != 0
+            && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
 }
 
 // Only the standalone foreground hook installs these handlers.
-pub(crate) fn handle_checkout_signals() -> bool {
-    // SAFETY: zero is a valid starting state for sigaction. The handler only
-    // performs a lock-free atomic store.
-    unsafe {
-        let mut action: libc::sigaction = std::mem::zeroed();
-        action.sa_sigaction = interrupt as *const () as libc::sighandler_t;
-        action.sa_flags = libc::SA_RESTART;
-        libc::sigemptyset(&mut action.sa_mask);
-        libc::sigaction(libc::SIGINT, &action, std::ptr::null_mut()) == 0
-            && libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut()) == 0
-    }
+pub(crate) fn handle_checkout_signals(git: libc::pid_t) -> bool {
+    GIT.store(git, Ordering::Relaxed);
+    signals::catch()
 }
 
-struct Scratch(PathBuf);
+struct Scratch {
+    path: PathBuf,
+    keep: bool,
+}
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if !self.keep {
+            let _ = fs::remove_dir_all(&self.path);
+        }
     }
 }
 
-fn share_tracked_file(
+// Exchange one file for a clone. The displaced file stays at `temp` until
+// `settle_batch` knows that nothing wrote to it.
+fn share_tracked_file<'a>(
     dest: &Path,
     relative: &Path,
     seeds: &[PathBuf],
-    scratch: &Path,
-) -> io::Result<bool> {
+    stage: &'a Path,
+    temp: &Path,
+) -> io::Result<Option<Exchange<'a>>> {
     let expected = apfs::open(dest)?;
     let m = expected.metadata()?;
     let stream = apfs::stream(&expected)?;
@@ -183,25 +197,29 @@ fn share_tracked_file(
             && meta.len() == m.len()
         {
             if apfs::stream(&source).is_ok_and(|id| id == stream) {
-                return Ok(false);
+                return Ok(None);
             }
             sources.push(source);
         }
     }
 
     for source in sources {
-        if !verified_clone(&source, &expected, &m, scratch)? {
+        let Some(digest) = verified_clone(&source, &expected, &m, temp)? else {
             continue;
-        }
-        let clone = apfs::open(scratch)?;
+        };
+        let clone = apfs::open(temp)?;
         clone.set_modified(m.modified()?)?;
-        if Stamp::from(&apfs::open(dest)?.metadata()?) != Stamp::from(&m) {
-            return Ok(false);
+        let clone = Stamp::from(&clone.metadata()?);
+        let original = Stamp::from(&m);
+        if Stamp::from(&apfs::open(dest)?.metadata()?) != original {
+            return Ok(None);
         }
-        apfs::replace(scratch, dest)?;
-        return Ok(true);
+        apfs::swap(temp, dest)?;
+        return Ok(Some(Exchange::swapped(
+            dest, stage, temp, original, clone, digest,
+        )));
     }
-    Ok(false)
+    Ok(None)
 }
 
 fn refresh_index(root: &Path, admin: &Path, scratch: &Path) -> io::Result<()> {
@@ -213,15 +231,13 @@ fn refresh_index(root: &Path, admin: &Path, scratch: &Path) -> io::Result<()> {
         }
     }
 
-    // Hold the normal Git lock while refreshing a private copy. If Git has
-    // to be killed, its lock is inside our scratch directory and both locks
-    // can be cleaned without touching a lock belonging to another writer.
+    // Refresh a private copy, which can take long, without holding Git's lock:
+    // a killed hook must not leave the checkout locked.
     let index = admin.join("index");
-    let lock = admin.join("index.lock");
-    File::create_new(&lock)?;
-    let _lock = IndexLock(lock);
+    let mut current = apfs::open(&index)?;
+    let copied = Stamp::from(&current.metadata()?);
     let private = scratch.join("index");
-    fs::copy(&index, &private)?;
+    io::copy(&mut current, &mut File::create_new(&private)?)?;
 
     let mut child = git(root)
         .args(["update-index", "-q", "--refresh"])
@@ -237,7 +253,13 @@ fn refresh_index(root: &Path, admin: &Path, scratch: &Path) -> io::Result<()> {
             // Status 1 can also mean some entries were dirty. Git can still
             // have refreshed the other entries in its copy of the index.
             if terminate.is_none() && matches!(status.code(), Some(0 | 1)) {
-                apfs::replace(&private, &index)?;
+                let lock = admin.join("index.lock");
+                File::create_new(&lock)?;
+                let _lock = IndexLock(lock);
+                // Another Git command may have published its own meanwhile.
+                if Stamp::from(&fs::symlink_metadata(&index)?) == copied {
+                    apfs::replace(&private, &index)?;
+                }
             }
             return Ok(());
         }
@@ -248,7 +270,7 @@ fn refresh_index(root: &Path, admin: &Path, scratch: &Path) -> io::Result<()> {
                 child.wait()?;
                 return Ok(());
             }
-        } else if now >= stop {
+        } else if now >= stop || interrupted() {
             // SAFETY: the child remains ours until reaped by try_wait/wait.
             // Give Git a chance to clean up its private index lock.
             unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
@@ -259,7 +281,7 @@ fn refresh_index(root: &Path, admin: &Path, scratch: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn share_checkout(root: &Path, admin: &Path, seeds: &[PathBuf]) -> io::Result<bool> {
-    if seeds.is_empty() || INTERRUPTED.load(Ordering::Relaxed) {
+    if seeds.is_empty() || interrupted() {
         return Ok(false);
     }
     let deadline = Instant::now() + SHARE_BUDGET;
@@ -290,36 +312,62 @@ pub(crate) fn share_checkout(root: &Path, admin: &Path, seeds: &[PathBuf]) -> io
 
     let scratch = admin.join(format!("mac-apfs-tool-share-{}", std::process::id()));
     fs::DirBuilder::new().mode(0o700).create(&scratch)?;
-    let scratch = Scratch(scratch);
+    let mut scratch = Scratch {
+        path: scratch,
+        keep: false,
+    };
+    let stage = scratch.path.clone();
     let next = AtomicUsize::new(0);
-    let replaced = AtomicBool::new(false);
+    let exchanges = Mutex::new(Vec::new());
     let workers = thread::available_parallelism()
         .map_or(1, usize::from)
         .min(8)
         .min(files.len());
     thread::scope(|scope| {
-        for worker in 0..workers {
-            let candidate = scratch.0.join(worker.to_string());
-            let (next, replaced, files) = (&next, &replaced, &files);
+        for _ in 0..workers {
+            let (next, exchanges, files, stage) = (&next, &exchanges, &files, &stage);
             let _ = thread::Builder::new().spawn_scoped(scope, move || {
-                while Instant::now() < deadline && !INTERRUPTED.load(Ordering::Relaxed) {
-                    let Some(relative) = files.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                while Instant::now() < deadline && !interrupted() {
+                    let number = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(relative) = files.get(number) else {
                         break;
                     };
-                    if share_tracked_file(&root.join(relative), relative, seeds, &candidate)
-                        .unwrap_or(false)
-                    {
-                        replaced.store(true, Ordering::Relaxed);
-                    } else {
-                        let _ = fs::remove_file(&candidate);
+                    let temp = stage.join(format!("exchange-{number}"));
+                    let dest = root.join(relative);
+                    match share_tracked_file(&dest, relative, seeds, stage, &temp) {
+                        Ok(Some(exchange)) => exchanges
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push(exchange),
+                        // Never swapped: whatever is there is an unused clone.
+                        Ok(None) | Err(_) => {
+                            let _ = fs::remove_file(&temp);
+                        }
                     }
                 }
             });
         }
     });
-    let replaced = replaced.into_inner();
-    if replaced {
-        let _ = refresh_index(root, admin, &scratch.0);
+    let mut exchanges = exchanges.into_inner().unwrap_or_else(|e| e.into_inner());
+    if exchanges.is_empty() {
+        return Ok(false);
+    }
+    let pairs: Vec<_> = exchanges
+        .iter()
+        .map(|e| (e.temp.clone(), e.path.clone()))
+        .collect();
+    let mut replaced = false;
+    if scan::settle_batch(&mut exchanges, holders::writable_files, |_| replaced = true).is_err() {
+        // Keep both versions of whatever stayed uncertain, and say which file
+        // each one belongs to.
+        scratch.keep = true;
+        for (temp, path) in pairs.iter().filter(|(temp, _)| temp.exists()) {
+            let _ = fs::write(temp.with_extension("target"), path.as_os_str().as_bytes());
+        }
+    }
+    // Without it the next Git command refreshes the index by itself.
+    if !interrupted() {
+        let _ = refresh_index(root, admin, &scratch.path);
     }
     Ok(replaced)
 }

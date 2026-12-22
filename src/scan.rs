@@ -1,6 +1,7 @@
 use crate::apfs::{self, Stamp};
 use crate::holders;
 use crate::msg::{Msg, err};
+use crate::signals;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, Metadata};
@@ -460,7 +461,7 @@ fn compare(left: Entry<'_>, right: Entry<'_>, policy: Policy) -> io::Result<Cmp>
             return Ok(Cmp::Stale { left, right });
         }
     };
-    let same = match apfs::equal(&a, &b) {
+    let same = match apfs::equal(&a, &b).map(|digest| digest.is_some()) {
         Ok(same) => Ok(same),
         Err(e) if tolerated_read(policy, &e) => Err(e),
         Err(e) => return Err(e),
@@ -881,6 +882,12 @@ fn analyze<'a>(
     Ok(report)
 }
 
+// A reader that went away, as in a pipe to `head`, must not stop an exchange
+// halfway.
+fn print(line: std::fmt::Arguments<'_>) {
+    let _ = writeln!(io::stdout(), "{line}");
+}
+
 fn print_report(inventory: &Inventory, report: &Report<'_>) {
     let mut candidates = 0u64;
     let mut bytes = 0u128;
@@ -888,12 +895,12 @@ fn print_report(inventory: &Inventory, report: &Report<'_>) {
         let n = (group.len() - 1) as u64;
         candidates += n;
         bytes += u128::from(group[0].stamp.size) * u128::from(n);
-        println!("{} bytes per file", group[0].stamp.size);
+        print(format_args!("{} bytes per file", group[0].stamp.size));
         for entry in group {
-            println!("  {:?}", entry.path);
+            print(format_args!("  {:?}", entry.path));
         }
     }
-    println!(
+    print(format_args!(
         "files={} skipped={} already_shared={} duplicate_groups={} candidates={} candidate_logical_bytes={} omitted={}",
         inventory.files.len() - report.invalid.len(),
         inventory.skipped,
@@ -902,7 +909,7 @@ fn print_report(inventory: &Inventory, report: &Report<'_>) {
         candidates,
         bytes,
         inventory.omitted + report.invalid.len()
-    );
+    ));
 }
 
 pub enum Mode {
@@ -1034,19 +1041,23 @@ fn same_metadata(a: &Metadata, b: &Metadata) -> bool {
 const BATCH_SIZE: usize = 1024;
 const BATCH_AGE: Duration = Duration::from_secs(5);
 
-struct Exchange<'a> {
-    path: &'a Path,
+pub(crate) struct Exchange<'a> {
+    pub(crate) path: PathBuf,
     stage: &'a Path,
-    temp: PathBuf,
-    marker: PathBuf,
+    pub(crate) temp: PathBuf,
+    // The file recording `path`, when the caller keeps one from the start.
+    marker: Option<PathBuf>,
     original: Stamp,
     installed: Stamp,
+    // The content both files had before the swap. A write through a mapping can
+    // leave every stamp as it was.
+    digest: blake3::Hash,
     swapped_at: Instant,
 }
 
 fn replace<'a>(
     seed: Entry<'_>,
-    victim: Entry<'a>,
+    victim: Entry<'_>,
     stage: &'a Path,
     number: usize,
 ) -> io::Result<Option<Exchange<'a>>> {
@@ -1059,16 +1070,29 @@ fn replace<'a>(
         return Ok(None);
     }
     for file in [&source, &original] {
-        match file.try_lock() {
-            Ok(()) => (),
-            Err(fs::TryLockError::WouldBlock) => return Ok(None),
-            Err(fs::TryLockError::Error(e)) => return Err(e),
+        // The lock on a source used just before can outlive its descriptor for
+        // an instant, in a process that was being started.
+        let mut tries = 0;
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) if tries < 4 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(fs::TryLockError::WouldBlock) => return Ok(None),
+                Err(fs::TryLockError::Error(e)) => return Err(e),
+            }
         }
     }
     let old = original.metadata()?;
     let temp = stage.join(format!("exchange-{number}"));
     apfs::clone_to(&source, &temp)?;
     let candidate = apfs::open(&temp)?;
+    // A new file takes the group of its directory, which can differ.
+    if candidate.metadata()?.gid() != old.gid() {
+        let _ = std::os::unix::fs::fchown(&candidate, None, Some(old.gid()));
+    }
     let new = candidate.metadata()?;
     if new.uid() != old.uid() || new.gid() != old.gid() || !ordinary(&candidate)? {
         fs::remove_file(temp)?;
@@ -1080,10 +1104,11 @@ fn replace<'a>(
             .set_modified(old.modified()?)
             .set_accessed(old.accessed()?),
     )?;
-    if !same_metadata(&old, &candidate.metadata()?)
-        || !apfs::equal(&original, &candidate)?
-        || apfs::stream(&candidate)? != apfs::stream(&source)?
-    {
+    let Some(digest) = apfs::equal(&original, &candidate)? else {
+        return Err(err(Msg::CloneChanged));
+    };
+    let new = candidate.metadata()?;
+    if !same_metadata(&old, &new) || apfs::stream(&candidate)? != apfs::stream(&source)? {
         return Err(err(Msg::CloneChanged));
     }
     apfs::barrier(&candidate)?;
@@ -1100,80 +1125,103 @@ fn replace<'a>(
         return Err(err(Msg::TargetChangedBeforeExchange));
     }
     apfs::swap(&temp, victim.path)?;
-    let swapped_at = Instant::now();
-    // A competing rename could have displaced a different object. Preserve
-    // both names on ANY uncertainty after the atomic exchange.
-    let displaced = fs::symlink_metadata(&temp)?;
-    let installed = fs::symlink_metadata(victim.path)?;
-    if displaced.ino() != old.ino()
-        || installed.ino() != new.ino()
-        || !same_metadata(&old, &displaced)
-        || !same_metadata(&old, &installed)
-        || !apfs::equal(&apfs::open(&temp)?, &apfs::open(victim.path)?)?
-    {
-        return Err(err(Msg::PostExchangeVerificationFailed));
-    }
-    if !ordinary(&original)?
-        || !ordinary(&candidate)?
-        || Stamp::from(&fs::symlink_metadata(&temp)?) != Stamp::from(&displaced)
-        || Stamp::from(&fs::symlink_metadata(victim.path)?) != Stamp::from(&installed)
-    {
-        return Err(err(Msg::FilesChangedDuringVerification));
-    }
-    Ok(Some(Exchange {
-        path: victim.path,
+    let mut exchange = Exchange::swapped(
+        victim.path,
         stage,
-        temp,
-        marker,
-        original: Stamp::from(&displaced),
-        installed: Stamp::from(&installed),
-        swapped_at,
-    }))
+        &temp,
+        victim.stamp,
+        Stamp::from(&new),
+        digest,
+    );
+    exchange.marker = Some(marker);
+    // A new attribute, link or mode shows only in the change time, which the
+    // swap updated too. The state from before the swap gets the file restored.
+    if !ordinary(&original).unwrap_or(false)
+        || !original
+            .metadata()
+            .is_ok_and(|now| same_metadata(&old, &now))
+    {
+        exchange.original = victim.stamp;
+    }
+    Ok(Some(exchange))
 }
 
 fn identity(stamp: Stamp) -> (u64, u64) {
     (stamp.dev, stamp.ino)
 }
 
-impl Exchange<'_> {
+impl<'a> Exchange<'a> {
+    // Call right after the swap, with the states from before it. From here on
+    // the pair must be settled. If a side was written or replaced meanwhile,
+    // keeping its old state makes the settlement restore or preserve it.
+    pub(crate) fn swapped(
+        path: &Path,
+        stage: &'a Path,
+        temp: &Path,
+        original: Stamp,
+        installed: Stamp,
+        digest: blake3::Hash,
+    ) -> Self {
+        let now = |path: &Path, before: Stamp| {
+            fs::symlink_metadata(path)
+                .map(|m| Stamp::from(&m))
+                .ok()
+                .filter(|after| after.same_but_renamed(&before))
+                .unwrap_or(before)
+        };
+        Self {
+            path: path.to_owned(),
+            stage,
+            temp: temp.to_owned(),
+            marker: None,
+            original: now(temp, original),
+            installed: now(path, installed),
+            digest,
+            swapped_at: Instant::now(),
+        }
+    }
+
     fn stopped(&self, cause: io::Error) -> io::Error {
-        stopped_at(cause, self.path, self.stage)
+        stopped_at(cause, &self.path, self.stage)
     }
 
     fn discard_displaced(&self) -> io::Result<()> {
         fs::remove_file(&self.temp)?;
-        fs::remove_file(&self.marker)
+        self.marker.as_ref().map_or(Ok(()), fs::remove_file)
     }
 
-    fn undo(&self) -> io::Result<(Stamp, blake3::Hash)> {
-        let before = fs::symlink_metadata(self.path)?;
-        if Stamp::from(&before) != self.installed {
-            return Err(err(Msg::CannotSettleExchange));
-        }
-        let clone = Entry {
-            path: self.path,
-            stamp: self.installed,
+    // Whether the file at `path` still has the content of the exchange.
+    fn unchanged(&self, path: &Path, stamp: Stamp) -> io::Result<bool> {
+        let entry = Entry {
+            path,
+            stamp,
             tree: 0,
         };
-        let digest = clone.hash(u64::MAX, None)?;
-        if Stamp::from(&fs::symlink_metadata(self.path)?) != self.installed
+        Ok(entry.hash(u64::MAX, None)? == self.digest
+            && Stamp::from(&fs::symlink_metadata(path)?) == stamp)
+    }
+
+    fn undo(&self) -> io::Result<Stamp> {
+        let before = fs::symlink_metadata(&self.path)?;
+        if Stamp::from(&before) != self.installed
+            || !self.unchanged(&self.path, self.installed)?
             || identity(Stamp::from(&fs::symlink_metadata(&self.temp)?)) != identity(self.original)
         {
             return Err(err(Msg::CannotSettleExchange));
         }
-        apfs::swap(&self.temp, self.path)?;
+        apfs::swap(&self.temp, &self.path)?;
         let after = fs::symlink_metadata(&self.temp)?;
         let stamp = Stamp::from(&after);
         // APFS updates ctime during a swap. Check the remaining metadata
         // now and compare the bytes after the second writer query.
         if identity(stamp) != identity(self.installed)
-            || identity(Stamp::from(&fs::symlink_metadata(self.path)?)) != identity(self.original)
+            || identity(Stamp::from(&fs::symlink_metadata(&self.path)?)) != identity(self.original)
             || !same_metadata(&before, &after)
             || !ordinary(&apfs::open(&self.temp)?)?
         {
             return Err(err(Msg::CannotSettleExchange));
         }
-        Ok((stamp, digest))
+        Ok(stamp)
     }
 }
 
@@ -1185,85 +1233,86 @@ fn stopped_at(cause: io::Error, path: &Path, stage: &Path) -> io::Error {
     })
 }
 
-fn settle_batch(
+// Delete the displaced originals that nothing wrote to and nothing can still
+// write to, and put the others back. Whatever stays uncertain keeps both files.
+pub(crate) fn settle_batch(
     batch: &mut Vec<Exchange<'_>>,
     query: impl Fn() -> io::Result<HashSet<(u64, u64)>>,
     mut completed: impl FnMut(&Path),
 ) -> io::Result<()> {
-    let Some(first) = batch.first() else {
+    if batch.is_empty() {
         return Ok(());
-    };
-    let check = |exchange: &Exchange<'_>| {
-        query().map_err(|e| {
-            exchange.stopped(err(Msg::CannotCheckWriters {
-                cause: e.to_string(),
-            }))
+    }
+    let batch = std::mem::take(batch);
+    let query = || query().map_err(|e| e.to_string());
+    let unknown = |cause: &String| {
+        err(Msg::CannotCheckWriters {
+            cause: cause.clone(),
         })
     };
-    let (held, mut failure) = match check(first) {
-        Ok(held) => (Some(held), None),
-        Err(e) => (None, Some(e)),
-    };
+    let mut unsettled = Vec::new();
     let mut undone = Vec::new();
-    for exchange in batch.drain(..) {
-        let result = (|| {
-            let original = Stamp::from(&fs::symlink_metadata(&exchange.temp)?);
-            if identity(original) != identity(exchange.original) {
-                return Err(err(Msg::CannotSettleExchange));
+    let held = query();
+    // Read the contents only now: no writer is left to change them later.
+    let untouched = parallel(batch.len(), workers(), |k| {
+        let exchange = &batch[k];
+        Ok(held
+            .as_ref()
+            .is_ok_and(|held| !held.contains(&identity(exchange.original)))
+            && exchange
+                .unchanged(&exchange.temp, exchange.original)
+                .unwrap_or(false))
+    })?;
+    for (exchange, untouched) in batch.into_iter().zip(untouched) {
+        if untouched {
+            match exchange.discard_displaced() {
+                Ok(()) => completed(&exchange.path),
+                Err(e) => unsettled.push((exchange, e)),
             }
-            if original == exchange.original
-                && held
-                    .as_ref()
-                    .is_some_and(|held| !held.contains(&identity(original)))
-            {
-                exchange.discard_displaced()?;
-                completed(exchange.path);
-                Ok(None)
-            } else {
-                exchange.undo().map(Some)
-            }
-        })();
-        match result {
-            Ok(Some(stamp)) => undone.push((exchange, stamp)),
-            Ok(None) => {}
-            Err(e) => {
-                failure.get_or_insert_with(|| exchange.stopped(e));
+        } else {
+            match exchange.undo() {
+                Ok(stamp) => undone.push((exchange, stamp)),
+                Err(e) => unsettled.push((exchange, e)),
             }
         }
     }
-    if let Some((exchange, _)) = undone.first() {
-        match check(exchange) {
-            Ok(clone_holders) if held.is_some() => {
-                for (exchange, (stamp, digest)) in undone {
-                    let result = (|| {
-                        if clone_holders.contains(&identity(stamp))
-                            || (Entry {
-                                path: &exchange.temp,
-                                stamp,
-                                tree: 0,
-                            })
-                            .hash(u64::MAX, None)?
-                                != digest
-                            || Stamp::from(&fs::symlink_metadata(&exchange.temp)?) != stamp
-                        {
-                            return Err(err(Msg::CannotSettleExchange));
-                        }
-                        exchange.discard_displaced()
-                    })();
-                    if let Err(e) = result {
-                        failure.get_or_insert_with(|| exchange.stopped(e));
-                    }
-                }
-            }
-            // An unknown first query is treated as a writer on every
-            // original, and leaves each restored pair for inspection.
-            Ok(_) => {}
-            Err(e) => {
-                failure.get_or_insert(e);
+    // The clones taken back can have found a writer too. An unknown first
+    // answer leaves each restored pair for inspection.
+    if !undone.is_empty() {
+        let held = held.and_then(|_| query());
+        for (exchange, stamp) in undone {
+            let result = match &held {
+                Err(cause) => Err(unknown(cause)),
+                Ok(held) if held.contains(&identity(stamp)) => Err(err(Msg::CannotSettleExchange)),
+                Ok(_) => match exchange.unchanged(&exchange.temp, stamp) {
+                    Ok(true) => exchange.discard_displaced(),
+                    Ok(false) => Err(err(Msg::CannotSettleExchange)),
+                    Err(e) => Err(e),
+                },
+            };
+            if let Err(e) = result {
+                unsettled.push((exchange, e));
             }
         }
     }
-    failure.map_or(Ok(()), Err)
+    let mut unsettled = unsettled.into_iter();
+    let Some((first, cause)) = unsettled.next() else {
+        return Ok(());
+    };
+    let first = first.stopped(cause);
+    let others: Vec<_> = unsettled.map(|(exchange, _)| exchange.stage).collect();
+    if others.is_empty() {
+        return Err(first);
+    }
+    let mut stages: Vec<_> = others.iter().map(|stage| format!("{stage:?}")).collect();
+    stages.sort_unstable();
+    stages.dedup();
+    let stages = stages.join(", ");
+    Err(err(Msg::MoreUnsettled {
+        first: first.to_string(),
+        pairs: others.len(),
+        stages,
+    }))
 }
 
 pub(crate) const EXCHANGE: &str = ".mac-apfs-tool-exchange";
@@ -1309,7 +1358,7 @@ pub fn dedup(root: &Path) -> io::Result<()> {
         return Ok(());
     }
     let replaced = apply(report, &[stage], true, None)?;
-    println!("replaced={replaced}");
+    print(format_args!("replaced={replaced}"));
     Ok(())
 }
 
@@ -1319,12 +1368,15 @@ fn apply(
     verbose: bool,
     progress: Updates<'_>,
 ) -> io::Result<usize> {
+    if !signals::catch() {
+        return Err(io::Error::last_os_error());
+    }
     apply_batches(
         report,
         stages,
         verbose,
         progress,
-        BATCH_SIZE,
+        (BATCH_SIZE, BATCH_AGE),
         holders::writable_files,
     )
 }
@@ -1334,7 +1386,7 @@ fn apply_batches(
     stages: &[PathBuf],
     verbose: bool,
     progress: Updates<'_>,
-    batch_size: usize,
+    (batch_size, batch_age): (usize, Duration),
     query: impl Fn() -> io::Result<HashSet<(u64, u64)>>,
 ) -> io::Result<usize> {
     let targets = report.groups.iter().map(|g| g.len() - 1).sum();
@@ -1361,13 +1413,16 @@ fn apply_batches(
                 tracker.lock().replaced = replaced;
             }
             if verbose {
-                println!("shared {path:?}");
+                print(format_args!("shared {path:?}"));
             }
         })
     };
     let result = (|| -> io::Result<()> {
         for group in report.groups {
             for &victim in &group[1..] {
+                if signals::requested() {
+                    return Err(err(Msg::StoppedOnRequest));
+                }
                 update(progress, "Replacing", victim.path, |_| {});
                 let stage = &stages[victim.tree];
                 let exchanged = (|| {
@@ -1394,7 +1449,7 @@ fn apply_batches(
                 if batch.len() >= batch_size
                     || batch
                         .first()
-                        .is_some_and(|first| first.swapped_at.elapsed() >= BATCH_AGE)
+                        .is_some_and(|first| first.swapped_at.elapsed() >= batch_age)
                 {
                     settle(&mut batch)?;
                 }
@@ -1641,11 +1696,8 @@ mod tests {
         }
     }
 
-    fn exchange_with_holder(mode: &str, expected_replaced: usize) {
-        let fixture = ExchangeFixture::new();
-        let (seed, target) = (fixture.entry("a"), fixture.entry("b"));
-        let original = entry(&target).stamp.ino;
-        let stage = fixture.stage();
+    // A process that holds `path` in the given way, and writes on request.
+    fn holder(fixture: &ExchangeFixture, path: &Path, mode: &str) -> std::process::Child {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -1654,7 +1706,7 @@ mod tests {
             ])
             .env("HOME", fixture.0.join("home"))
             .env("MAC_APFS_TOOL_DATA_DIR", fixture.0.join("data"))
-            .env("MAC_APFS_TEST_HOLDER_FILE", &target)
+            .env("MAC_APFS_TEST_HOLDER_FILE", path)
             .env("MAC_APFS_TEST_HOLDER_MODE", mode)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1668,6 +1720,17 @@ mod tests {
                 break;
             }
         }
+        // Closing the pipe would make the child fail.
+        child.stdout = Some(stdout.into_inner());
+        child
+    }
+
+    fn exchange_with_holder(mode: &str, expected_replaced: usize) {
+        let fixture = ExchangeFixture::new();
+        let (seed, target) = (fixture.entry("a"), fixture.entry("b"));
+        let original = entry(&target).stamp.ino;
+        let stage = fixture.stage();
+        let mut child = holder(&fixture, &target, mode);
         let calls = Cell::new(0);
         let tracker = Tracker::new(Progress::default());
         let count = apply_batches(
@@ -1678,7 +1741,7 @@ mod tests {
             std::slice::from_ref(&stage),
             false,
             Some(&tracker),
-            BATCH_SIZE,
+            (BATCH_SIZE, BATCH_AGE),
             || {
                 if calls.get() == 0 {
                     assert_ne!(
@@ -1726,8 +1789,7 @@ mod tests {
         exchange_with_holder("reader", 1);
     }
 
-    #[test]
-    fn settles_multiple_batches_and_removes_stage() {
+    fn settles_in_batches(limits: (usize, Duration), queries: usize) {
         let fixture = ExchangeFixture::new();
         let paths: Vec<_> = (0..6).map(|i| fixture.entry(&i.to_string())).collect();
         let stage = fixture.stage();
@@ -1740,16 +1802,169 @@ mod tests {
             std::slice::from_ref(&stage),
             false,
             None,
-            2,
+            limits,
             || {
                 calls.set(calls.get() + 1);
                 Ok(HashSet::new())
             },
         )
         .unwrap();
-        assert_eq!(calls.get(), 3);
+        assert_eq!(calls.get(), queries);
         assert_eq!(count, 5);
         assert!(!stage.exists());
+    }
+
+    #[test]
+    fn settles_multiple_batches_and_removes_stage() {
+        settles_in_batches((2, BATCH_AGE), 3);
+    }
+
+    #[test]
+    fn settles_a_batch_that_is_old_enough_before_it_is_full() {
+        settles_in_batches((BATCH_SIZE, Duration::ZERO), 5);
+    }
+
+    // The query of a real run has to find the holder among all processes.
+    #[test]
+    fn a_real_run_restores_a_file_another_process_holds() {
+        let fixture = ExchangeFixture::new();
+        let (seed, held, free) = (fixture.entry("a"), fixture.entry("b"), fixture.entry("c"));
+        let original = entry(&held).stamp.ino;
+        let stage = fixture.stage();
+        let mut child = holder(&fixture, &held, "writer");
+        let count = apply(
+            Report {
+                groups: vec![vec![entry(&seed), entry(&held), entry(&free)]],
+                ..Report::default()
+            },
+            std::slice::from_ref(&stage),
+            false,
+            None,
+        );
+        child.stdin.take().unwrap().write_all(b"w").unwrap();
+        assert!(child.wait().unwrap().success());
+        assert_eq!(count.unwrap(), 1);
+        assert_eq!(entry(&held).stamp.ino, original);
+        assert_eq!(fs::read(&held).unwrap()[0], b'b');
+        assert!(!stage.exists());
+    }
+
+    struct Mapping(*mut libc::c_void);
+
+    impl Mapping {
+        fn new(path: &Path, write: bool) -> Self {
+            use std::os::fd::AsRawFd;
+            let file = fs::OpenOptions::new().read(true).write(write).open(path);
+            let file = file.unwrap();
+            let protection = libc::PROT_READ | if write { libc::PROT_WRITE } else { 0 };
+            // SAFETY: the file is 4096 bytes and the mapping starts at offset zero.
+            let address = unsafe {
+                let (map, fd) = (libc::MAP_SHARED, file.as_raw_fd());
+                libc::mmap(std::ptr::null_mut(), 4096, protection, map, fd, 0)
+            };
+            assert_ne!(address, libc::MAP_FAILED);
+            Self(address)
+        }
+
+        fn write(&self) {
+            // SAFETY: only called on a live writable mapping.
+            unsafe { self.0.cast::<u8>().write_volatile(b'b') };
+        }
+    }
+
+    impl Drop for Mapping {
+        fn drop(&mut self) {
+            // SAFETY: the mapping is still live.
+            unsafe { libc::munmap(self.0, 4096) };
+        }
+    }
+
+    // While somebody else has the file mapped, a write through a mapping that
+    // is gone again does not show in its times.
+    #[test]
+    fn restores_an_original_written_through_a_mapping_that_is_gone() {
+        let fixture = ExchangeFixture::new();
+        let (seed, target) = (fixture.entry("a"), fixture.entry("b"));
+        let original = entry(&target).stamp.ino;
+        let stage = fixture.stage();
+        let _reader = Mapping::new(&target, false);
+        let writer = Cell::new(Some(Mapping::new(&target, true)));
+        let count = apply_batches(
+            Report {
+                groups: vec![vec![entry(&seed), entry(&target)]],
+                ..Report::default()
+            },
+            std::slice::from_ref(&stage),
+            false,
+            None,
+            (BATCH_SIZE, BATCH_AGE),
+            || {
+                if let Some(writer) = writer.take() {
+                    writer.write();
+                }
+                Ok(HashSet::new())
+            },
+        )
+        .unwrap();
+        assert_eq!(count, 0);
+        assert_eq!(entry(&target).stamp.ino, original);
+        assert_eq!(fs::read(&target).unwrap()[0], b'b');
+        assert!(!stage.exists());
+    }
+
+    #[test]
+    fn keeps_a_clone_written_through_a_mapping_that_is_gone() {
+        let fixture = ExchangeFixture::new();
+        let (seed, target) = (fixture.entry("a"), fixture.entry("b"));
+        let stage = fixture.stage();
+        fs::DirBuilder::new().mode(0o700).create(&stage).unwrap();
+        let exchange = replace(entry(&seed), entry(&target), &stage, 1)
+            .unwrap()
+            .unwrap();
+        let original = identity(exchange.original);
+        let _reader = Mapping::new(&target, false);
+        Mapping::new(&target, true).write();
+        settle_batch(
+            &mut vec![exchange],
+            || Ok(HashSet::from([original])),
+            |_| panic!("counted"),
+        )
+        .unwrap_err();
+        assert_eq!(fs::read(&target).unwrap()[0], b'b');
+        assert_eq!(identity(entry(&stage.join("exchange-1")).stamp), original);
+    }
+
+    #[test]
+    fn names_every_stage_with_an_unsettled_pair() {
+        let fixture = ExchangeFixture::new();
+        let seed = fixture.entry("a");
+        let targets = ["b", "c", "d"].map(|name| fixture.entry(name));
+        let stages = ["one", "two"].map(|name| fixture.0.join(name));
+        for stage in &stages {
+            fs::create_dir(stage).unwrap();
+        }
+        let mut batch: Vec<_> = targets
+            .iter()
+            .zip([&stages[0], &stages[1], &stages[1]])
+            .enumerate()
+            .map(|(i, (target, stage))| {
+                replace(entry(&seed), entry(target), stage, i)
+                    .unwrap()
+                    .unwrap()
+            })
+            .collect();
+        let failure = settle_batch(
+            &mut batch,
+            || Err(io::Error::from_raw_os_error(libc::ENOENT)),
+            |_| panic!("counted"),
+        )
+        .unwrap_err();
+        let failure = crate::msg::english(&failure);
+        assert!(failure.contains(targets[0].to_str().unwrap()), "{failure}");
+        assert!(failure.contains("2 more files"), "{failure}");
+        for stage in &stages {
+            assert!(failure.contains(stage.to_str().unwrap()), "{failure}");
+        }
     }
 
     #[test]
@@ -1820,14 +2035,21 @@ mod tests {
             ..Report::default()
         };
         let calls = Cell::new(0);
-        let failure = apply_batches(report, std::slice::from_ref(&stage), false, None, 1, || {
-            calls.set(calls.get() + 1);
-            Err(io::Error::from_raw_os_error(libc::ENOENT))
-        })
+        let failure = apply_batches(
+            report,
+            std::slice::from_ref(&stage),
+            false,
+            None,
+            (1, BATCH_AGE),
+            || {
+                calls.set(calls.get() + 1);
+                Err(io::Error::from_raw_os_error(libc::ENOENT))
+            },
+        )
         .unwrap_err();
         let failure = crate::msg::english(&failure);
         assert!(failure.contains(stage.to_str().unwrap()), "{failure}");
-        assert_eq!(calls.get(), 2);
+        assert_eq!(calls.get(), 1);
         assert_ne!(identity(entry(&stage.join("exchange-1")).stamp), original);
         assert_eq!(identity(entry(&target).stamp), original);
         assert!(stage.join("target-1").exists());

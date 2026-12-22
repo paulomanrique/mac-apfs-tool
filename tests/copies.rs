@@ -732,3 +732,19 @@ fn files_that_cannot_be_exchanged_neither_seed_nor_count() {
     assert_eq!(totals(&after, "potential"), [0, 0, 0]);
     assert_eq!(totals(&after, "shared"), [0, 0, 8192 + 10240]);
 }
+
+#[test]
+fn many_copies_of_one_project_are_one_group() {
+    for count in [9, 12, 33, 150] {
+        let f = Fixture::new();
+        for i in 0..count {
+            let copy = f.project(&format!("tickets/copy{i:03}"), "part", 8);
+            // Each copy has something of its own as well.
+            fs::write(copy.join(format!("notes{i}")), []).unwrap();
+        }
+        let found = report(f.copies(&["find"], &[&f.0]));
+        let groups = found["groups"].as_array().unwrap();
+        assert_eq!(groups.len(), 1, "{count} copies");
+        assert_eq!(groups[0]["roots"].as_array().unwrap().len(), count);
+    }
+}
