@@ -196,17 +196,15 @@ fn hook_name(dir: &Path, create: bool) -> io::Result<Option<String>> {
 
 // ------------------------------------------------------------ hook command
 
-// Git waits for the command, so it only starts a detached subshell: the
-// executable check, the launch and the work all happen after Git moved on.
+const COMMAND_HEAD: &str = "__mat() { exe='";
+const COMMAND_MID: &str = "'; if [";
+
 fn hook_command(exe: &str) -> String {
     let exe = exe.replace('\'', "'\\''");
     format!(
-        "__mat() {{ ( [ -x '{exe}' ] && MAC_APFS_TOOL_HOOK=global exec '{exe}' hook \"$@\" ) </dev/null >/dev/null 2>&1 & return 0; }}; __mat"
+        r#"{COMMAND_HEAD}{exe}{COMMAND_MID} "$#" -eq 3 ] && [ "$3" = 1 ]; then case "$1" in ''|*[!0]*) ;; *) ( [ -x "$exe" ] && MAC_APFS_TOOL_HOOK=global-sync exec "$exe" hook "$@" ) </dev/null >/dev/null 2>&1 || :; return 0 ;; esac; fi; ( [ -x "$exe" ] && MAC_APFS_TOOL_HOOK=global exec "$exe" hook "$@" ) </dev/null >/dev/null 2>&1 & return 0; }}; __mat"#
     )
 }
-
-const COMMAND_HEAD: &str = "__mat() { ( [ -x '";
-const COMMAND_MID: &str = "' ] && MAC_APFS_TOOL_HOOK=global exec '";
 
 // The executable inside a command this tool generated, or None for any other
 // text, including an older format.
@@ -2520,10 +2518,7 @@ fn close_inherited_fds() {
     }
 }
 
-/// `mac-apfs-tool hook` in global mode. Never prints and never fails: a worker
-/// does the work and the process ends after the budget whatever happened.
-pub fn hook() {
-    close_inherited_fds();
+fn signal_with_budget() {
     let (done, wait) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new().spawn(move || {
         let _ = notify();
@@ -2532,6 +2527,132 @@ pub fn hook() {
     if spawned.is_ok() {
         let _ = wait.recv_timeout(HOOK_BUDGET);
     }
+}
+
+fn creation_args(args: &[OsString]) -> bool {
+    matches!(args, [old, _, flag] if flag == "1"
+        && !old.is_empty() && old.as_bytes().iter().all(|&b| b == b'0'))
+}
+
+fn registered_root(admin: &Path) -> Option<PathBuf> {
+    let link = read_link_file(&admin.join("gitdir")).ok()?;
+    let dot = admin.join(OsStr::from_bytes(trim_eol(&link)));
+    if dot.file_name()? != ".git" || !fs::symlink_metadata(&dot).ok()?.is_file() {
+        return None;
+    }
+    let root = dot.parent()?.canonicalize().ok()?;
+    (git_dir_of(&root).ok()?.canonicalize().ok()? == admin).then_some(root)
+}
+
+fn main_worktree(root: &Path, common: &Path) -> Option<PathBuf> {
+    let read = crate::worktree::read;
+    let listing = read(root, &["worktree", "list", "--porcelain", "-z"]).ok()?;
+    let mut fields = listing
+        .split(|b| *b == 0)
+        .take_while(|field| !field.is_empty());
+    let path = fields.next()?.strip_prefix(b"worktree ")?;
+    if fields.any(|field| field == b"bare") {
+        return None;
+    }
+    let path = Path::new(OsStr::from_bytes(path)).canonicalize().ok()?;
+    if path == common {
+        // With a separate Git directory, Git lists the admin directory as
+        // the main worktree. Only an explicit core.worktree identifies its root.
+        let configured = read(
+            root,
+            &[
+                "config",
+                "--local",
+                "--includes",
+                "--path",
+                "--null",
+                "--get",
+                "core.worktree",
+            ],
+        )
+        .ok()?;
+        let configured = configured.strip_suffix(b"\0").filter(|p| !p.is_empty())?;
+        let path = common
+            .join(OsStr::from_bytes(configured))
+            .canonicalize()
+            .ok()?;
+        return (path != common).then_some(path);
+    }
+    (git_dir_of(&path).ok()?.canonicalize().ok()? == common).then_some(path)
+}
+
+fn share_new_worktree() -> Option<bool> {
+    let root = std::env::current_dir().ok()?.canonicalize().ok()?;
+    let admin = git_dir_of(&root).ok()?.canonicalize().ok()?;
+    let common = common_dir_of(&admin).ok()?;
+    let worktrees = common.join("worktrees");
+    let device = root.metadata().ok()?.dev();
+    if admin == common
+        || admin.parent()? != worktrees
+        || registered_root(&admin)? != root
+        || admin.metadata().ok()?.dev() != device
+    {
+        return None;
+    }
+
+    let read = crate::worktree::read;
+    let top = read(&root, &["rev-parse", "--show-toplevel"]).ok()?;
+    let top = top.strip_suffix(b"\n")?;
+    if Path::new(OsStr::from_bytes(top)).canonicalize().ok()? != root {
+        return None;
+    }
+
+    let on_device = |path: &Path| {
+        path != root
+            && path
+                .metadata()
+                .is_ok_and(|m| m.is_dir() && m.dev() == device)
+    };
+    let mut seeds: Vec<_> = main_worktree(&root, &common)
+        .filter(|path| on_device(path))
+        .into_iter()
+        .collect();
+
+    let mut linked: Vec<_> = fs::read_dir(worktrees)
+        .ok()?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            if !entry.file_type().ok()?.is_dir() || entry.path() == admin {
+                return None;
+            }
+            let path = registered_root(&entry.path())?;
+            if !on_device(&path) || common_dir_of(&entry.path()).ok()? != common {
+                return None;
+            }
+            Some((entry.metadata().ok()?.modified().ok()?, path))
+        })
+        .collect();
+    linked.sort_unstable_by(|a, b| b.cmp(a));
+    seeds.extend(
+        linked
+            .into_iter()
+            .map(|(_, path)| path)
+            .take(4 - seeds.len()),
+    );
+    Some(crate::worktree::share_checkout(&root, &admin, &seeds).unwrap_or(false))
+}
+
+/// Both global modes close inherited descriptors and always return success.
+pub fn hook(args: &[OsString]) -> bool {
+    let Some(mode) = env("MAC_APFS_TOOL_HOOK") else {
+        return false;
+    };
+    if mode != "global" && mode != "global-sync" {
+        return false;
+    }
+    close_inherited_fds();
+    let sync =
+        mode == "global-sync" && creation_args(args) && crate::worktree::handle_checkout_signals();
+    signal_with_budget();
+    if sync && share_new_worktree() == Some(true) {
+        signal_with_budget();
+    }
+    true
 }
 
 fn locked_queue(dir: &Path, exclusive: bool, wait: Duration) -> io::Result<File> {
@@ -2713,6 +2834,61 @@ mod tests {
             managed_exe(&format!("{} # edited", hook_command("/a"))),
             None
         );
+    }
+
+    #[test]
+    fn shell_and_cli_agree_on_creation_arguments() {
+        let dir = std::env::temp_dir().join(format!("mat-hook-shell-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let exe = dir.join("hook 'test'");
+        fs::write(
+            &exe,
+            "#!/bin/sh\nprintf '%s' \"$MAC_APFS_TOOL_HOOK\" > \"$HOOK_LOG\"\nexit 42\n",
+        )
+        .unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+        let command = format!(r#"{} "$@""#, hook_command(exe.to_str().unwrap()));
+        let sha1 = "0".repeat(40);
+        let sha256 = "0".repeat(64);
+        for (i, (args, sync)) in [
+            (vec![sha1.as_str(), "new", "1"], true),
+            (vec![sha256.as_str(), "new", "1"], true),
+            (vec!["", "new", "1"], false),
+            (vec!["000x", "new", "1"], false),
+            (vec!["0000", "new", "0"], false),
+            (vec!["0000", "new", "1", "extra"], false),
+            (vec!["0"], false),
+            (vec!["1"], false),
+            (vec![], false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let log = dir.join(i.to_string());
+            assert_eq!(
+                creation_args(&args.iter().map(OsString::from).collect::<Vec<_>>()),
+                sync
+            );
+            let result = Command::new("/bin/sh")
+                .args(["-ec", &command, "hook"])
+                .args(args)
+                .env("HOOK_LOG", &log)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success() && result.stdout.is_empty() && result.stderr.is_empty()
+            );
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let expected = if sync { "global-sync" } else { "global" };
+            while fs::read_to_string(&log).as_deref().ok() != Some(expected) {
+                assert!(
+                    !sync && Instant::now() < deadline,
+                    "wrong or missing mode for {i}"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     // A child that lingers must not keep a descriptor it inherited: the reader

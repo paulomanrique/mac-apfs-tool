@@ -1,4 +1,4 @@
-use crate::apfs;
+use crate::apfs::{self, Stamp};
 use crate::msg::{Msg, err};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -227,27 +227,6 @@ impl Progress {
                 self.groups,
                 self.path
             );
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Stamp {
-    dev: u64,
-    ino: u64,
-    size: u64,
-    changed: (i64, i64),
-    modified: (i64, i64),
-}
-
-impl From<&Metadata> for Stamp {
-    fn from(m: &Metadata) -> Self {
-        Self {
-            dev: m.dev(),
-            ino: m.ino(),
-            size: m.len(),
-            changed: (m.ctime(), m.ctime_nsec()),
-            modified: (m.mtime(), m.mtime_nsec()),
         }
     }
 }

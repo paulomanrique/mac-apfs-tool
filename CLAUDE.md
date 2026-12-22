@@ -37,10 +37,10 @@ compression and long-running services. Measure both latency and sharing.
   directories. Advisory locks cannot protect an active writer.
 - Let Git prepare the checkout in a private staging directory. Validate
   contents, modes and filters. Never hard-link editable working files.
-- Keep hooks fast and optional. Installed hooks only signal a refresh.
-  Preserve foreign scripts and custom hook paths. Never replace files on
-  checkout or merge. Preserve compatibility with previously managed hooks
-  without silently rewriting user configuration.
+- Keep hooks fast and optional. Ordinary checkouts, branch switches and merges
+  only signal a refresh. Preserve foreign scripts, custom hook paths and
+  compatibility with previously managed hooks without silently rewriting user
+  configuration.
 
 ## Git integration
 
@@ -48,13 +48,13 @@ Hooks come per repository or as one opt-in global hook (`src/global.rs`): an
 app-owned fragment registered with a single exact `include.path` in the global
 Git config. Publish the fragment before registering it and unregister before
 deleting it. Decide ownership by key origin, pin the write destination shown to
-the user, and preserve user keys and exclusions. The global hook never spawns
-Git, never creates markers, prints nothing and always exits 0 within a short
-budget. Sharing a new worktree's files happens later through the app's offer,
-which runs the offline consolidation; never inside a hook. Feature-detect named
-hooks, avoid taking over `core.hooksPath`, and test with isolated `HOME`,
-`GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` and `MAC_APFS_TOOL_DATA_DIR`. Keep
-existing clients working when unavailable.
+the user, and preserve user keys and exclusions. The global hook never creates
+markers, prints nothing and returns 0. Its detached signal starts no Git
+process. A creation-form post-checkout runs in the foreground and may use Git
+and replace verified tracked files only in a newly created linked worktree.
+Feature-detect named hooks, avoid taking over `core.hooksPath`, and test with
+isolated `HOME`, `GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME` and
+`MAC_APFS_TOOL_DATA_DIR`. Keep existing clients working when unavailable.
 
 ## Verification
 

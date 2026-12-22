@@ -6,8 +6,29 @@ use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::macos::fs::MetadataExt as MacMetadataExt;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    pub(crate) dev: u64,
+    ino: u64,
+    pub(crate) size: u64,
+    changed: (i64, i64),
+    modified: (i64, i64),
+}
+
+impl From<&Metadata> for Stamp {
+    fn from(m: &Metadata) -> Self {
+        Self {
+            dev: m.dev(),
+            ino: m.ino(),
+            size: m.len(),
+            changed: (m.ctime(), m.ctime_nsec()),
+            modified: (m.mtime(), m.mtime_nsec()),
+        }
+    }
+}
 
 pub fn dataless(meta: &Metadata) -> bool {
     const SF_DATALESS: u32 = 0x40000000;
@@ -214,8 +235,20 @@ pub fn barrier_dir(dir: &Path) -> io::Result<()> {
     barrier(&file)
 }
 
+const RENAME_NOFOLLOW_ANY: u32 = 0x10;
+
+pub fn replace(src: &Path, dst: &Path) -> io::Result<()> {
+    let from = CString::new(src.as_os_str().as_bytes())?;
+    let to = CString::new(dst.as_os_str().as_bytes())?;
+    // SAFETY: both paths are live C strings. A parent swapped to a symlink
+    // after validation must not redirect this rename.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), RENAME_NOFOLLOW_ANY) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 pub fn swap(src: &Path, dst: &Path) -> io::Result<()> {
-    const RENAME_NOFOLLOW_ANY: u32 = 0x10;
     let from = CString::new(src.as_os_str().as_bytes())?;
     let to = CString::new(dst.as_os_str().as_bytes())?;
     // SAFETY: both paths are live C strings. Preserve the old file under

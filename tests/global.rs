@@ -6,8 +6,9 @@ use serde_json::Value;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Write;
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -346,13 +347,13 @@ fn install_status_remove_round_trip() {
             &format!("hook.{name}.command"),
         ],
     );
-    assert!(command.starts_with("__mat() { ( [ -x '"), "{command}");
-    assert!(command.contains("MAC_APFS_TOOL_HOOK=global exec '"));
-    assert!(
-        command
-            .trim_end()
-            .ends_with("\" ) </dev/null >/dev/null 2>&1 & return 0; }; __mat")
-    );
+    assert!(command.starts_with("__mat() { exe='"), "{command}");
+    assert!(command.contains(
+        r#"MAC_APFS_TOOL_HOOK=global-sync exec "$exe" hook "$@" ) </dev/null >/dev/null 2>&1 || :; return 0"#
+    ));
+    assert!(command.trim_end().ends_with(
+        r#"MAC_APFS_TOOL_HOOK=global exec "$exe" hook "$@" ) </dev/null >/dev/null 2>&1 & return 0; }; __mat"#
+    ));
     assert_eq!(e.status()["state"], "installed");
 
     // Installing again does not duplicate the include.
@@ -654,7 +655,7 @@ fn git_passes_the_three_post_checkout_arguments_to_the_cli() {
         ),
     );
     let fragment = fs::read_to_string(e.fragment()).unwrap();
-    assert_eq!(fragment.matches(exe).count(), 2);
+    assert_eq!(fragment.matches(exe).count(), 1);
     fs::write(
         e.fragment(),
         fragment.replace(exe, recorder.to_str().unwrap()),
@@ -669,21 +670,15 @@ fn git_passes_the_three_post_checkout_arguments_to_the_cli() {
     }));
     settle();
     let log = fs::read_to_string(&log).unwrap();
-    let mut lines: Vec<_> = log.lines().collect();
-    // The two runs are detached, so their order is not guaranteed.
-    lines.sort_by_key(|l| {
-        l.split(' ')
-            .nth(2)
-            .is_some_and(|c| !c.chars().all(|c| c == '0'))
-    });
+    let lines: Vec<_> = log.lines().collect();
     assert_eq!(lines.len(), 2, "{log}");
-    for line in &lines {
+    for (line, mode) in lines.iter().zip(["mode=global-sync", "mode=global"]) {
         let words: Vec<_> = line.split(' ').collect();
         assert_eq!(&words[..2], ["4", "hook"], "{line}");
         assert_eq!(words[2].len(), 40, "{line}");
         assert_eq!(words[3].len(), 40, "{line}");
         assert_eq!(words[4], "1", "{line}");
-        assert_eq!(words[5], "mode=global");
+        assert_eq!(words[5], mode);
     }
     assert!(
         lines[0]
@@ -1811,6 +1806,12 @@ fn git_does_not_wait_for_the_hook_process() {
     );
     assert!(!log.exists(), "the hook is still running");
     assert!(wait_for(|| log.exists()), "the detached hook never ran");
+    e.git(&repo, &["worktree", "add", "-q", "--detach", "../linked"]);
+    assert_eq!(
+        fs::read_to_string(&log).unwrap().lines().count(),
+        2,
+        "worktree add returned before the foreground hook"
+    );
 }
 
 #[test]
@@ -3058,4 +3059,315 @@ fn the_language_variable_is_read_by_prefix_and_anything_else_is_english() {
         .output()
         .unwrap();
     fails(&out, english);
+}
+
+fn stream(path: &Path) -> u64 {
+    let file = File::open(path).unwrap();
+    let mut attrs = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        commonattr: 0,
+        volattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: libc::ATTR_CMNEXT_CLONEID,
+    };
+    let mut out = [0u8; 12];
+    // SAFETY: both buffers are live and sized for the requested attribute.
+    assert_eq!(
+        unsafe {
+            libc::fgetattrlist(
+                file.as_raw_fd(),
+                (&raw mut attrs).cast(),
+                out.as_mut_ptr().cast(),
+                out.len(),
+                libc::FSOPT_ATTR_CMN_EXTENDED,
+            )
+        },
+        0,
+        "{}",
+        std::io::Error::last_os_error()
+    );
+    assert_eq!(&out[..4], &12u32.to_ne_bytes());
+    let id = u64::from_ne_bytes(out[4..].try_into().unwrap());
+    assert_ne!(id, 0);
+    id
+}
+
+fn write_tracked(e: &Env, repo: &Path, files: &[(&str, &str)]) {
+    for (name, bytes) in files {
+        fs::write(repo.join(name), bytes).unwrap();
+    }
+    e.git(repo, &["add", "--all"]);
+    e.git(repo, &["commit", "-qm", "tracked files"]);
+}
+
+fn clean_checkout(e: &Env, path: &Path) {
+    // Check diff-files before status has any chance to refresh the index.
+    e.git(path, &["diff-files", "--quiet"]);
+    assert_eq!(e.git(path, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn worktree_add_returns_with_verified_shared_files_and_a_refreshed_index() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    let odd = "space 'quoted'\ncom acento é";
+    let executable = repo.join(odd);
+    fs::write(&executable, "shared executable\n").unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    symlink(odd, repo.join("link")).unwrap();
+    write_tracked(&e, &repo, &[("branch", "old"), ("modified", "committed")]);
+    let branch = e
+        .git(&repo, &["branch", "--show-current"])
+        .trim()
+        .to_owned();
+    e.git(&repo, &["switch", "-qc", "different"]);
+    write_tracked(&e, &repo, &[("branch", "new")]);
+    e.git(&repo, &["switch", "-q", &branch]);
+    e.git(&repo, &["config", "core.fileMode", "false"]);
+    fs::write(repo.join("modified"), "localonly").unwrap();
+    fs::write(repo.join("untracked"), "private").unwrap();
+    age(&executable);
+    let meta = executable.metadata().unwrap();
+    e.install();
+    e.git(&repo, &["worktree", "add", "-q", "../linked", "different"]);
+    let linked = e.root.join("linked");
+    let clone = linked.join(odd);
+    assert_eq!(stream(&clone), stream(&executable));
+    assert_ne!(clone.metadata().unwrap().ino(), meta.ino());
+    assert_eq!(fs::read(&clone).unwrap(), b"shared executable\n");
+    assert_eq!(mode(&clone), 0o755);
+    assert_eq!(e.git(&linked, &["config", "core.fileMode"]).trim(), "false");
+    assert!(touched(&clone));
+    assert_eq!(executable.metadata().unwrap().ino(), meta.ino());
+    assert_eq!(
+        executable.metadata().unwrap().modified().unwrap(),
+        meta.modified().unwrap()
+    );
+    assert_eq!(fs::read(linked.join("branch")).unwrap(), b"new");
+    assert_eq!(fs::read(linked.join("modified")).unwrap(), b"committed");
+    assert_ne!(stream(&linked.join("branch")), stream(&repo.join("branch")));
+    assert_ne!(
+        stream(&linked.join("modified")),
+        stream(&repo.join("modified"))
+    );
+    assert_eq!(fs::read_link(linked.join("link")).unwrap(), Path::new(odd));
+    assert!(!linked.join("untracked").exists());
+    let admin = repo.join(".git/worktrees/linked");
+    assert!(!fs::read_dir(admin).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("mac-apfs-tool-share-")
+    }));
+    clean_checkout(&e, &linked);
+
+    e.git(&linked, &["worktree", "add", "-q", "--detach", "../nested"]);
+    let nested = e.root.join("nested");
+    assert_eq!(
+        stream(&nested.join("branch")),
+        stream(&linked.join("branch"))
+    );
+    clean_checkout(&e, &nested);
+    e.git(
+        &linked,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--no-checkout",
+            "--detach",
+            "../empty",
+        ],
+    );
+    assert!(!e.root.join("empty").join(odd).exists());
+}
+
+#[test]
+fn bare_repository_can_seed_from_an_existing_linked_worktree() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    write_tracked(&e, &repo, &[("tracked", "data")]);
+    e.git(&repo, &["clone", "-q", "--bare", ".", "../bare"]);
+    let bare = e.root.join("bare");
+    e.git(&bare, &["config", "core.splitIndex", "true"]);
+    e.git(&bare, &["worktree", "add", "-q", "--detach", "../first"]);
+    e.install();
+    e.git(&bare, &["worktree", "add", "-q", "--detach", "../second"]);
+    assert_eq!(
+        stream(&e.root.join("first/tracked")),
+        stream(&e.root.join("second/tracked"))
+    );
+    clean_checkout(&e, &e.root.join("second"));
+}
+
+#[test]
+fn ordinary_git_events_leave_working_files_alone() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    write_tracked(&e, &repo, &[("tracked", "data")]);
+    let branch = e
+        .git(&repo, &["branch", "--show-current"])
+        .trim()
+        .to_owned();
+    e.git(&repo, &["worktree", "add", "-qb", "feature", "../linked"]);
+    let linked = e.root.join("linked");
+    write_tracked(&e, &linked, &[("feature", "data")]);
+    e.git(&repo, &["switch", "-qc", "other"]);
+    write_tracked(&e, &repo, &[("other", "data")]);
+    e.install();
+    let original = linked.join("tracked").metadata().unwrap().ino();
+    e.git(&linked, &["switch", "-qc", "switched"]);
+    e.git(&linked, &["merge", "-q", "--no-edit", "other"]);
+    assert_eq!(linked.join("tracked").metadata().unwrap().ino(), original);
+    e.git(&repo, &["clone", "-q", "-b", &branch, ".", "../clone"]);
+    let clone = e.root.join("clone/tracked");
+    let cloned = clone.metadata().unwrap().ino();
+    settle();
+    assert_eq!(linked.join("tracked").metadata().unwrap().ino(), original);
+    assert_ne!(
+        stream(&linked.join("tracked")),
+        stream(&repo.join("tracked"))
+    );
+    assert_eq!(clone.metadata().unwrap().ino(), cloned);
+    assert_ne!(stream(&clone), stream(&repo.join("tracked")));
+}
+
+#[test]
+fn old_hook_command_only_notifies_until_repaired_and_exclusions_still_apply() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    write_tracked(&e, &repo, &[("tracked", "data")]);
+    let status = e.install();
+    let exe = status["executable"].as_str().unwrap();
+    let old = format!(
+        "__mat() {{ ( [ -x '{exe}' ] && MAC_APFS_TOOL_HOOK=global exec '{exe}' hook \"$@\" ) </dev/null >/dev/null 2>&1 & return 0; }}; __mat"
+    );
+    let key = e.key("command");
+    e.git(
+        &repo,
+        &[
+            "config",
+            "--file",
+            e.fragment().to_str().unwrap(),
+            &key,
+            &old,
+        ],
+    );
+    assert_eq!(e.status()["state"], "stale");
+    e.json_in(&repo, &["hooks", "track", "."]);
+    age(&marker(&repo));
+    e.git(&repo, &["worktree", "add", "-q", "--detach", "../old"]);
+    assert!(touched_soon(&marker(&repo)));
+    assert_ne!(
+        stream(&repo.join("tracked")),
+        stream(&e.root.join("old/tracked"))
+    );
+    assert_eq!(e.json(&["hooks", "global", "repair"])["state"], "installed");
+    e.json_in(&repo, &["hooks", "exclude", "."]);
+    e.git(&repo, &["worktree", "add", "-q", "--detach", "../excluded"]);
+    assert_ne!(
+        stream(&repo.join("tracked")),
+        stream(&e.root.join("excluded/tracked"))
+    );
+}
+
+#[test]
+fn foreground_hook_checks_arguments_and_preserves_existing_checkout_metadata() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    fs::create_dir(repo.join("dir")).unwrap();
+    write_tracked(
+        &e,
+        &repo,
+        &[
+            ("tracked", "data"),
+            ("dir/file", "file"),
+            ("sparse", "sparse"),
+        ],
+    );
+    e.git(&repo, &["worktree", "add", "-q", "--detach", "../linked"]);
+    let linked = e.root.join("linked");
+    let tracked = linked.join("tracked");
+    let original = tracked.metadata().unwrap().ino();
+    age(&tracked);
+    let modified = tracked.metadata().unwrap().modified().unwrap();
+    let external = e.root.join("external");
+    fs::rename(linked.join("dir"), &external).unwrap();
+    symlink(&external, linked.join("dir")).unwrap();
+    let external_file = external.join("file");
+    let external_inode = external_file.metadata().unwrap().ino();
+    e.git(&linked, &["update-index", "--skip-worktree", "sparse"]);
+    fs::remove_file(linked.join("sparse")).unwrap();
+    fs::write(linked.join("untracked"), "private").unwrap();
+
+    let invoke = |args: &[&str]| {
+        let out = e
+            .cmd(BIN, &linked)
+            .env("MAC_APFS_TOOL_HOOK", "global-sync")
+            .arg("hook")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success() && out.stdout.is_empty() && out.stderr.is_empty(),
+            "{out:?}"
+        );
+    };
+    invoke(&["1"]);
+    invoke(&["abc", "new", "1"]);
+    assert_eq!(tracked.metadata().unwrap().ino(), original);
+
+    invoke(&[&"0".repeat(64), "new", "1"]);
+    assert_eq!(stream(&tracked), stream(&repo.join("tracked")));
+    assert_eq!(tracked.metadata().unwrap().modified().unwrap(), modified);
+    assert_eq!(external_file.metadata().unwrap().ino(), external_inode);
+    assert_eq!(fs::read_link(linked.join("dir")).unwrap(), external);
+    assert!(!linked.join("sparse").exists());
+    assert_eq!(fs::read(linked.join("untracked")).unwrap(), b"private");
+}
+
+#[test]
+fn a_missing_executable_does_not_fail_worktree_add() {
+    let e = Env::new();
+    let repo = e.repo("repo");
+    write_tracked(&e, &repo, &[("tracked", "data")]);
+    let exe = e.root.join("removed 'exe'");
+    fs::copy(BIN, &exe).unwrap();
+    ok(e.install_with(exe.to_str().unwrap()));
+    fs::remove_file(&exe).unwrap();
+    e.git(&repo, &["worktree", "add", "-q", "--detach", "../linked"]);
+    assert_ne!(
+        stream(&e.root.join("linked/tracked")),
+        stream(&repo.join("tracked"))
+    );
+    clean_checkout(&e, &e.root.join("linked"));
+}
+
+#[test]
+fn configured_main_worktree_with_a_separate_git_dir_can_seed() {
+    let e = Env::new();
+    e.git(
+        &e.root,
+        &[
+            "init",
+            "-q",
+            "--template=",
+            "--separate-git-dir=admin",
+            "main",
+        ],
+    );
+    let main = e.root.join("main");
+    e.git(&main, &["config", "core.worktree", "../main"]);
+    write_tracked(&e, &main, &[("tracked", "data")]);
+    e.install();
+    e.git(&main, &["worktree", "add", "-q", "--detach", "../linked"]);
+    let linked = e.root.join("linked");
+    assert_eq!(
+        stream(&main.join("tracked")),
+        stream(&linked.join("tracked"))
+    );
+    clean_checkout(&e, &linked);
 }

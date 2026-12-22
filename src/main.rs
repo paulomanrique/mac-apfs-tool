@@ -38,13 +38,12 @@ const USAGE: &str = "Usage on macOS:
   mac-apfs-tool worktree REPO NEW_PATH [REVISION] [-b NEW_BRANCH]
 
 Repository, copies and hooks commands return JSON. Use the scope from the corresponding scan for offline dedup.
-Hooks notify mac-apfs-tool of checkouts and merges without touching working files.
+Hooks notify mac-apfs-tool of checkouts and merges. The global hook also shares the files of a new worktree.
 The global hook is opt-in. Install and remove take the destination and target from hooks global status.
-Hook runs globally only with MAC_APFS_TOOL_HOOK=global, which Git's hook command sets.
 Scan reports progress on stderr unless --quiet is set.
 Repo find lists the repositories under DIR without running Git.
 Scan and watch are read-only. Watch checks once a minute.
-Dedup replaces files. Only use it on a backed-up, inactive directory with all writers stopped.
+Dedup replaces files. Only use it on an inactive directory with all writers stopped.
 Worktrees default to detached HEAD. Use -b to create a branch.";
 
 fn main() -> std::process::ExitCode {
@@ -62,10 +61,7 @@ fn main() -> std::process::ExitCode {
         Some("watch") if args.len() == 2 => scan::run(args[1].as_ref(), scan::Mode::Watch),
         Some("dedup") if args.len() == 3 && args[1] == "--offline" => scan::dedup(args[2].as_ref()),
         // Global mode never prints and never fails, so it cannot disturb Git.
-        Some("hook") if std::env::var_os("MAC_APFS_TOOL_HOOK").is_some_and(|v| v == "global") => {
-            global::hook();
-            Ok(())
-        }
+        Some("hook") if global::hook(&args[1..]) => Ok(()),
         Some("hooks")
             if args.get(1).and_then(|a| a.to_str()).is_some_and(|a| {
                 matches!(

@@ -51,10 +51,11 @@ tool=target/release/mac-apfs-tool
 - `worktree` creates a Git worktree, verifying eligible clones against
   Git's actual checkout before publishing them.
 - Optional `post-checkout` and `post-merge` hooks signal the desktop app to
-  refresh. They never run consolidation. Install them per repository, or once
-  for every repository with `hooks global install` on Git with named hooks
-  (2.54 or later). The global hook also catches worktrees created by other
-  tools and lists repositories the app does not track yet.
+  refresh. Install them per repository, or once for every repository with
+  `hooks global install` on Git with named hooks (2.54 or later). The global
+  hook also shares the files of every new worktree before `git worktree add`
+  returns, whichever tool creates it, and lists repositories the app does not
+  track yet.
 
 ## What the numbers mean
 

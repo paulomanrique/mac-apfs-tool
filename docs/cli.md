@@ -106,7 +106,7 @@ entry. The command leaves the branch and registered worktree for inspection.
 
 ## Consolidate existing copies offline
 
-**Only use this on a backed-up, inactive directory you control.** Stop all
+**Only use this on an inactive directory you control.** Stop all
 writers, including editors, builds and background jobs. Avoid databases,
 live repositories, cloud-sync roots and virtual disk backing directories.
 An open file descriptor can outlive a rename. Advisory locks do not prevent
@@ -481,29 +481,23 @@ does not belong to the app and was kept." in `reasons`.
 ### The hook command
 
 ```sh
-__mat() { ( [ -x 'EXE' ] && MAC_APFS_TOOL_HOOK=global exec 'EXE' hook "$@" ) </dev/null >/dev/null 2>&1 & return 0; }; __mat
+__mat() { exe='EXE'; if [ "$#" -eq 3 ] && [ "$3" = 1 ]; then case "$1" in ''|*[!0]*) ;; *) ( [ -x "$exe" ] && MAC_APFS_TOOL_HOOK=global-sync exec "$exe" hook "$@" ) </dev/null >/dev/null 2>&1 || :; return 0 ;; esac; fi; ( [ -x "$exe" ] && MAC_APFS_TOOL_HOOK=global exec "$exe" hook "$@" ) </dev/null >/dev/null 2>&1 & return 0; }; __mat
 ```
 
 `EXE` is the absolute, single-quote escaped path of the executable that ran
 `install`. In the fragment the whole line is a quoted, escaped Git value. Git
-appends `"$@"`, so the three post-checkout arguments reach the CLI. The
-subshell runs in the background with all three standard streams redirected, so
-Git neither waits for the `[ -x ]` test, for the process launch nor for the
-pipes, and the function always returns 0. A missing or older executable, a
-usage error or a blocked pipe cannot fail or stall Git. The hook therefore
-finishes after Git returns: anything that checks its effect right after the
-command has to wait a moment. On the test machine a `git checkout -b` takes
-about 5 ms longer with the hook installed (median 18 ms against 13 ms).
-Move the executable and the state becomes `stale`: run `repair`.
+appends `"$@"`. A post-checkout with exactly three arguments, an all-zero
+previous object ID and a branch checkout flag of 1 runs in the foreground.
+Other checkouts, switches and merges run detached. Both forms redirect all
+three standard streams, tolerate a missing executable and always return 0.
+Run `repair` if an old command or a moved executable makes the fragment
+`stale`.
 
-With `MAC_APFS_TOOL_HOOK=global`, `mac-apfs-tool hook [ARGS]` never prints and
-always exits 0. Before anything else it closes every file descriptor from 3 up,
-so a pipe Git (or its caller) left open is not held until the process ends. The
-descriptors come from listing `/dev/fd` (collected first, then closed, except
-the directory's own), so a descriptor above the current soft limit is closed
-too; without `/dev/fd` every number up to 65536 is closed. It
-runs on a worker thread and the process ends after 2 seconds whatever
-happened. It starts no Git process:
+Both global modes close inherited descriptors above stderr before doing any
+work. They list and close descriptors via `/dev/fd`, falling back to closing
+each descriptor number below 65536 when that directory is unavailable. The
+detached form waits up to 2 seconds for the signal and starts no Git process.
+The signal works as follows:
 
 1. It finds the Git directory from `$GIT_DIR`, or `./.git`: a directory
    (including a symlink to one, as Git accepts it) or a `gitdir:` file. The
@@ -517,6 +511,17 @@ happened. It starts no Git process:
    hook never creates the marker.
 3. Otherwise it appends a discovery record, unless it would be a duplicate or
    the queue is full or locked.
+
+The foreground form checks the arguments again, sends the same signal, then
+shares tracked regular files only in a verified new linked worktree. It tries
+up to four worktrees on the same volume, with the main worktree first when
+available. It verifies a private clone against the destination file, preserves
+its mode and modification time, and checks its identity before replacing it.
+It stops starting files after 120 seconds and finishes any files in flight.
+After a replacement, it refreshes the Git index with a 60-second timeout and
+signals again. Creation takes longer because `git worktree add` waits for
+these steps to finish. When `git clone` passes the same creation arguments, it
+waits for the initial signal and the linked-worktree check.
 
 Without the environment variable, `hook` with no arguments behaves as before
 and `hook ARGS` is a usage error.
