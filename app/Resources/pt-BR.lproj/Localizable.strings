@@ -57,8 +57,8 @@
 "Unknown state" = "Estado desconhecido";
 "The hook is installed, but hook.%@.enabled=false in your Git configuration keeps it off." = "O hook está instalado, mas hook.%@.enabled=false na sua configuração do Git o mantém desativado.";
 "The hook is installed, but a Git setting with enabled=false keeps it off." = "O hook está instalado, mas uma configuração do Git com enabled=false o mantém desativado.";
-"A single hook tells mac-apfs-tool about checkouts, merges and new worktrees in any repository, including ones created by other tools. It only signals; it never changes your files. Repositories you haven't added yet are listed on this Mac only." = "Um único hook avisa o mac-apfs-tool sobre checkouts, merges e novas worktrees em qualquer repositório, inclusive as criadas por outras ferramentas. Ele só sinaliza; nunca altera seus arquivos. Repositórios ainda não adicionados ficam listados apenas neste Mac.";
-"Git tells mac-apfs-tool about checkouts, merges and new worktrees in any repository. It only signals; it never changes your files." = "O Git avisa o mac-apfs-tool sobre checkouts, merges e novas worktrees em qualquer repositório. Ele só sinaliza; nunca altera seus arquivos.";
+"A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Um único hook cobre todos os repositórios. Quando qualquer ferramenta cria uma worktree, os arquivos dela são compartilhados antes de o Git terminar, então a criação demora um pouco mais. Checkouts e merges só atualizam o app. Os repositórios que você ainda não adicionou são listados apenas neste Mac.";
+"New worktrees share their files before Git finishes creating them. Checkouts and merges only refresh the app." = "Worktrees novas compartilham os arquivos antes de o Git terminar de criá-las. Checkouts e merges só atualizam o app.";
 "The hook file doesn't match this app or was removed. Repair it to restore it." = "O arquivo do hook não corresponde a este app ou foi removido. Repare para restaurá-lo.";
 "Requires Git with named hooks (2.54 or newer). Use the per-repository hooks below." = "Requer Git com hooks nomeados (2.54 ou mais recente). Use os hooks por repositório abaixo.";
 "Global Git hook" = "Hook global do Git";
@@ -78,7 +78,7 @@
 "1 of 2" = "1 de 2";
 "Choose Git repositories you trust, or a folder that contains them. mac-apfs-tool finds each repository's worktrees, even outside the folder." = "Escolha repositórios Git de confiança ou uma pasta que os contenha. O mac-apfs-tool encontra as worktrees de cada repositório, mesmo fora da pasta.";
 "Recommended: turn on the global hook once. Per-repository hooks are still available." = "Recomendado: ative o hook global uma vez. Os hooks por repositório continuam disponíveis.";
-"After a checkout or merge, Git tells mac-apfs-tool to refresh the analysis. Installing is optional: global or per repository. Hooks never replace your files." = "Após checkout ou merge, o Git avisa o mac-apfs-tool para atualizar a análise. A instalação é opcional: global ou por repositório. Os hooks nunca substituem seus arquivos.";
+"After a checkout or merge, Git tells mac-apfs-tool to refresh the analysis. The global hook also shares the files of new worktrees as they are created. Installing is optional: global or per repository." = "Depois de um checkout ou merge, o Git avisa o mac-apfs-tool para atualizar a análise. O hook global também compartilha os arquivos das worktrees novas ao criá-las. A instalação é opcional: global ou por repositório.";
 "Forget in mac-apfs-tool. Keeps your files and hooks." = "Esquecer no mac-apfs-tool. Mantém os arquivos e hooks.";
 "Include" = "Incluir";
 "Exclude from the global hook" = "Excluir do hook global";
@@ -99,7 +99,7 @@
 "%@ · %@ in duplicates" = "%@ · %@ em duplicatas";
 "The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "A análise anterior foi parcial. A deduplicação relê todas as pastas e é interrompida se algum item continuar ilegível ou mudar.";
 "Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "Feche editores, builds, bancos de dados e sincronizadores. Gravações concorrentes podem ser perdidas.";
-"I have a backup and all the folders above are inactive." = "Tenho backup e todas as pastas acima estão inativas.";
+"Nothing is writing to the folders above." = "Nada está gravando nas pastas acima.";
 "Deduplicate now" = "Deduplicar agora";
 
 /* Store: labels */
@@ -204,3 +204,20 @@
 "No Git repositories found in this folder. To add a single repository, choose its root folder." = "Nenhum repositório Git encontrado nesta pasta. Para adicionar um único repositório, escolha a pasta raiz dele.";
 "Some items in this folder couldn't be read, so repositories may be missing." = "Alguns itens desta pasta não puderam ser lidos; pode haver repositórios faltando.";
 "Couldn't restart: %@" = "Não foi possível reiniciar: %@";
+
+/* Copies outside Git */
+"Other duplicated files" = "Outros arquivos duplicados";
+"Look for copies" = "Procurar cópias";
+"Look again" = "Procurar de novo";
+"Whole copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder." = "Cópias inteiras de um projeto que não são worktrees do Git, como um checkout do Mercurial copiado para outra pasta.";
+"Stop looking for copies in this folder. Keeps your files." = "Parar de procurar cópias nesta pasta. Seus arquivos são mantidos.";
+"can be shared using APFS clones" = "podem ser compartilhados com clones APFS";
+"No copies with duplicate files found." = "Nenhuma cópia com arquivos duplicados encontrada.";
+"Choose" = "Escolher";
+"Choose folders that contain copies of the same project." = "Escolha pastas que contenham cópias do mesmo projeto.";
+"Search for copies canceled · %@" = "Busca por cópias cancelada · %@";
+"Looking for copies in %@…" = "Procurando cópias em %@…";
+"Some items in this folder couldn't be read, so copies may be missing." = "Alguns itens desta pasta não puderam ser lidos; pode haver cópias faltando.";
+"Comparing copies of %@ · %lld of %lld" = "Comparando cópias de %@ · %lld de %lld";
+"Deduplication stopped. Look for copies again to measure these folders." = "A deduplicação foi interrompida. Procure cópias de novo para medir estas pastas.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "O mac-apfs-tool vai analisar novamente estas pastas e substituir cópias idênticas elegíveis por clones independentes. Cada pasta continua funcionando de forma independente, e os dados em .hg e .svn não são alterados. Não há reversão do lote.";

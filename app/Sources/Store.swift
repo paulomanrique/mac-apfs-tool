@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-struct Totals: Decodable {
+struct Totals: Decodable, Sendable {
     var size: Int64 = 0
     var shared: Int64 = 0
     var potential: Int64 = 0
@@ -209,6 +209,33 @@ struct FoundRepositories: Decodable, Sendable {
     let repositories: [Entry]
     // Folders or Git entries that could not be read: repositories may be missing.
     let skipped: Int
+}
+
+// `copies find`: groups of folders that look like copies of one project and are
+// not Git checkouts. The first root of a group is its reference.
+struct FoundCopies: Decodable, Sendable {
+    struct Group: Decodable, Sendable { let roots: [String] }
+    let groups: [Group]
+    let skipped: Int
+}
+
+struct CopyTree: Decodable, Identifiable, Sendable {
+    let path: String
+    let totals: Totals
+    var id: String { path }
+    var name: String { (path as NSString).lastPathComponent }
+}
+
+// `copies scan` and `copies dedup`: one group with its measurements.
+struct CopyGroup: Decodable, Identifiable, Sendable {
+    let scope: String
+    let trees: [CopyTree]
+    let replaced: Int
+    let omitted: Int
+    var roots: [String] { trees.map(\.path) }
+    var id: String { roots.joined(separator: "\n") }
+    var name: String { trees.first?.name ?? "" }
+    var totals: Totals { trees.map(\.totals).reduce(Totals(), +) }
 }
 
 struct DiscoveryList: Decodable, Sendable {
@@ -624,9 +651,9 @@ actor Native {
 }
 
 enum Panel: Identifiable {
-    case welcome, settings, confirm([Repo])
+    case welcome, settings, confirm([Repo]), confirmCopies(CopyGroup)
     var id: Int {
-        switch self { case .welcome: 0; case .settings: 1; case .confirm: 2 }
+        switch self { case .welcome: 0; case .settings: 1; case .confirm: 2; case .confirmCopies: 3 }
     }
 }
 
@@ -664,6 +691,14 @@ final class Store: ObservableObject {
     @Published var discoveryError: String?
     @Published private(set) var ignored: [String]
     @Published var offers: [WorktreeOffer] = []
+    // Copies outside Git: where to look (kept in preferences), the groups the last
+    // complete search measured, and what it could not read, by path.
+    @Published private(set) var copyFolders: [String]
+    @Published var copies: [CopyGroup] = []
+    @Published var copyErrors: [String: String] = [:]
+    @Published var copiesChecked: Date?
+    // The group being deduplicated.
+    @Published var activeCopies: String?
     // Tests that render fixed state turn this off so the Setup panel does not
     // replace it with what the CLI reports.
     var autoloadSetup = true
@@ -704,6 +739,7 @@ final class Store: ObservableObject {
         self.native = native
         self.defaults = defaults
         ignored = defaults.stringArray(forKey: "ignoredDiscoveries") ?? []
+        copyFolders = defaults.stringArray(forKey: "copyFolders") ?? []
     }
 
     var visible: [Repo] { repos.filter { selected == nil || $0.id == selected } }
@@ -775,6 +811,7 @@ final class Store: ObservableObject {
         canCancel = true
         cancelling = false
         var found: [(root: String, common: String)] = []
+        var parents: [String] = []
         var cancelled = false
         for folder in folders {
             busy = String(localized: "Looking for repositories in \((folder as NSString).lastPathComponent)…")
@@ -787,6 +824,11 @@ final class Store: ObservableObject {
                     errors[folder] = String(localized: "No Git repositories found in this folder. To add a single repository, choose its root folder.")
                 } else if list.skipped > 0 {
                     errors[folder] = String(localized: "Some items in this folder couldn't be read, so repositories may be missing.")
+                }
+                // A folder of projects may hold copies that are not Git, too.
+                if !list.repositories.isEmpty,
+                   !list.repositories.contains(where: { $0.root == canonicalPath(folder) }) {
+                    parents.append(folder)
                 }
                 for entry in list.repositories where !found.contains(where: { Array($0.root.utf8) == Array(entry.root.utf8) }) {
                     found.append((entry.root, entry.common))
@@ -804,6 +846,7 @@ final class Store: ObservableObject {
         // A cancelled search adds nothing. Otherwise each root must still belong
         // to the repository the walk saw, or it is not added.
         if cancelled || token.isCancelled || Task.isCancelled || found.isEmpty { busy = nil; return }
+        parents.forEach(rememberCopyFolder)
         // Both paths come canonical from the CLI, so they are compared as given:
         // resolving them again could follow a link to another repository.
         await adding(found.map(\.root), expected: { _, root in
@@ -1210,7 +1253,7 @@ final class Store: ObservableObject {
     // between two looks). Preferences from before directories were stamped keep
     // their paths as known, and get the stamps on the next save. After a
     // consolidation that ran, every current tree counts as seen and the offer
-    // is gone.
+    // is gone. A repository the global hook covers never gets an offer.
     func reconcileWorktrees(_ repo: Repo, consolidated: Bool = false) {
         var current: [String: KnownTree] = [:]
         for tree in repo.trees where current[tree.path] == nil {
@@ -1226,7 +1269,9 @@ final class Store: ObservableObject {
             known[path] = KnownTree(path: path, stamp: now.stamp ?? old.stamp)
         }
         defer { if known != stored { knownTrees[repo.id] = known } }
-        if consolidated {
+        // The global hook shares a new worktree's files before Git returns, so
+        // whatever is still duplicated there is not worth an interruption.
+        if consolidated || repo.global == .covered {
             known = current
             offers.removeAll { $0.repo == repo.id }
             return
@@ -1260,6 +1305,159 @@ final class Store: ObservableObject {
     func acceptOffer(_ offer: WorktreeOffer) {
         guard busy == nil, let repo = repos.first(where: { $0.id == offer.repo }) else { return }
         panel = .confirm([repo])
+    }
+
+    // MARK: Copies outside Git
+
+    private func rememberCopyFolder(_ folder: String) {
+        let path = canonicalPath(folder)
+        guard !copyFolders.contains(path) else { return }
+        copyFolders.append(path)
+        defaults.set(copyFolders, forKey: "copyFolders")
+    }
+
+    // Results are about all the folders together, so they go with the folder;
+    // nothing on disk changes.
+    func forgetCopyFolder(_ folder: String) {
+        guard busy == nil else { return }
+        copyFolders.removeAll { $0 == folder }
+        defaults.set(copyFolders, forKey: "copyFolders")
+        copies = []
+        copyErrors = [:]
+        copiesChecked = nil
+    }
+
+    func pickCopyFolders() async {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = true
+        picker.prompt = String(localized: "Choose")
+        picker.message = String(localized: "Choose folders that contain copies of the same project.")
+        if picker.runModal() == .OK { await findCopies(adding: picker.urls.map(\.path)) }
+    }
+
+    // Looks for groups by name only, then measures each one. Read-only and
+    // cancellable; a cancelled search keeps the previous results.
+    func findCopies(adding folders: [String] = []) async {
+        guard busy == nil else { return }
+        folders.forEach(rememberCopyFolder)
+        guard !copyFolders.isEmpty else { return }
+        let token = CancelToken()
+        batch = token
+        canCancel = true
+        cancelling = false
+        lastActivity = nil
+        lastActivityCancelled = false
+        defer {
+            busy = nil
+            progress = nil
+            batch = nil
+            canCancel = false
+            cancelling = false
+        }
+        func stopped() -> Bool { token.isCancelled || Task.isCancelled }
+        func cancelled() {
+            lastActivity = String(localized: "Search for copies canceled · \(Date().formatted(date: .omitted, time: .standard))")
+            lastActivityCancelled = true
+        }
+        var failures: [String: String] = [:]
+        var groups: [[String]] = []
+        for folder in copyFolders {
+            busy = String(localized: "Looking for copies in \((folder as NSString).lastPathComponent)…")
+            do {
+                let list = try await native.request(["copies", "find", folder], as: FoundCopies.self, cancel: token)
+                if stopped() { return cancelled() }
+                if list.skipped > 0 {
+                    failures[folder] = String(localized: "Some items in this folder couldn't be read, so copies may be missing.")
+                }
+                // Chosen folders may overlap: a folder belongs to one group only.
+                for group in list.groups where !groups.joined().contains(where: { seen in
+                    group.roots.contains { Self.overlap($0, seen) }
+                }) { groups.append(group.roots) }
+            } catch {
+                if error is ScanCancelled || stopped() { return cancelled() }
+                failures[folder] = error.localizedDescription
+            }
+        }
+        var measured: [CopyGroup] = []
+        for (index, roots) in groups.enumerated() {
+            if stopped() { return cancelled() }
+            progress = nil
+            let name = (roots[0] as NSString).lastPathComponent
+            busy = String(localized: "Comparing copies of \(name) · \(index + 1) of \(groups.count)")
+            do {
+                let group = try await native.request(["copies", "scan"] + roots, as: CopyGroup.self, cancel: token) {
+                    self.progress = $0
+                }
+                if stopped() { return cancelled() }
+                // Folders with the same names but no equal files are not copies.
+                if group.totals.potential > 0 || group.totals.shared > 0 { measured.append(group) }
+            } catch {
+                if error is ScanCancelled || stopped() { return cancelled() }
+                failures[roots[0]] = error.localizedDescription
+            }
+        }
+        copies = measured.sorted { $0.totals.potential > $1.totals.potential }
+        copyErrors = failures
+        copiesChecked = Date()
+    }
+
+    private static func overlap(_ a: String, _ b: String) -> Bool {
+        a == b || a.hasPrefix(b + "/") || b.hasPrefix(a + "/")
+    }
+
+    // The offline consolidation of one group, after its confirmation. Never
+    // cancellable. The scope pins the folders the user saw.
+    func deduplicateCopies(_ group: CopyGroup) async {
+        guard busy == nil else { return }
+        lastActivity = nil
+        lastActivityCancelled = false
+        result = nil
+        activeCopies = group.id
+        deduplicating = true
+        replacement = nil
+        busy = String(localized: "Deduplicating \(group.name)")
+        defer {
+            busy = nil
+            activeCopies = nil
+            progress = nil
+            deduplicating = false
+        }
+        do {
+            let response = try await native.request(["copies", "dedup", "--offline", group.scope] + group.roots,
+                                                    as: CopyGroup.self) { event in
+                self.progress = event
+                if event.replacing { self.replacement = event }
+            }
+            if let i = copies.firstIndex(where: { $0.id == group.id }) { copies[i] = response }
+            copyErrors[group.roots[0]] = nil
+            result = completed(group.name, replaced: response.replaced,
+                               reviewed: replacement?.reviewed ?? response.replaced)
+        } catch {
+            result = interrupted(group.name, path: group.roots[0], replaced: replacement?.replaced ?? 0, error: error)
+            // The measurements no longer describe the folders: look again.
+            copies.removeAll { $0.id == group.id }
+            copyErrors[group.roots[0]] = String(localized: "Deduplication stopped. Look for copies again to measure these folders.")
+        }
+    }
+
+    private func completed(_ subject: String, replaced: Int, reviewed: Int) -> Outcome {
+        let seconds = Int(Date().timeIntervalSince(started))
+        let duration = seconds < 1 ? String(localized: "less than 1 s") : String(localized: "\(seconds) s")
+        let summary = plural("%lld files replaced", replaced)
+        let unchanged = plural("%lld skipped", reviewed - replaced)
+        return Outcome(title: String(localized: "Deduplication complete · \(subject)"),
+                       detail: String(localized: "\(summary) · \(unchanged) · Total time: \(duration)"))
+    }
+
+    private func interrupted(_ name: String, path: String, replaced: Int, error: Error) -> Outcome {
+        let title = progress?.pass == "verify"
+            ? String(localized: "Final check failed · \(name)")
+            : String(localized: "Deduplication interrupted · \(name)")
+        return Outcome(title: title,
+                       detail: plural("%1$lld replacements confirmed. %2$@", replaced, error.localizedDescription),
+                       failedPath: path)
     }
 
     enum HookAction: String { case install, remove, status }
@@ -1371,14 +1569,8 @@ final class Store: ObservableObject {
                 }
                 lastScan[repo.id] = nil
                 if dedup {
-                    let title = progress?.pass == "verify"
-                        ? String(localized: "Final check failed · \(repo.name)")
-                        : String(localized: "Deduplication interrupted · \(repo.name)")
-                    let confirmed = replacements + (replacement?.replaced ?? 0)
-                    result = Outcome(title: title,
-                                     detail: plural("%1$lld replacements confirmed. %2$@", confirmed,
-                                                    error.localizedDescription),
-                                     failedPath: repo.path)
+                    result = interrupted(repo.name, path: repo.path,
+                                         replaced: replacements + (replacement?.replaced ?? 0), error: error)
                     return
                 }
             }
@@ -1393,12 +1585,7 @@ final class Store: ObservableObject {
             return
         }
         if dedup {
-            let seconds = Int(Date().timeIntervalSince(started))
-            let duration = seconds < 1 ? String(localized: "less than 1 s") : String(localized: "\(seconds) s")
-            let summary = plural("%lld files replaced", replacements)
-            let unchanged = plural("%lld skipped", reviewed - replacements)
-            result = Outcome(title: String(localized: "Deduplication complete · \(subject)"),
-                             detail: String(localized: "\(summary) · \(unchanged) · Total time: \(duration)"))
+            result = completed(subject, replaced: replacements, reviewed: reviewed)
             return
         }
         let time = Date().formatted(date: .omitted, time: .standard)

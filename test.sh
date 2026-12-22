@@ -138,12 +138,13 @@ rm -rf target/en.lproj target/pt-BR.lproj
 cp -R app/Resources/*.lproj target/
 rm -f target/mac-apfs-tool-*-en.png target/mac-apfs-tool-*-pt.png
 python3 - <<'PY'
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import os, tempfile, subprocess
+import os, sys, tempfile, subprocess
 
-# The app runs once per language, each with its own fixtures and renders
-# (target/mac-apfs-tool-<screen>-en.png and -pt.png).
-for language in ("en", "pt-BR"):
+# The app runs once per language, both at the same time, each with its own
+# fixtures and renders (target/mac-apfs-tool-<screen>-en.png and -pt.png).
+def smoke(language):
     with tempfile.TemporaryDirectory(prefix="mac-apfs-tool-test-") as folder:
         root = Path(folder).resolve()
         # Git and the smoke test run with no inherited GIT_* variable and with the
@@ -176,6 +177,13 @@ for language in ("en", "pt-BR"):
             else:
                 git("worktree", "add", "-q", "-b", "feat/cache", "../wt 3")
         print(f"smoke test: {language}", flush=True)
-        subprocess.run(["target/mac-apfs-tool-smoke", repos, "-AppleLanguages", f"({language})"],
-                       check=True, env=env)
+        return subprocess.run(["target/mac-apfs-tool-smoke", repos, "-AppleLanguages", f"({language})"],
+                              env=env).returncode
+
+languages = ("en", "pt-BR")
+with ThreadPoolExecutor(len(languages)) as pool:
+    codes = dict(zip(languages, pool.map(smoke, languages)))
+failed = [f"{language} (exit {code})" for language, code in codes.items() if code]
+if failed:
+    sys.exit("smoke test failed: " + ", ".join(failed))
 PY

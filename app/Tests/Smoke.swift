@@ -293,6 +293,7 @@ struct Smoke {
         store.importRepositories([root + "/atlas-web"])
         precondition(defaults.stringArray(forKey: "repositories") == [root + "/atlas-web"])
         try await cancelChecks(root: root)
+        try await copyChecks(tool: tool, environment: isolation)
         try await globalChecks(tool: tool)
         try await discoveryChecks()
         try await adoptionChecks()
@@ -720,6 +721,20 @@ struct Smoke {
         precondition(sessions.offers[0].names == "atlas-web-wt")
         sessions.reconcileWorktrees(withExtra)
         precondition(sessions.offers.count == 1, "the same offer is not repeated")
+        // The global hook shares new worktrees itself: a covered repository drops
+        // its offer and counts every tree as seen.
+        let hookSuite = suite + "-hook"
+        let hookDefaults = UserDefaults(suiteName: hookSuite)!
+        defer { hookDefaults.removePersistentDomain(forName: hookSuite) }
+        let hooked = Store(native: Native(tool: tool), defaults: hookDefaults)
+        hooked.reconcileWorktrees(try atlasTrees([main]))
+        hooked.reconcileWorktrees(withExtra)
+        precondition(hooked.offers.count == 1)
+        hooked.reconcileWorktrees(try decoder.decode(Repo.self, from: Data(
+            repoJSON("atlas-web", global: "covered", trees: [main, extra]).utf8)))
+        precondition(hooked.offers.isEmpty, "a repository covered by the hook was offered")
+        hooked.reconcileWorktrees(withExtra)
+        precondition(hooked.offers.isEmpty)
         // The offer survives a restart (it is derived from what was seen, not stored).
         let restarted = Store(native: Native(tool: tool), defaults: defaults)
         restarted.reconcileWorktrees(withExtra)
@@ -1174,15 +1189,131 @@ struct Smoke {
                                      error: tr("The process ended without a report (code %lld).", 1))
         try render(Setup(store: failed, wizard: false), "global-error", size)
 
-        // Dashboard: a new worktree with duplicates to share, global coverage.
+        // Dashboard: a new worktree with duplicates to share, where the hook is off.
         let decoder = JSONDecoder.tool
-        let offered = try renderStore(tool: tool, defaults: defaults, global: ["covered", "off", "partial", "excluded"],
+        let offered = try renderStore(tool: tool, defaults: defaults, global: ["off", "off", "partial", "excluded"],
                                       hook: hookJSON("installed"))
         offered.repos[0] = try decoder.decode(Repo.self, from: Data(repoJSON(
-            "atlas-web", global: "covered", trees: ["/projects/atlas-web", "/projects/atlas-web-hotfix"]).utf8))
+            "atlas-web", global: "off", trees: ["/projects/atlas-web", "/projects/atlas-web-hotfix"]).utf8))
         offered.lastScan[offered.repos[0].id] = Date(timeIntervalSince1970: 1_700_000_000)
         offered.offers = [WorktreeOffer(repo: offered.repos[0].id, paths: ["/projects/atlas-web-hotfix"])]
         try render(Dashboard(store: offered), "global-offer", NSSize(width: 1080, height: 710))    }
+
+    static func copiesJSON(_ trees: [(path: String, shared: Int, potential: Int)], replaced: Int = 0, omitted: Int = 0) -> String {
+        let list = trees.map {
+            "{\"path\":\"\($0.path)\",\"totals\":{\"size\":940000000,\"shared\":\($0.shared),\"potential\":\($0.potential),\"files\":62000}}"
+        }.joined(separator: ",")
+        return "{\"scope\":\"s1\",\"trees\":[\(list)],\"replaced\":\(replaced),\"omitted\":\(omitted)}"
+    }
+
+    // Copies outside Git: the search over several folders, what it keeps when it
+    // is cancelled or fails, and the consolidation. A fake CLI answers first, then
+    // the real one runs on disposable folders.
+    @MainActor static func copyChecks(tool: URL, environment: [String: String]) async throws {
+        let dir = try tempDir("mac-apfs-tool-copies-")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "mac-apfs-tool-copies-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let log = dir.appendingPathComponent("log"), fake = dir.appendingPathComponent("fake")
+        let trees = [(path: "/projects/shop", shared: 0, potential: 0),
+                     (path: "/projects/tickets/SHOP-101", shared: 0, potential: 780_000_000),
+                     (path: "/projects/tickets/SHOP-102", shared: 0, potential: 760_000_000)]
+        let done = trees.map { (path: $0.path, shared: $0.potential, potential: 0) }
+        func file(_ name: String, _ text: String) throws {
+            try text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        func groups(_ list: [[String]], skipped: Int = 0) -> String {
+            "{\"groups\":[" + list.map { "{\"roots\":[" + $0.map { "\"\($0)\"" }.joined(separator: ",") + "]}" }
+                .joined(separator: ",") + "],\"skipped\":\(skipped)}"
+        }
+        try file("find-/projects".replacingOccurrences(of: "/", with: "_"),
+                 groups([["/projects/icons-a", "/projects/icons-b"], ["/projects/broken-a", "/projects/broken-b"], trees.map(\.path)]))
+        // An overlapping folder reports part of the same group again.
+        try file("find-/projects/tickets".replacingOccurrences(of: "/", with: "_"),
+                 groups([[trees[1].path, trees[2].path]], skipped: 2))
+        try file("shop", copiesJSON(trees, omitted: 1))
+        try file("icons", copiesJSON([("/projects/icons-a", 0, 0), ("/projects/icons-b", 0, 0)]))
+        try file("deduped", copiesJSON(done, replaced: 5))
+        try script(fake, """
+        cd '\(dir.path)'
+        echo "$@" >> log
+        case "$1 $2 $3" in
+        "copies find "*) cat "find-$(echo "$3" | tr / _)" ;;
+        "copies scan /projects/shop") test -e hang && { echo ready > hanging; exec sleep 60; }; cat shop ;;
+        "copies scan /projects/icons-a") cat icons ;;
+        "copies dedup --offline") test -e fail && { echo "error: stopped" >&2; exit 1; }; cat deduped ;;
+        *) echo "error: unreadable copy" >&2; exit 1 ;;
+        esac
+        """)
+        let store = Store(native: Native(tool: fake), defaults: defaults)
+        try render(Dashboard(store: store), "copies-empty", NSSize(width: 980, height: 720))
+        await store.findCopies()
+        precondition(store.copiesChecked == nil && !FileManager.default.fileExists(atPath: log.path))
+        await store.findCopies(adding: ["/projects", "/projects/tickets", "/projects"])
+        precondition(store.copyFolders == ["/projects", "/projects/tickets"])
+        precondition(defaults.stringArray(forKey: "copyFolders") == store.copyFolders)
+        // One group: the overlapping one is not repeated, the one without equal
+        // files is left out and the unreadable one is an error.
+        precondition(store.copies.map(\.roots) == [trees.map(\.path)] && store.copies[0].totals.potential == 1_540_000_000)
+        precondition(store.copyErrors["/projects/broken-a"]?.contains("unreadable copy") == true)
+        precondition(store.copyErrors["/projects/tickets"] == tr("Some items in this folder couldn't be read, so copies may be missing."))
+        precondition(store.copyErrors.count == 2 && store.errors.isEmpty && store.busy == nil && store.copiesChecked != nil)
+        try render(Dashboard(store: store), "copies-errors", NSSize(width: 980, height: 860))
+        store.copyErrors = [:]
+        store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("atlas-web").utf8))]
+        store.lastScan = [store.repos[0].id: Date()]
+        try render(Dashboard(store: store), "copies", NSSize(width: 1080, height: 980))
+        try render(Confirmation(store: store, copies: store.copies[0]), "copies-confirm", NSSize(width: 560, height: 520))
+        store.repos = []
+
+        // Cancelled while measuring: the child is gone and the results stay.
+        try file("hang", "")
+        let checked = store.copiesChecked
+        let search = Task { @MainActor in await store.findCopies() }
+        check(await waitFor { FileManager.default.fileExists(atPath: dir.appendingPathComponent("hanging").path) }, "the scan never started")
+        precondition(store.canCancel && store.busy != nil)
+        store.cancelRefresh()
+        await search.value
+        precondition(store.copies.count == 1 && store.copiesChecked == checked && store.lastActivityCancelled)
+        precondition(store.copyErrors.isEmpty && store.busy == nil && !store.canCancel && store.progress == nil)
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("hang"))
+
+        // The consolidation names the scope and every folder, in order.
+        await store.deduplicateCopies(store.copies[0])
+        let last = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").last
+        precondition(last == "copies dedup --offline s1 /projects/shop /projects/tickets/SHOP-101 /projects/tickets/SHOP-102")
+        precondition(store.copies[0].totals.potential == 0 && store.copies[0].totals.shared == 1_540_000_000)
+        precondition(store.result?.failed == false && store.result?.detail.contains(tr("%lld files replaced", 5)) == true)
+        precondition(store.busy == nil && store.activeCopies == nil && !store.deduplicating)
+        // A failed one drops the measurements and says where it stopped.
+        try file("fail", "")
+        await store.deduplicateCopies(store.copies[0])
+        precondition(store.result?.failedPath == "/projects/shop" && store.result?.detail.contains("stopped") == true)
+        precondition(store.copies.isEmpty && store.copyErrors["/projects/shop"] != nil && store.busy == nil)
+        store.forgetCopyFolder("/projects")
+        precondition(store.copyFolders == ["/projects/tickets"] && store.copyErrors.isEmpty && store.copiesChecked == nil)
+        precondition(Store(native: Native(tool: fake), defaults: defaults).copyFolders == ["/projects/tickets"])
+
+        // The real CLI, end to end.
+        let real = dir.appendingPathComponent("real")
+        for name in ["shop", "tickets/SHOP-101"] {
+            let root = real.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(".hg"), withIntermediateDirectories: true)
+            for i in 0..<9 { try Data(repeating: UInt8(65 + i), count: 20_000).write(to: root.appendingPathComponent("page\(i).php")) }
+        }
+        let other = "mac-apfs-tool-copies-" + UUID().uuidString
+        let fresh = UserDefaults(suiteName: other)!
+        defer { fresh.removePersistentDomain(forName: other) }
+        let live = Store(native: Native(tool: tool, environment: environment), defaults: fresh)
+        await live.findCopies(adding: [real.path])
+        precondition(live.copyErrors.isEmpty, "\(live.copyErrors)")
+        precondition(live.copies.count == 1 && live.copies[0].totals.potential == 180_000)
+        precondition(live.copies[0].trees.map(\.name) == ["shop", "SHOP-101"])
+        await live.deduplicateCopies(live.copies[0])
+        precondition(live.result?.failed == false && live.copies[0].replaced == 9)
+        precondition(live.copies[0].totals.potential == 0 && live.copies[0].totals.shared == 180_000)
+    }
 
     static func invocations(_ log: URL) throws -> Int {
         try String(contentsOf: log, encoding: .utf8).split(separator: "\n").count

@@ -34,7 +34,7 @@ to move it out of the build directory, do that before installing hooks.
 4. **Deduplicate** targets the repository and its listed worktrees.
    **Deduplicate pending** targets the visible repositories with candidates.
    Check the complete list and the [offline safeguards](../docs/cli.md#consolidate-existing-copies-offline).
-   Back up the directories and stop every writer first. Open editors, build
+   Stop every writer first. Open editors, build
    tools, databases and sync clients can lose writes during replacement.
    mac-apfs-tool refuses changes in the set of available worktree roots and rescans
    before replacing files. The batch has no global rollback. After a failure,
@@ -168,8 +168,10 @@ repository also ignores it, and asks the CLI to untrack it (best effort).
 Repositories with non-UTF-8 paths are not listed. The queue is kept only on
 this Mac.
 
-The hook only signals. When a refresh finds a worktree the app has not seen
-before in a known repository, and that repository has duplicate bytes, a card
+The global hook shares a new worktree's files before `git worktree add`
+returns, so a repository it covers is never offered anything. Checkouts and
+merges only signal. In a repository the hook does not cover, when a refresh
+finds a worktree the app has not seen before and there are duplicate bytes, a card
 offers **Share the new worktrees' files…**, which opens the usual consolidation
 confirmation (nothing changes until it is confirmed, and cancelling keeps the
 offer). **Dismiss** marks the new worktrees as seen, and so does a
@@ -184,6 +186,19 @@ earlier versions) are still read, as known without an identity, and get one on
 the next save. The first time a
 repository is seen, nothing is offered. A new worktree without duplicates is
 marked as seen quietly.
+
+## Other duplicated files
+
+The overview also lists whole copies of a project that are not Git worktrees,
+such as a Mercurial checkout copied to another folder. **Choose folders…** adds
+folders to look in; adding a parent folder of repositories adds it here too.
+**Look for copies** runs `copies find` on each folder and `copies scan` on each
+group found, and shows the estimated savings per copy. The first folder of a
+group is the reference and is never changed. **Deduplicate** asks for
+confirmation with every path listed. The minus button stops looking in a folder
+and changes nothing on disk. A folder that could not be read is reported, and
+cancelling a search keeps the previous results. See
+[copies outside Git](../docs/cli.md#copies-outside-git).
 
 ## Languages
 

@@ -255,6 +255,7 @@ struct Dashboard: View {
                                 Button("Add repositories") { store.panel = .welcome }.buttonStyle(ActionStyle(primary: true))
                             }.frame(maxWidth:.infinity).padding(.top,54)
                         }
+                        if store.selected == nil { CopiesSection(store: store) }
                     }.padding(.horizontal, 2)
                 }
             }.padding(.horizontal, 27).padding(.top, 37).padding(.bottom, 8)
@@ -263,6 +264,7 @@ struct Dashboard: View {
             .sheet(item: $store.panel) { panel in
                 switch panel {
                 case .confirm(let repos): Confirmation(store: store, repos: repos)
+                case .confirmCopies(let group): Confirmation(store: store, copies: group)
                 case .welcome: Setup(store: store, wizard: true)
                 case .settings: Setup(store: store, wizard: false)
                 }

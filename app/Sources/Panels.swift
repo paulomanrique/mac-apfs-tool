@@ -69,9 +69,9 @@ struct GlobalHookCard: View {
         }
         return switch hook?.state {
         case .missing:
-            String(localized: "A single hook tells mac-apfs-tool about checkouts, merges and new worktrees in any repository, including ones created by other tools. It only signals; it never changes your files. Repositories you haven't added yet are listed on this Mac only.")
+            String(localized: "A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only.")
         case .installed:
-            String(localized: "Git tells mac-apfs-tool about checkouts, merges and new worktrees in any repository. It only signals; it never changes your files.")
+            String(localized: "New worktrees share their files before Git finishes creating them. Checkouts and merges only refresh the app.")
         case .stale:
             String(localized: "The hook file doesn't match this app or was removed. Repair it to restore it.")
         case .unsupported:
@@ -210,7 +210,7 @@ struct Setup: View {
                  ? Text("Choose Git repositories you trust, or a folder that contains them. mac-apfs-tool finds each repository's worktrees, even outside the folder.")
                  : wizard
                  ? Text("Recommended: turn on the global hook once. Per-repository hooks are still available.")
-                 : Text("After a checkout or merge, Git tells mac-apfs-tool to refresh the analysis. Installing is optional: global or per repository. Hooks never replace your files."))
+                 : Text("After a checkout or merge, Git tells mac-apfs-tool to refresh the analysis. The global hook also shares the files of new worktrees as they are created. Installing is optional: global or per repository."))
                 .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 10) {
@@ -318,41 +318,68 @@ struct Setup: View {
 
 struct Confirmation: View {
     @ObservedObject var store: Store
-    let repos: [Repo]
+    // The affected folders, listed whole, and what confirming runs.
+    private struct Item: Identifiable {
+        let id, name: String
+        let potential: Int64
+        let omitted: Int
+        let paths: [String]
+    }
+    private let items: [Item]
+    private let explanation: LocalizedStringKey
+    private let run: @MainActor () async -> Void
     @LocalState private var accepted = false
+
+    init(store: Store, repos: [Repo]) {
+        self.store = store
+        items = repos.map {
+            Item(id: $0.id, name: $0.name, potential: $0.totals.potential, omitted: $0.omitted, paths: $0.trees.map(\.path))
+        }
+        explanation = "mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone."
+        run = { await store.refresh(repos, dedup: true) }
+    }
+
+    init(store: Store, copies: CopyGroup) {
+        self.store = store
+        items = [Item(id: copies.id, name: copies.name, potential: copies.totals.potential,
+                      omitted: copies.omitted, paths: copies.roots)]
+        explanation = "mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone."
+        run = { await store.deduplicateCopies(copies) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("Deduplicate on APFS?", systemImage: "square.3.layers.3d")
                 .font(.title2.bold()).foregroundStyle(Color.aqua)
-            Text("mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone.")
+            Text(explanation)
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(repos) { repo in
-                        Text(verbatim: repo.omitted > 0
-                             ? String(localized: "\(repo.name) · \(bytes(repo.totals.potential)) in duplicates · partial analysis")
-                             : String(localized: "\(repo.name) · \(bytes(repo.totals.potential)) in duplicates")).bold()
-                        ForEach(repo.trees) { tree in
-                            Text(verbatim: tree.path).font(.system(size: 12,design: .monospaced))
+                    ForEach(items) { item in
+                        Text(verbatim: item.omitted > 0
+                             ? String(localized: "\(item.name) · \(bytes(item.potential)) in duplicates · partial analysis")
+                             : String(localized: "\(item.name) · \(bytes(item.potential)) in duplicates")).bold()
+                        ForEach(item.paths, id: \.self) { path in
+                            Text(verbatim: path).font(.system(size: 12,design: .monospaced))
                                 .foregroundStyle(Color.muted).textSelection(.enabled)
                         }
                     }
                 }.frame(maxWidth: .infinity,alignment: .leading)
             }.frame(height: 140)
-            if repos.contains(where: { $0.omitted > 0 }) {
+            if items.contains(where: { $0.omitted > 0 }) {
                 Text("The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes.")
                     .foregroundStyle(Color.amber).fixedSize(horizontal: false, vertical: true)
             }
             Text("Close editors, builds, databases and sync tools. Concurrent writes may be lost.")
                 .foregroundStyle(Color.amber).fixedSize(horizontal:false,vertical:true)
-            Toggle("I have a backup and all the folders above are inactive.", isOn: $accepted)
+            Toggle("Nothing is writing to the folders above.", isOn: $accepted)
             HStack {
                 Spacer()
                 Button("Cancel") { store.panel = nil }.keyboardShortcut(.cancelAction).buttonStyle(ActionStyle())
                 Button("Deduplicate now") {
                     Task {
                         store.panel = nil
-                        await store.refresh(repos, dedup: true)
+                        await run()
                     }
                 }.disabled(!accepted).buttonStyle(ActionStyle(primary: true))
             }

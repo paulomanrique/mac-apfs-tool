@@ -31,7 +31,8 @@ compression and long-running services. Measure both latency and sharing.
   Count each extra full clone once. Report logical estimates and distinguish
   existing sharing from possible savings.
 - Keep scans read-only. Consolidation requires an explicit offline operation,
-  backup, inactive directories and confirmation of every affected root.
+  inactive directories and confirmation of every affected root. Never ask for
+  a backup: every exchange is verified before the old file goes.
   Preserve uncertain exchanges for inspection, including legacy staging
   directories. Advisory locks cannot protect an active writer.
 - Let Git prepare the checkout in a private staging directory. Validate

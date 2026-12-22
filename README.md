@@ -8,7 +8,7 @@ No mounted volume, kernel extension or background service is required.
 ![mac-apfs-tool showing logical size, existing sharing and potential savings for two test repositories](docs/dashboard.png)
 
 **Experimental.** Start with a read-only scan. Consolidation replaces files
-and requires a backup and inactive worktrees. Read the
+and requires that nothing is writing to the worktrees. Read the
 [offline safeguards](docs/cli.md#consolidate-existing-copies-offline) first.
 
 ## Build and open
@@ -46,6 +46,8 @@ tool=target/release/mac-apfs-tool
   the inventory every minute. Both leave files untouched.
 - `repo scan` returns JSON with per-worktree totals. Scans include ignored
   dependencies and exclude Git metadata.
+- `copies` finds whole copies of a project outside Git, such as Mercurial
+  checkouts, and measures or consolidates them.
 - `worktree` creates a Git worktree, verifying eligible clones against
   Git's actual checkout before publishing them.
 - Optional `post-checkout` and `post-merge` hooks signal the desktop app to

@@ -142,7 +142,7 @@ A stopped run can leave this directory behind in one of these states:
   during cleanup.
 
 Inspect `target` (the raw destination path, when present), `exchange` and the
-named destination against the backup. Preserve both on uncertainty. After a
+named destination, comparing them with each other. Preserve both on uncertainty. After a
 power loss the last exchanges may be rolled back to their original files,
 which is safe; the reported count is not durable until the next scan. A
 subsequent run refuses to reuse that directory and stops if a legacy
@@ -211,8 +211,8 @@ progress events on standard error, as with `repo scan`.
 Use the scope from `copies scan` with the same roots in the same order.
 The scope checks the paths, devices and directory identities. A change to
 that scope requires a new scan. Deduplication applies the offline precautions
-above to every root before replacing any file. Back up the roots and stop
-all writers before confirming. The resulting totals come from a verification
+above to every root before replacing any file. Stop all writers
+before confirming. The resulting totals come from a verification
 scan and `replaced` counts the files exchanged.
 
 ## Verification
