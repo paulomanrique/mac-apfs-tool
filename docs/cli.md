@@ -219,6 +219,32 @@ above to every root before replacing any file. Stop all writers
 before confirming. The resulting totals come from a verification
 scan and `replaced` counts the files exchanged.
 
+### Installed dependency folders
+
+Run `copies deps DIR` to find similar `node_modules` and Composer `vendor`
+folders, including those in Git repositories and linked worktrees. It reads
+only directory entries and metadata, up to eight levels below the canonical
+starting path on the same device. The walk enters dot-directories except for
+version-control stores, `.Trash` and reserved staging directories. It uses
+the same other exclusions as `copies find`, stops at the outermost dependency
+folder and returns no groups when started inside one.
+
+A Composer `vendor` folder contains `autoload.php` and a `composer` directory.
+Signatures use direct names in `node_modules` (expanding scoped packages and
+ignoring dot entries) or `vendorname/package` directories in Composer folders
+(ignoring `composer` and `bin`). Folders of the same kind are linked when their
+signatures share at least 40% of their combined package names. Connected groups
+of two or more roots use the same ordering as `copies find`.
+
+```json
+{"groups":[{"kind":"node_modules","roots":[{"path":"/path/to/a/node_modules","changed":1700000000},{"path":"/path/to/b/node_modules","changed":1700000001}]}],"skipped":0}
+```
+
+`changed` is the latest directory ctime or mtime observed for the signature,
+in whole Unix seconds. Unreadable directories, non-UTF-8 paths, and dependency
+roots ineligible for offline deduplication count in `skipped`. Pass the roots
+of a group to `copies scan` in the order reported.
+
 ## Verification
 
 Run `cargo test --release --locked` on macOS with APFS.

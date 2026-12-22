@@ -24,6 +24,7 @@ const USAGE: &str = "Usage on macOS:
   mac-apfs-tool repo find DIR
   mac-apfs-tool repo dedup --offline REPO SCOPE
   mac-apfs-tool copies find DIR
+  mac-apfs-tool copies deps DIR
   mac-apfs-tool copies scan ROOT ROOT...
   mac-apfs-tool copies dedup --offline SCOPE ROOT ROOT...
   mac-apfs-tool hooks status|install|remove REPO

@@ -206,6 +206,207 @@ fn find_counts_unreadable_children_and_refuses_unreadable_start() {
 }
 
 #[test]
+fn deps_walks_worktrees_and_reports_only_eligible_outermost_directories() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let f = Fixture::new();
+    let dir = f.0.join("home");
+    let a = f.dir("home/z/node_modules");
+    let b = f.dir("home/.worktrees/b/node_modules");
+    let c = f.dir("home/one/2/3/4/5/6/7/node_modules");
+    fs::create_dir(dir.join("z/.git")).unwrap();
+    fs::write(dir.join(".worktrees/b/.git"), b"gitdir: elsewhere").unwrap();
+    for root in [&a, &b, &c] {
+        fs::create_dir_all(root.join("pkg/nested/node_modules/pkg")).unwrap();
+    }
+    for parent in [
+        "z/.git",
+        "z/.hg",
+        "z/.SvN",
+        ".Trash",
+        "Library",
+        "bundle.App",
+        ".mac-apfs-tool-stage",
+        "cached",
+        "one/2/3/4/5/6/7/8",
+    ] {
+        f.dir(&format!("home/{parent}/node_modules/pkg"));
+    }
+    fs::write(dir.join("cached/CACHEDIR.TAG"), []).unwrap();
+    fs::create_dir(dir.join("linked")).unwrap();
+    symlink(&a, dir.join("linked/node_modules")).unwrap();
+    let git_root = f.dir("home/rejected/node_modules");
+    fs::create_dir(git_root.join("pkg")).unwrap();
+    symlink("missing", git_root.join(".git")).unwrap();
+    let pending = f.dir("home/pending/node_modules");
+    fs::create_dir(pending.join("pkg")).unwrap();
+    fs::create_dir(pending.join(".mac-apfs-tool-exchange")).unwrap();
+    let non_utf8 = dir.join(OsStr::from_bytes(b"bad-\xff"));
+    // APFS can reject invalid UTF-8 at creation time.
+    let skipped = if fs::create_dir(&non_utf8).is_ok() {
+        3
+    } else {
+        2
+    };
+
+    let result = report(f.copies(&["deps"], &[&dir]));
+    assert_eq!(result["skipped"], skipped);
+    assert_eq!(result["groups"].as_array().unwrap().len(), 1);
+    let group = &result["groups"][0];
+    assert_eq!(group["kind"], "node_modules");
+    let roots = group["roots"].as_array().unwrap();
+    assert_eq!(
+        roots.iter().map(|root| &root["path"]).collect::<Vec<_>>(),
+        vec![&json!(a), &json!(b), &json!(c)]
+    );
+    for start in [&a, &a.join("pkg"), &a.join("pkg/nested")] {
+        assert_eq!(
+            report(f.copies(&["deps"], &[start])),
+            json!({"groups": [], "skipped": 0})
+        );
+    }
+    report(f.copies(&["scan"], &[&a, &b, &c]));
+}
+
+#[test]
+fn deps_groups_package_signatures_and_uses_directory_timestamps() {
+    let f = Fixture::new();
+    for (project, packages) in [
+        ("a", &["shared", "pkg1", "@scope/pkg2"][..]),
+        ("b", &["shared", "@scope/pkg2", "pkg3", "pkg4"][..]),
+        ("c", &["pkg3", "pkg4"][..]),
+        ("d", &["shared", "pkg5", "pkg6"][..]),
+    ] {
+        for package in packages {
+            f.dir(&format!("{project}/node_modules/{package}"));
+        }
+        f.dir(&format!("{project}/node_modules/.cache"));
+    }
+    f.dir("empty/node_modules/.cache");
+    f.dir("empty2/node_modules/.cache");
+    for project in ["a", "b"] {
+        let vendor = f.dir(&format!("{project}/vendor/nested/vendor"));
+        fs::write(vendor.join("autoload.php"), []).unwrap();
+        for package in ["composer", "bin/ignored", "org/package"] {
+            fs::create_dir_all(vendor.join(package)).unwrap();
+        }
+        fs::write(vendor.join("org/plain-file"), []).unwrap();
+    }
+    let unrelated = f.dir("c/vendor");
+    fs::write(unrelated.join("autoload.php"), []).unwrap();
+    for package in ["composer", "bin/ignored", "org/different-package"] {
+        fs::create_dir_all(unrelated.join(package)).unwrap();
+    }
+    fs::write(unrelated.join("org/plain-file"), []).unwrap();
+    let changed = 2_000_000_000;
+    for dir in [
+        "a/node_modules/@scope/pkg2",
+        "b/node_modules/@scope",
+        "a/vendor/nested/vendor/org/package",
+    ] {
+        fs::File::open(f.0.join(dir))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(changed))
+            .unwrap();
+    }
+    let result = report(f.copies(&["deps"], &[&f.0]));
+    let groups = result["groups"].as_array().unwrap();
+    assert_eq!(result["skipped"], 0);
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0]["kind"], "node_modules");
+    assert_eq!(groups[1]["kind"], "vendor");
+    for (group, paths) in [
+        (
+            &groups[0],
+            &["a/node_modules", "b/node_modules", "c/node_modules"][..],
+        ),
+        (
+            &groups[1],
+            &["a/vendor/nested/vendor", "b/vendor/nested/vendor"][..],
+        ),
+    ] {
+        let roots = group["roots"].as_array().unwrap();
+        assert_eq!(roots.len(), paths.len());
+        for (root, path) in roots.iter().zip(paths) {
+            assert_eq!(root["path"], json!(f.0.join(path)));
+        }
+        assert_eq!(roots[0]["changed"], changed);
+    }
+    assert_eq!(groups[0]["roots"][1]["changed"], changed);
+    assert_eq!(
+        report(f.copies(&["deps"], &[&f.0.join("a/vendor/nested/vendor/org")])),
+        json!({"groups": [], "skipped": 0})
+    );
+}
+
+#[test]
+fn deps_counts_unreadable_directories_and_refuses_invalid_start() {
+    let f = Fixture::new();
+    let plain_file = f.0.join("plain-file");
+    fs::write(&plain_file, []).unwrap();
+    refused(f.copies(&["deps"], &[&plain_file]), "Not a directory");
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let blocked = f.dir("blocked");
+    let scope = f.dir("project/node_modules/@blocked");
+    for dir in [&blocked, &scope] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let child = f.copies(&["deps"], &[&f.0]);
+    let start = f.copies(&["deps"], &[&blocked]);
+    for dir in [&blocked, &scope] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    assert_eq!(report(child), json!({"groups": [], "skipped": 2}));
+    assert_eq!(start.status.code(), Some(1));
+    assert!(start.stdout.is_empty());
+}
+
+#[test]
+fn dedup_node_modules_preserves_executables_symlinks_and_pnpm_hard_links() {
+    let f = Fixture::new();
+    let store = f.dir("store").join("script");
+    file(&store);
+    let mut before = Vec::new();
+    let mut modules = Vec::new();
+    for project in ["a", "b"] {
+        let bin = f.dir(&format!("{project}/node_modules/.bin"));
+        let pkg = f.dir(&format!("{project}/node_modules/pkg"));
+        let module = pkg.parent().unwrap().to_owned();
+        let executable = pkg.join("cli");
+        file(&executable);
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o751)).unwrap();
+        symlink("../pkg/cli", bin.join("cli")).unwrap();
+        fs::hard_link(&store, pkg.join("linked")).unwrap();
+        before.push(executable.metadata().unwrap());
+        modules.push(module);
+    }
+    let roots = [modules[0].as_path(), modules[1].as_path()];
+    let scan = report(f.copies(&["scan"], &roots));
+    let after = report(f.copies(
+        &["dedup", "--offline", scan["scope"].as_str().unwrap()],
+        &roots,
+    ));
+    assert_eq!(after["replaced"], 1);
+    let store_inode = store.metadata().unwrap().ino();
+    for (root, old) in roots.into_iter().zip(before) {
+        let executable = root.join("pkg/cli").metadata().unwrap();
+        assert_eq!(executable.mode(), old.mode());
+        assert_eq!(executable.modified().unwrap(), old.modified().unwrap());
+        assert_eq!(
+            fs::read_link(root.join(".bin/cli")).unwrap(),
+            Path::new("../pkg/cli")
+        );
+        let linked = root.join("pkg/linked").metadata().unwrap();
+        assert_eq!(linked.ino(), store_inode);
+        assert_eq!(linked.nlink(), 3);
+        assert!(!root.join(".mac-apfs-tool-exchange").exists());
+    }
+}
+
+#[test]
 fn scan_and_dedup_keep_the_reference_and_vcs_stores_intact() {
     let f = Fixture::new();
     let a = f.copy("z-reference");

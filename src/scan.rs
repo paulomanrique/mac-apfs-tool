@@ -1126,6 +1126,17 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
     Ok(true)
 }
 
+pub(crate) const EXCHANGE: &str = ".mac-apfs-tool-exchange";
+pub(crate) const LEGACY_EXCHANGE: &str = ".vdisk-exchange";
+
+pub(crate) fn offline_location(root: &Path, home: Option<&Path>) -> bool {
+    root.parent().is_some()
+        && !home.is_some_and(|h| h.starts_with(root))
+        && !root.components().any(|c| {
+            c.as_os_str().as_bytes().eq_ignore_ascii_case(b".git") || reserved(c.as_os_str())
+        })
+}
+
 fn offline_stage(root: &Path) -> io::Result<PathBuf> {
     if fs::symlink_metadata(root)?.is_symlink() {
         return Err(err(Msg::ExpectedDirectoryNotSymlink));
@@ -1135,16 +1146,11 @@ fn offline_stage(root: &Path) -> io::Result<PathBuf> {
         .map(PathBuf::from)
         .map(fs::canonicalize)
         .transpose()?;
-    if root.parent().is_none()
-        || home.is_some_and(|h| h.starts_with(&root))
-        || root.components().any(|c| {
-            c.as_os_str().as_bytes().eq_ignore_ascii_case(b".git") || reserved(c.as_os_str())
-        })
-    {
+    if !offline_location(&root, home.as_deref()) {
         return Err(err(Msg::ChooseInactiveDirectory));
     }
-    let stage = root.join(".mac-apfs-tool-exchange");
-    for pending in [&stage, &root.join(".vdisk-exchange")] {
+    let stage = root.join(EXCHANGE);
+    for pending in [&stage, &root.join(LEGACY_EXCHANGE)] {
         if pending.try_exists()? {
             return Err(err(Msg::InspectPreviousExchange {
                 path: pending.to_path_buf(),
