@@ -1297,6 +1297,46 @@ struct Smoke {
         await next.addFolders([other])
         next.removeFolder(trees)
         precondition(next.repos.contains { $0.path == three }, "found in another folder too")
+        // The main folder leaves while another folder still holds a worktree.
+        await next.addFolders([trees])
+        next.removeFolder(other)
+        precondition(next.repos.contains { $0.path == three }, "its worktree is in another folder")
+        precondition(defaults.stringArray(forKey: "repositories")?.contains(three) == true)
+        // A folder that can't be read keeps what it held, and still takes it away.
+        try FileManager.default.moveItem(atPath: trees, toPath: trees + "-away")
+        await next.search([trees])
+        precondition(next.repos.contains { $0.path == three } && next.findings[trees]?.error != nil)
+        try FileManager.default.moveItem(atPath: trees + "-away", toPath: trees)
+        next.removeFolder(trees)
+        precondition(!next.repos.contains { $0.path == three })
+        await next.addFolders([other])
+        // Repositories inside an unreadable folder are not gone.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: work)
+        await next.search([work])
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: work)
+        precondition(next.repos.count == 3, "\(next.repos.map(\.path))")
+        let deep = try repository("work/group/deep")
+        await next.search([work])
+        precondition(next.repos.count == 4)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: work + "/group")
+        await next.search([work])
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: work + "/group")
+        precondition(next.repos.contains { $0.path == deep } && next.findings[work]?.skipped == true)
+        // One that stopped being a repository is.
+        try FileManager.default.removeItem(atPath: deep + "/.git")
+        await next.search([work])
+        precondition(!next.repos.contains { $0.path == deep })
+        // A canceled search brings nothing ignored back.
+        await next.forget(one)?.value
+        let canceled = Task { @MainActor in await next.addFolders([work]) }
+        // The search may be over within one poll: stop it at its first step.
+        for _ in 0..<1000 where !next.canCancel { await Task.yield() }
+        precondition(next.canCancel, "the search never started")
+        next.cancelRefresh()
+        await canceled.value
+        precondition(next.lastActivityCancelled && next.ignored == [one + "/.git"])
+        await next.addFolders([work])
+        precondition(next.ignored.isEmpty && next.repos.count == 3)
         next.removeFolder(work)
         precondition(next.repos.map(\.path) == [three] && next.folders == [other] && next.ignored.isEmpty)
         precondition(defaults.stringArray(forKey: "repositories") == [three] && FileManager.default.fileExists(atPath: four))
@@ -1324,6 +1364,11 @@ struct Smoke {
         let migrated = Store(native: native, defaults: old)
         precondition(migrated.folders == [work, three] && old.stringArray(forKey: "folders") == migrated.folders)
         precondition(migrated.ignored == ["/elsewhere/.git"] && !migrated.autoShare && old.object(forKey: "copyFolders") == nil)
+        // One the search would skip keeps its own place.
+        let hidden = preferences()
+        hidden.set([work], forKey: "copyFolders")
+        hidden.set([one, work + "/.trees/five"], forKey: "repositories")
+        precondition(Store(native: native, defaults: hidden).folders == [work, work + "/.trees/five"])
         let same = preferences()
         same.set([work], forKey: "copyFolders")
         same.set(true, forKey: "autoShareDependencies")
@@ -1438,6 +1483,9 @@ struct Smoke {
         try FileManager.default.removeItem(at: dir.appendingPathComponent("hanging"))
         await reversed.findCopies()
         precondition(reversed.searchedEveryFolder)
+        await reversed.search(["/empty"])
+        precondition(!reversed.searchedEveryFolder, "searched again but not measured")
+        await reversed.findCopies()
         precondition(reversed.copies.map(\.roots) == [trees.map(\.path), ["/projects/partial-a", "/projects/partial-b"]])
         precondition(reversed.copies[1].omitted == 3)
 

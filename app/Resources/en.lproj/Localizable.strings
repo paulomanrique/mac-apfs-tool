@@ -231,3 +231,4 @@
 "Deduplication stopped. Look again to measure these folders." = "Deduplication stopped. Look again to measure these folders.";
 "Looking in %@…" = "Looking in %@…";
 "Search canceled · %@" = "Search canceled · %@";
+"Adding one from outside your folders also shares its node_modules and vendor automatically." = "Adding one from outside your folders also shares its node_modules and vendor automatically.";

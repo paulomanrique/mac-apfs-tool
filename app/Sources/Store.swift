@@ -796,7 +796,10 @@ final class Store: ObservableObject {
     private func migrateFolders() {
         guard defaults.object(forKey: "folders") == nil else { return }
         let chosen = defaults.stringArray(forKey: "copyFolders") ?? []
-        let known = chosen + paths.filter { path in !chosen.contains { Self.inside(path, $0) } }
+        // One inside a chosen folder is found there, unless the search skips it.
+        let known = chosen + paths.filter { path in
+            !chosen.contains(path) && !chosen.contains { Self.inside(path, $0) && Self.reached(path, from: $0) }
+        }
         guard !known.isEmpty else { return }
         chosen.forEach(stopIgnoring)
         saveFolders(known)
@@ -815,6 +818,19 @@ final class Store: ObservableObject {
         guard kept != ignored else { return }
         ignored = kept
         defaults.set(kept, forKey: "ignoredDiscoveries")
+    }
+
+    // Whether `repo find` can get from the folder to a path inside it: not
+    // through hidden folders or node_modules, and only so deep.
+    private static func reached(_ path: String, from folder: String) -> Bool {
+        let steps = path.dropFirst(folder.count).split(separator: "/")
+        return steps.count <= 8 && !steps.contains { $0.hasPrefix(".") || $0 == "node_modules" }
+    }
+
+    // Certainly gone; one that can't be reached is not.
+    private static func missing(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
     }
 
     private static func inside(_ path: String, _ folder: String) -> Bool {
@@ -894,7 +910,6 @@ final class Store: ObservableObject {
         guard busy == nil else { return }
         var list: [String] = []
         for folder in chosen.map(canonicalPath) where !list.contains(folder) { list.append(folder) }
-        list.forEach(stopIgnoring)
         let new = list.filter { !folders.contains($0) }
         if !new.isEmpty {
             saveFolders(folders + new)
@@ -916,7 +931,11 @@ final class Store: ObservableObject {
         for repo in repos where found.contains(repo.common) || Self.inside(repo.path, folder) {
             if !others.contains(repo.common) && !kept(repo.path) { release(repo.path) }
         }
-        for path in paths where Self.inside(path, folder) && !kept(path) { release(path) }
+        // Repositories that could not be read are only known by their path.
+        for path in paths where !repos.contains(where: { $0.path == path }) && Self.inside(path, folder) && !kept(path) {
+            release(path)
+        }
+        if folders.isEmpty { (paths + repos.map(\.path)).forEach { release($0) } }
         // A group only partly inside another folder is another group there.
         let gone = copies.filter { group in !folders.contains { f in group.roots.allSatisfy { Self.inside($0, f) } } }
         copies.removeAll { group in gone.contains { $0.id == group.id } }
@@ -972,6 +991,13 @@ final class Store: ObservableObject {
             } catch { found.error = error.localizedDescription }
             // A cancel that lands after the child finished still wins.
             if token.isCancelled || Task.isCancelled { break }
+            // What a folder read only in part held before still belongs to it.
+            if found.error != nil || found.skipped {
+                let failed = found.error != nil, seen = Set(found.repositories.map(\.common))
+                found.repositories += (findings[folder]?.repositories ?? []).filter {
+                    !seen.contains($0.common) && (failed || !Self.missing($0.root) && !Self.missing($0.common))
+                }
+            }
             results[folder] = found
         }
         batch = nil
@@ -985,7 +1011,10 @@ final class Store: ObservableObject {
         }
         findings.merge(results) { $1 }
         needsAnalysis = true
+        // Measured before this search: "nothing found" is no longer known.
+        copiesSearched.subtract(results.keys)
         if restoring {
+            results.keys.forEach(stopIgnoring)
             let found = Set(results.values.flatMap { $0.repositories.map(\.common) })
             let kept = ignored.filter { !found.contains(canonicalPath($0)) }
             if kept != ignored {
@@ -1010,8 +1039,11 @@ final class Store: ObservableObject {
             })
         }
         // Repositories deleted from a folder that could be read leave the list.
-        for path in Set(paths + repos.map(\.path)) where !FileManager.default.fileExists(atPath: path) {
-            if results.contains(where: { $0.value.error == nil && Self.inside(path, $0.key) }) { release(path) }
+        for path in Set(paths + repos.map(\.path)) {
+            let common = repos.first { $0.path == path }?.common
+            let gone = Self.missing(path) || (common.map(Self.missing)
+                ?? (Self.missing(path + "/.git") && Self.missing(path + "/HEAD")))
+            if gone, results.contains(where: { $0.value.error == nil && Self.inside(path, $0.key) }) { release(path) }
         }
         // A folder that is just a repository or worktree of one found in a folder
         // around it adds nothing.

@@ -43,7 +43,7 @@ Each search of a folder finds:
   remote remain separate.
 - Groups of [copies that are not Git worktrees](#other-duplicated-files) and of
   repeated `node_modules` and `vendor` folders, with `copies find` and
-  `copies deps`, up to five levels deep.
+  `copies deps`, up to five and eight levels deep.
 
 The row of a folder says what was found, or that some items could not be read.
 Adding a folder searches it at once; closing the screen measures what is new.
@@ -54,8 +54,8 @@ in unrelated folders are not looked for.
 
 The minus button of a folder takes away what was found only in it. The minus
 button of a repository ignores that one: searches leave it out until its folder
-is added again or **Show ignored again** clears the list. Neither touches files
-or hooks. A repository or worktree added on its own is not listed apart from a
+is added again or **Show ignored again** clears the list. Neither touches your
+files or installed hooks; only the app's own marker of the repository is removed. A repository or worktree added on its own is not listed apart from a
 folder around it that holds the same repository.
 
 Earlier versions kept repositories and folders of copies in separate lists. The
@@ -174,7 +174,8 @@ report `global` leaves the coverage unknown.
 
 **Found by Git** lists repositories the hook saw that are neither added
 nor ignored: **Add** adds the repository, and its folder when no chosen folder
-contains it (and removes it from the queue),
+contains it (and removes it from the queue); with automatic sharing on, it then
+covers that folder too, and the list says so,
 **Ignore** remembers its common directory in the app preferences
 (`ignoredDiscoveries`) and removes it from the queue, **Clear** empties the
 queue. Before adding, the app runs `repo inspect` on the folder and requires

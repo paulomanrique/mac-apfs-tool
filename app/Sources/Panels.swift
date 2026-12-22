@@ -158,6 +158,10 @@ struct DiscoveredSection: View {
                 Button("Clear") { Task { await store.clearDiscovered() } }.buttonStyle(ActionStyle())
                     .help("Clear the list. Repositories come back when Git uses them again.")
             }.padding(.top, 6)
+            if store.autoShare {
+                Text("Adding one from outside your folders also shares its node_modules and vendor automatically.")
+                    .font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(items.prefix(limit)) { item in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {

@@ -231,3 +231,4 @@
 "Deduplication stopped. Look again to measure these folders." = "A deduplicação foi interrompida. Procure de novo para medir estas pastas.";
 "Looking in %@…" = "Procurando em %@…";
 "Search canceled · %@" = "Busca cancelada · %@";
+"Adding one from outside your folders also shares its node_modules and vendor automatically." = "Adicionar um de fora das suas pastas também compartilha automaticamente node_modules e vendor dele.";
