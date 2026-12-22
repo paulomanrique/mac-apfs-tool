@@ -168,17 +168,17 @@ symlinks, dot-directories, `node_modules`, reserved staging names,
 `Library` directly under `HOME`, dataless directories and macOS packages
 ending in `.app`, `.framework`, `.bundle` or `.photoslibrary`
 (case-insensitive). A directory containing `CACHEDIR.TAG` or a `.git` entry
-of any type is excluded with its contents. A directory with `.hg` or `.svn`
+of any type is excluded with its contents, as is a bare Git store with a
+`HEAD` file and `objects` and `refs` directories. A directory with `.hg` or `.svn`
 can be a root, and the walk stops there.
 
 A candidate must have at least eight entries. Its signature is the set of
 entry names, including hidden names, with `.DS_Store`, `.hg` and `.svn`
-removed. Two candidates are similar when their intersection has at least
-60% as many names as their union and neither path contains the other. A
-name present in more than 200 candidates does not generate a comparison,
-but still counts when comparing the full signatures. Each connected set of
-similar candidates forms a group. Candidates beneath any grouped root are
-dropped and the groups are computed again.
+removed. Matching ignores common boilerplate and names found in more than
+10% of the candidates, with the cutoff rounded down and kept between eight
+and 32. Each member shares at least two of the remaining names with the first
+root, and the intersection must be at least 60% of their union. The first roots are considered in depth and path order,
+and only reported groups exclude overlapping candidates.
 
 The command prints one JSON line:
 
@@ -187,13 +187,15 @@ The command prints one JSON line:
 ```
 
 Roots in each group are ordered by depth, then path bytes. Groups are ordered
-by the path bytes of their first root. Unreadable directories and grouped
+by the path bytes of their first root. Unreadable directories and candidate
 roots with non-UTF-8 paths count in `skipped`. Groups with fewer than two
 roots are left out. An unreadable or non-directory starting path is an error.
 
 `copies scan` and `copies dedup` need at least two distinct, canonical,
-absolute UTF-8 directory paths on the same device. Roots may not contain
-one another or have a `.git` entry. The first root is the reference.
+absolute UTF-8 directory paths on the same device. Roots must refer to
+different directories and may not contain one another, even through path
+aliases. A root may not have a `.git` entry or be in a bare Git store. The
+first root is the reference.
 Sharing and potential savings are charged to later roots. A file that
 cannot be exchanged, for example one with a quarantine attribute, neither
 seeds clones nor counts as potential. Files that already share data with each
@@ -226,8 +228,9 @@ folders, including those in Git repositories and linked worktrees. It reads
 only directory entries and metadata, up to eight levels below the canonical
 starting path on the same device. The walk enters dot-directories except for
 version-control stores, `.Trash` and reserved staging directories. It uses
-the same other exclusions as `copies find`, stops at the outermost dependency
-folder and returns no groups when started inside one.
+the same filesystem exclusions for symlinks, volumes, caches, packages and
+`Library` as `copies find`. It stops at the outermost dependency folder and
+returns no groups when started inside one.
 
 A Composer `vendor` folder contains `autoload.php` and a `composer` directory.
 Signatures use direct names in `node_modules` (expanding scoped packages and

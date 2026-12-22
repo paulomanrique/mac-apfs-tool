@@ -171,11 +171,11 @@ fn find_prunes_nested_groups_and_skips_excluded_directories() {
 }
 
 #[test]
-fn find_uses_the_jaccard_threshold_and_connects_indirect_matches() {
+fn find_requires_each_root_to_match_the_group_representative() {
     let f = Fixture::new();
     let mut roots = Vec::new();
     // Adjacent eight-entry windows share six names out of ten. The first
-    // and third windows share four out of twelve, but the middle joins them.
+    // and third windows share four out of twelve and cannot group together.
     for (name, start) in [("a", 0), ("b", 2), ("c", 4), ("d", 7)] {
         let path = f.dir(name);
         for i in start..start + 8 {
@@ -185,8 +185,121 @@ fn find_uses_the_jaccard_threshold_and_connects_indirect_matches() {
     }
     assert_eq!(
         report(f.copies(&["find"], &[&f.0])),
-        json!({"groups": [{"roots": &roots[..3]}], "skipped": 0})
+        json!({"groups": [{"roots": &roots[..2]}], "skipped": 0})
     );
+}
+
+#[test]
+fn find_discounts_common_names_but_groups_four_large_copies() {
+    let f = Fixture::new();
+    let projects = f.dir("projects");
+    let roots =
+        ["a", "b", "c", "d"].map(|name| f.project(&format!("projects/{name}"), "entry-", 100));
+    for (i, root) in roots.iter().enumerate().skip(1) {
+        fs::remove_file(root.join(format!("entry-{i}"))).unwrap();
+        fs::write(root.join(format!("extra-{i}")), []).unwrap();
+    }
+    let expected = json!({"groups": [{"roots": roots}], "skipped": 0});
+    assert_eq!(report(f.copies(&["find"], &[&projects])), expected);
+
+    let unrelated = f.dir("unrelated");
+    for i in 0..40 {
+        let path = f.project(
+            &format!("unrelated/unrelated-{i}"),
+            &format!("unique-{i}-"),
+            2,
+        );
+        fs::create_dir(path.join("src")).unwrap();
+        for j in 0..8 {
+            fs::write(path.join(format!("template-{j}")), []).unwrap();
+        }
+        for name in [
+            "README.md",
+            "LICENSE",
+            "Cargo.toml",
+            "package.json",
+            "Makefile",
+            "docs",
+            "tests",
+            "examples",
+        ] {
+            fs::write(path.join(name), []).unwrap();
+        }
+    }
+    assert_eq!(
+        report(f.copies(&["find"], &[&unrelated])),
+        json!({"groups": [], "skipped": 0})
+    );
+}
+
+#[test]
+fn find_keeps_nested_groups_when_their_parent_loses_its_only_match() {
+    let f = Fixture::new();
+    let a = f.project("outer/a", "outer-", 9);
+    let b = f.project("outer/b", "outer-", 9);
+    f.project("outer/a/copy", "middle-", 9);
+    f.project("outer/z", "middle-", 9);
+    let nested = f.project("outer/z/nested", "inner-", 9);
+    let peer = f.project("outer/peer", "inner-", 9);
+    assert_eq!(
+        report(f.copies(&["find"], &[&f.0.join("outer")])),
+        json!({"groups": [{"roots": [a, b]}, {"roots": [peer, nested]}], "skipped": 0})
+    );
+}
+
+#[test]
+fn bare_git_stores_and_their_contents_are_excluded() {
+    let f = Fixture::new();
+    let bare = f.project("bare", "entry-", 8);
+    let ordinary = f.project("ordinary", "entry-", 8);
+    for root in [&bare, &ordinary] {
+        fs::write(root.join("HEAD"), b"ref: refs/heads/main").unwrap();
+        fs::create_dir(root.join("objects")).unwrap();
+    }
+    fs::create_dir(bare.join("refs")).unwrap();
+    // A regular file named refs does not make the other root a Git store.
+    fs::write(ordinary.join("refs"), []).unwrap();
+    let twin = f.project("twin", "entry-", 8);
+    let nested = f.project("bare/objects/nested", "entry-", 8);
+    assert_eq!(
+        report(f.copies(&["find"], &[&f.0])),
+        json!({"groups": [{"roots": [ordinary, twin]}], "skipped": 0})
+    );
+    f.project("bare/objects/other", "entry-", 8);
+    assert_eq!(
+        report(f.copies(&["find"], &[&bare.join("objects")])),
+        json!({"groups": [], "skipped": 0})
+    );
+    for args in [&["scan"][..], &["dedup", "--offline", "wrong"][..]] {
+        for root in [&bare, &nested] {
+            refused(
+                f.copies(args, &[&ordinary, root]),
+                "version-control storage",
+            );
+        }
+    }
+}
+
+#[test]
+fn scan_and_dedup_refuse_overlapping_data_volume_aliases() {
+    let f = Fixture::new();
+    let root = f.dir("a");
+    let nested = f.dir("a/nested");
+    let alias =
+        |path: &Path| Path::new("/System/Volumes/Data").join(path.strip_prefix("/").unwrap());
+    assert_eq!(
+        alias(&root).metadata().unwrap().ino(),
+        root.metadata().unwrap().ino()
+    );
+    for args in [&["scan"][..], &["dedup", "--offline", "wrong"][..]] {
+        for pair in [
+            [root.as_path(), alias(&root).as_path()],
+            [root.as_path(), alias(&nested).as_path()],
+        ] {
+            refused(f.copies(args, &pair), "cannot contain");
+            refused(f.copies(args, &[pair[1], pair[0]]), "cannot contain");
+        }
+    }
 }
 
 #[test]
