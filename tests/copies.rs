@@ -341,3 +341,80 @@ fn git_repository_scans_still_include_mercurial_directories() {
         })
     );
 }
+
+fn clone(from: &Path, to: &Path) {
+    let status = Command::new("/bin/cp")
+        .args(["-c", "-p"])
+        .args([from, to])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn quarantine(path: &Path) {
+    let status = Command::new("/usr/bin/xattr")
+        .args(["-w", "com.apple.quarantine", "0081;00000000;test;"])
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn totals(report: &Value, field: &str) -> Vec<u64> {
+    let trees = report["trees"].as_array().unwrap();
+    trees
+        .iter()
+        .map(|t| t["totals"][field].as_u64().unwrap())
+        .collect()
+}
+
+fn scan_then_dedup(f: &Fixture, roots: &[&Path]) -> (Value, Value) {
+    let before = report(f.copies(&["scan"], roots));
+    let scope = before["scope"].as_str().unwrap();
+    let after = report(f.copies(&["dedup", "--offline", scope], roots));
+    (before, after)
+}
+
+#[test]
+fn targets_that_share_only_with_each_other_move_to_the_reference_together() {
+    let f = Fixture::new();
+    let roots = ["a", "b", "c"].map(|name| f.dir(name));
+    file(&roots[0].join("work"));
+    file(&roots[1].join("work"));
+    clone(&roots[1].join("work"), &roots[2].join("work"));
+    let inode = roots[0].join("work").metadata().unwrap().ino();
+    let paths = roots.each_ref().map(PathBuf::as_path);
+    let (before, after) = scan_then_dedup(&f, &paths);
+    // One extra copy exists on disk, so it counts once.
+    assert_eq!(totals(&before, "potential"), [0, 8192, 0]);
+    assert_eq!(totals(&before, "shared"), [0, 0, 8192]);
+    assert_eq!(after["replaced"], 2);
+    assert_eq!(totals(&after, "potential"), [0, 0, 0]);
+    assert_eq!(totals(&after, "shared"), [0, 8192, 8192]);
+    assert_eq!(roots[0].join("work").metadata().unwrap().ino(), inode);
+}
+
+#[test]
+fn files_that_cannot_be_exchanged_neither_seed_nor_count() {
+    let f = Fixture::new();
+    let roots = ["a", "b", "c"].map(|name| f.dir(name));
+    for root in &roots {
+        file(&root.join("work"));
+        file(&root.join("other"));
+    }
+    for name in ["work", "other"] {
+        fs::write(roots[0].join(name), name.repeat(2048)).unwrap();
+        fs::write(roots[1].join(name), name.repeat(2048)).unwrap();
+        fs::write(roots[2].join(name), name.repeat(2048)).unwrap();
+    }
+    // An unusable reference: the copies still share with each other.
+    quarantine(&roots[0].join("work"));
+    // An unusable target: only the other one can share.
+    quarantine(&roots[1].join("other"));
+    let paths = roots.each_ref().map(PathBuf::as_path);
+    let (before, after) = scan_then_dedup(&f, &paths);
+    assert_eq!(totals(&before, "potential"), [0, 0, 8192 + 10240]);
+    assert_eq!(after["replaced"], 2);
+    assert_eq!(totals(&after, "potential"), [0, 0, 0]);
+    assert_eq!(totals(&after, "shared"), [0, 0, 8192 + 10240]);
+}

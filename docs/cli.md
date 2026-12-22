@@ -120,8 +120,9 @@ target/release/mac-apfs-tool scan /path/to/inactive-copy
 
 The second command rescans and modifies eligible files. It requires the
 explicit offline flag. It skips busy locks, special mode bits, flags,
-other owners, extended ACLs and extended attributes except matching
-macOS provenance. The candidate must match owner, group, permissions,
+other owners, extended ACLs and extended attributes except
+macOS provenance, which macOS sets itself to the application running the tool.
+The candidate must match owner, group, permissions,
 modification time and contents before installation. File identity, birth
 time and change time can change. Directory timestamps can change too.
 
@@ -193,7 +194,10 @@ roots are left out. An unreadable or non-directory starting path is an error.
 `copies scan` and `copies dedup` need at least two distinct, canonical,
 absolute UTF-8 directory paths on the same device. Roots may not contain
 one another or have a `.git` entry. The first root is the reference.
-Sharing and potential savings are charged to later roots. The scan skips
+Sharing and potential savings are charged to later roots. A file that
+cannot be exchanged, for example one with a quarantine attribute, neither
+seeds clones nor counts as potential. Files that already share data with each
+other but not with the reference are moved together and count once. The scan skips
 `.hg` and `.svn` entries at every depth, case-insensitively, along with the
 usual repository scan exclusions. Hard-linked files are skipped, including
 working files already hard-linked between copies. Mercurial stores often

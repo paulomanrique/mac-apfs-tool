@@ -75,8 +75,10 @@ pub fn stream(file: &File) -> io::Result<u64> {
     Ok(id)
 }
 
-// macOS may tag even fresh Git checkouts with provenance. Accept only
-// identical system tags, and leave all other extended attributes alone.
+// macOS tags files with the provenance of the application that wrote them, and
+// tags a clone with the application that runs this tool, whatever its source
+// carries. The value says nothing about the file, so callers must not compare
+// it. Any other extended attribute makes the file ineligible (None).
 pub fn safe_attrs(file: &File) -> io::Result<Option<Vec<u8>>> {
     let name = c"com.apple.provenance";
     let mut names = [0u8; 64];

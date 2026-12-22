@@ -504,6 +504,8 @@ struct Report<'a> {
     groups: Vec<Vec<Entry<'a>>>,
     // Inventory files the analysis had to leave out.
     invalid: HashSet<&'a Path>,
+    // Targets whose bytes an earlier member of their stream already counts.
+    uncounted: HashSet<&'a Path>,
 }
 
 fn workers() -> usize {
@@ -617,6 +619,41 @@ fn bucket(
     let mut buckets: Vec<_> = by_hash.into_values().filter(|v| v.len() > 1).collect();
     buckets.sort_by_key(|v| v[0]);
     buckets
+}
+
+// The seed and targets for one set of equal files in copies mode. The reference
+// (tree 0) can seed clones and is never a target. Another stream frees its data
+// only when every member moves, so it is taken whole or not at all, and counts
+// once: the members after the first are already credited as shared.
+fn copies_group(
+    entries: &[Entry<'_>],
+    streams: &HashMap<usize, &[usize]>,
+    usable: &[bool],
+    group: &[usize],
+    uncounted: &mut HashSet<usize>,
+) -> Option<Vec<usize>> {
+    let (rep, seed) = group
+        .iter()
+        .flat_map(|&rep| streams[&rep].iter().map(move |&i| (rep, i)))
+        .filter(|&(_, i)| usable[i])
+        .min_by_key(|&(rep, i)| {
+            let shared = streams[&rep].len() > 1;
+            (
+                entries[i].tree != 0,
+                !shared,
+                entries[i].tree,
+                entries[i].path,
+            )
+        })?;
+    let mut chosen = vec![seed];
+    for other in group.iter().filter(|&&other| other != rep) {
+        let members = streams[other];
+        if members.iter().all(|&i| usable[i] && entries[i].tree != 0) {
+            chosen.extend(members);
+            uncounted.extend(&members[1..]);
+        }
+    }
+    (chosen.len() > 1).then_some(chosen)
 }
 
 // Four global phases, each fanned out over a worker pool. Whatever depends on
@@ -761,15 +798,38 @@ fn analyze<'a>(
             shared[members[0]] = true;
         }
     }
+    let mut uncounted = HashSet::new();
     let mut finals: Vec<Vec<usize>> = Vec::new();
+    if trees == Trees::Copies {
+        let by_first: HashMap<usize, &[usize]> = streams
+            .iter()
+            .map(|(_, members)| (members[0], members.as_slice()))
+            .collect();
+        let members: Vec<usize> = duplicates
+            .iter()
+            .flat_map(|(_, group)| group.iter().flat_map(|i| by_first[i]).copied())
+            .collect();
+        let checked = parallel(members.len(), threads, |k| {
+            let entry = entries[members[k]];
+            tolerate(policy, entry.open().and_then(|f| ordinary(&f)))
+        })?;
+        let mut usable = vec![false; entries.len()];
+        for (&i, ok) in members.iter().zip(checked) {
+            usable[i] = ok == Some(true);
+            invalid[i] |= ok.is_none();
+        }
+        for (_, group) in std::mem::take(&mut duplicates) {
+            let group = copies_group(&entries, &by_first, &usable, &group, &mut uncounted);
+            finals.extend(group);
+        }
+    }
     for (_, mut group) in duplicates {
         // Prefer an already shared seed. Replacing just one member
         // of a second shared set cannot free that set's data.
         group.sort_by_key(|&i| (!shared[i], entries[i].tree, entries[i].path));
-        // A copies reference can seed clones. Its files are never targets.
         let mut first = true;
         group.retain(|&i| {
-            let keep = first || (!shared[i] && (trees != Trees::Copies || entries[i].tree != 0));
+            let keep = first || !shared[i];
             first = false;
             keep
         });
@@ -820,6 +880,7 @@ fn analyze<'a>(
         }
     }
     report.groups.sort_by_key(|g| g[0].path);
+    report.uncounted = uncounted.into_iter().map(|i| entries[i].path).collect();
     // Credits come from the streams as they stand at the end: for each stream
     // the valid members minus one, charged to the tree of each later member.
     for (size, members) in &streams {
@@ -1011,11 +1072,7 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
     apfs::clone_to(&source, &temp)?;
     let candidate = apfs::open(&temp)?;
     let new = candidate.metadata()?;
-    if new.uid() != old.uid()
-        || new.gid() != old.gid()
-        || !ordinary(&candidate)?
-        || apfs::safe_attrs(&candidate)? != apfs::safe_attrs(&original)?
-    {
+    if new.uid() != old.uid() || new.gid() != old.gid() || !ordinary(&candidate)? {
         fs::remove_file(temp)?;
         return Ok(false);
     }
@@ -1058,7 +1115,7 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
         return Err(err(Msg::PostExchangeVerificationFailed));
     }
     if !ordinary(&original)?
-        || apfs::safe_attrs(&original)? != apfs::safe_attrs(&candidate)?
+        || !ordinary(&candidate)?
         || Stamp::from(&fs::symlink_metadata(&temp)?) != Stamp::from(&displaced)
         || Stamp::from(&fs::symlink_metadata(victim.path)?) != Stamp::from(&installed)
     {
@@ -1272,7 +1329,9 @@ fn repository_pass(
     }
     for group in &report.groups {
         for entry in &group[1..] {
-            totals[entry.tree].potential += entry.stamp.size;
+            if !report.uncounted.contains(entry.path) {
+                totals[entry.tree].potential += entry.stamp.size;
+            }
         }
     }
     let omitted = inventory.omitted + report.invalid.len();
