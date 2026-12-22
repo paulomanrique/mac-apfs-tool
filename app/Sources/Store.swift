@@ -1046,11 +1046,12 @@ final class Store: ObservableObject {
             if gone, results.contains(where: { $0.value.error == nil && Self.inside(path, $0.key) }) { release(path) }
         }
         // A folder that is just a repository or worktree of one found in a folder
-        // around it adds nothing.
+        // around it adds nothing. One read only in part may just remember it.
         let redundant = folders.filter { folder in
             guard let own = findings[folder]?.repositories, own.count == 1, own[0].root == folder else { return false }
             return folders.contains { other in
                 other != folder && Self.inside(folder, other)
+                    && findings[other]?.error == nil && findings[other]?.skipped == false
                     && findings[other]?.repositories.contains { $0.common == own[0].common } == true
             }
         }
