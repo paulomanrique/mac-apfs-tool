@@ -252,6 +252,18 @@ messages! {
     FilesChangedDuringVerification =>
         "Files changed during post-exchange verification",
         "Os arquivos mudaram durante a verificação após a troca";
+    UnexpectedProcessInfo =>
+        "Unexpected process information from macOS",
+        "O macOS retornou informações inesperadas sobre os processos";
+    CannotCheckWriters { cause: String } =>
+        "Could not check for writers ({cause})",
+        "Não foi possível verificar se há processos com acesso de escrita ({cause})";
+    CannotSettleExchange =>
+        "A file changed or is still held for writing. Both versions were kept",
+        "Um arquivo mudou ou ainda está aberto para escrita. As duas versões foram mantidas";
+    ExchangeErrors { first: String, second: String } =>
+        "{first} An additional exchange failed. {second}",
+        "{first} Outra troca falhou. {second}";
     ExpectedDirectoryNotSymlink =>
         "Expected a directory, not a symlink",
         "Esperava um diretório, não um link simbólico";

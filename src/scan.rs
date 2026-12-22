@@ -1,4 +1,5 @@
 use crate::apfs::{self, Stamp};
+use crate::holders;
 use crate::msg::{Msg, err};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -1030,30 +1031,48 @@ fn same_metadata(a: &Metadata, b: &Metadata) -> bool {
         && a.st_flags() == b.st_flags()
 }
 
-fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool> {
+const BATCH_SIZE: usize = 1024;
+const BATCH_AGE: Duration = Duration::from_secs(5);
+
+struct Exchange<'a> {
+    path: &'a Path,
+    stage: &'a Path,
+    temp: PathBuf,
+    marker: PathBuf,
+    original: Stamp,
+    installed: Stamp,
+    swapped_at: Instant,
+}
+
+fn replace<'a>(
+    seed: Entry<'_>,
+    victim: Entry<'a>,
+    stage: &'a Path,
+    number: usize,
+) -> io::Result<Option<Exchange<'a>>> {
     let source = seed.open()?;
     let original = victim.open()?;
     if !ordinary(&source)?
         || !ordinary(&original)?
         || apfs::stream(&source)? == apfs::stream(&original)?
     {
-        return Ok(false);
+        return Ok(None);
     }
     for file in [&source, &original] {
         match file.try_lock() {
             Ok(()) => (),
-            Err(fs::TryLockError::WouldBlock) => return Ok(false),
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
             Err(fs::TryLockError::Error(e)) => return Err(e),
         }
     }
     let old = original.metadata()?;
-    let temp = stage.join("exchange");
+    let temp = stage.join(format!("exchange-{number}"));
     apfs::clone_to(&source, &temp)?;
     let candidate = apfs::open(&temp)?;
     let new = candidate.metadata()?;
     if new.uid() != old.uid() || new.gid() != old.gid() || !ordinary(&candidate)? {
         fs::remove_file(temp)?;
-        return Ok(false);
+        return Ok(None);
     }
     candidate.set_permissions(old.permissions())?;
     candidate.set_times(
@@ -1070,17 +1089,18 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
     apfs::barrier(&candidate)?;
     // Record the affected name before exchange. A stopped run never reuses
     // this directory, so an operator can identify either version of the file.
-    let marker = stage.join("target");
+    let marker = stage.join(format!("target-{number}"));
     let mut record = File::create_new(&marker)?;
     record.write_all(victim.path.as_os_str().as_bytes())?;
     apfs::barrier(&record)?;
-    // The names `exchange` and `target` must be findable after a crash too.
+    // Both numbered names must be findable after a crash too.
     apfs::barrier_dir(stage)?;
     victim.validate(&original)?;
     if Stamp::from(&fs::symlink_metadata(victim.path)?) != victim.stamp {
         return Err(err(Msg::TargetChangedBeforeExchange));
     }
     apfs::swap(&temp, victim.path)?;
+    let swapped_at = Instant::now();
     // A competing rename could have displaced a different object. Preserve
     // both names on ANY uncertainty after the atomic exchange.
     let displaced = fs::symlink_metadata(&temp)?;
@@ -1100,9 +1120,150 @@ fn replace(seed: Entry<'_>, victim: Entry<'_>, stage: &Path) -> io::Result<bool>
     {
         return Err(err(Msg::FilesChangedDuringVerification));
     }
-    fs::remove_file(temp)?;
-    fs::remove_file(marker)?;
-    Ok(true)
+    Ok(Some(Exchange {
+        path: victim.path,
+        stage,
+        temp,
+        marker,
+        original: Stamp::from(&displaced),
+        installed: Stamp::from(&installed),
+        swapped_at,
+    }))
+}
+
+fn identity(stamp: Stamp) -> (u64, u64) {
+    (stamp.dev, stamp.ino)
+}
+
+impl Exchange<'_> {
+    fn stopped(&self, cause: io::Error) -> io::Error {
+        stopped_at(cause, self.path, self.stage)
+    }
+
+    fn discard_displaced(&self) -> io::Result<()> {
+        fs::remove_file(&self.temp)?;
+        fs::remove_file(&self.marker)
+    }
+
+    fn undo(&self) -> io::Result<(Stamp, blake3::Hash)> {
+        let before = fs::symlink_metadata(self.path)?;
+        if Stamp::from(&before) != self.installed {
+            return Err(err(Msg::CannotSettleExchange));
+        }
+        let clone = Entry {
+            path: self.path,
+            stamp: self.installed,
+            tree: 0,
+        };
+        let digest = clone.hash(u64::MAX, None)?;
+        if Stamp::from(&fs::symlink_metadata(self.path)?) != self.installed
+            || identity(Stamp::from(&fs::symlink_metadata(&self.temp)?)) != identity(self.original)
+        {
+            return Err(err(Msg::CannotSettleExchange));
+        }
+        apfs::swap(&self.temp, self.path)?;
+        let after = fs::symlink_metadata(&self.temp)?;
+        let stamp = Stamp::from(&after);
+        // APFS updates ctime during a swap. Check the remaining metadata
+        // now and compare the bytes after the second writer query.
+        if identity(stamp) != identity(self.installed)
+            || identity(Stamp::from(&fs::symlink_metadata(self.path)?)) != identity(self.original)
+            || !same_metadata(&before, &after)
+            || !ordinary(&apfs::open(&self.temp)?)?
+        {
+            return Err(err(Msg::CannotSettleExchange));
+        }
+        Ok((stamp, digest))
+    }
+}
+
+fn stopped_at(cause: io::Error, path: &Path, stage: &Path) -> io::Error {
+    err(Msg::StoppedAt {
+        cause: cause.to_string(),
+        path: path.to_owned(),
+        stage: stage.to_owned(),
+    })
+}
+
+fn settle_batch(
+    batch: &mut Vec<Exchange<'_>>,
+    query: impl Fn() -> io::Result<HashSet<(u64, u64)>>,
+    mut completed: impl FnMut(&Path),
+) -> io::Result<()> {
+    let Some(first) = batch.first() else {
+        return Ok(());
+    };
+    let check = |exchange: &Exchange<'_>| {
+        query().map_err(|e| {
+            exchange.stopped(err(Msg::CannotCheckWriters {
+                cause: e.to_string(),
+            }))
+        })
+    };
+    let (held, mut failure) = match check(first) {
+        Ok(held) => (Some(held), None),
+        Err(e) => (None, Some(e)),
+    };
+    let mut undone = Vec::new();
+    for exchange in batch.drain(..) {
+        let result = (|| {
+            let original = Stamp::from(&fs::symlink_metadata(&exchange.temp)?);
+            if identity(original) != identity(exchange.original) {
+                return Err(err(Msg::CannotSettleExchange));
+            }
+            if original == exchange.original
+                && held
+                    .as_ref()
+                    .is_some_and(|held| !held.contains(&identity(original)))
+            {
+                exchange.discard_displaced()?;
+                completed(exchange.path);
+                Ok(None)
+            } else {
+                exchange.undo().map(Some)
+            }
+        })();
+        match result {
+            Ok(Some(stamp)) => undone.push((exchange, stamp)),
+            Ok(None) => {}
+            Err(e) => {
+                failure.get_or_insert_with(|| exchange.stopped(e));
+            }
+        }
+    }
+    if let Some((exchange, _)) = undone.first() {
+        match check(exchange) {
+            Ok(clone_holders) if held.is_some() => {
+                for (exchange, (stamp, digest)) in undone {
+                    let result = (|| {
+                        if clone_holders.contains(&identity(stamp))
+                            || (Entry {
+                                path: &exchange.temp,
+                                stamp,
+                                tree: 0,
+                            })
+                            .hash(u64::MAX, None)?
+                                != digest
+                            || Stamp::from(&fs::symlink_metadata(&exchange.temp)?) != stamp
+                        {
+                            return Err(err(Msg::CannotSettleExchange));
+                        }
+                        exchange.discard_displaced()
+                    })();
+                    if let Err(e) = result {
+                        failure.get_or_insert_with(|| exchange.stopped(e));
+                    }
+                }
+            }
+            // An unknown first query is treated as a writer on every
+            // original, and leaves each restored pair for inspection.
+            Ok(_) => {}
+            Err(e) => {
+                failure.get_or_insert(e);
+            }
+        }
+    }
+    failure.map_or(Ok(()), Err)
 }
 
 pub(crate) const EXCHANGE: &str = ".mac-apfs-tool-exchange";
@@ -1158,6 +1319,24 @@ fn apply(
     verbose: bool,
     progress: Updates<'_>,
 ) -> io::Result<usize> {
+    apply_batches(
+        report,
+        stages,
+        verbose,
+        progress,
+        BATCH_SIZE,
+        holders::writable_files,
+    )
+}
+
+fn apply_batches(
+    report: Report<'_>,
+    stages: &[PathBuf],
+    verbose: bool,
+    progress: Updates<'_>,
+    batch_size: usize,
+    query: impl Fn() -> io::Result<HashSet<(u64, u64)>>,
+) -> io::Result<usize> {
     let targets = report.groups.iter().map(|g| g.len() - 1).sum();
     if let Some(tracker) = progress {
         {
@@ -1172,45 +1351,74 @@ fn apply(
         tracker.emit();
     }
     let mut created = vec![false; stages.len()];
+    let mut batch = Vec::<Exchange<'_>>::new();
+    let mut number = 0;
     let mut replaced = 0;
-    for group in report.groups {
-        for &victim in &group[1..] {
-            update(progress, "Replacing", victim.path, |_| {});
-            let stage = &stages[victim.tree];
-            if !created[victim.tree] {
-                fs::DirBuilder::new().mode(0o700).create(stage)?;
-                apfs::barrier_dir(stage)?;
-                if let Some(parent) = stage.parent() {
-                    apfs::barrier_dir(parent)?;
-                }
-                created[victim.tree] = true;
-            }
-            let changed = replace(group[0], victim, stage).map_err(|e| {
-                err(Msg::StoppedAt {
-                    cause: e.to_string(),
-                    path: victim.path.to_path_buf(),
-                    stage: stage.clone(),
-                })
-            })?;
-            if changed {
-                replaced += 1;
-                if verbose {
-                    println!("shared {:?}", victim.path);
-                }
-            }
+    let mut settle = |batch: &mut Vec<Exchange<'_>>| {
+        settle_batch(batch, &query, |path| {
+            replaced += 1;
             if let Some(tracker) = progress {
-                let mut p = tracker.lock();
-                p.reviewed += 1;
-                p.replaced = replaced;
-                p.done = p.reviewed;
+                tracker.lock().replaced = replaced;
+            }
+            if verbose {
+                println!("shared {path:?}");
+            }
+        })
+    };
+    let result = (|| -> io::Result<()> {
+        for group in report.groups {
+            for &victim in &group[1..] {
+                update(progress, "Replacing", victim.path, |_| {});
+                let stage = &stages[victim.tree];
+                let exchanged = (|| {
+                    if !created[victim.tree] {
+                        fs::DirBuilder::new().mode(0o700).create(stage)?;
+                        created[victim.tree] = true;
+                        apfs::barrier_dir(stage)?;
+                        if let Some(parent) = stage.parent() {
+                            apfs::barrier_dir(parent)?;
+                        }
+                    }
+                    number += 1;
+                    replace(group[0], victim, stage, number)
+                })()
+                .map_err(|e| stopped_at(e, victim.path, stage))?;
+                if let Some(exchange) = exchanged {
+                    batch.push(exchange);
+                }
+                if let Some(tracker) = progress {
+                    let mut p = tracker.lock();
+                    p.reviewed += 1;
+                    p.done = p.reviewed;
+                }
+                if batch.len() >= batch_size
+                    || batch
+                        .first()
+                        .is_some_and(|first| first.swapped_at.elapsed() >= BATCH_AGE)
+                {
+                    settle(&mut batch)?;
+                }
             }
         }
-    }
+        Ok(())
+    })();
+    let end = settle(&mut batch);
+    let mut result = match (result, end) {
+        (Err(first), Err(second)) => Err(err(Msg::ExchangeErrors {
+            first: first.to_string(),
+            second: second.to_string(),
+        })),
+        (first, second) => first.and(second),
+    };
     for (stage, used) in stages.iter().zip(created) {
-        if used {
-            fs::remove_dir(stage)?;
+        if used
+            && let Err(e) = fs::remove_dir(stage)
+            && result.is_ok()
+        {
+            result = Err(stopped_at(e, stage.parent().unwrap_or(stage), stage));
         }
     }
+    result?;
     Ok(replaced)
 }
 
@@ -1335,7 +1543,295 @@ fn repository_pass(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct ExchangeFixture(PathBuf);
+
+    impl ExchangeFixture {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "mac-apfs-exchange-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+            let dir = dir.canonicalize().unwrap();
+            for name in ["home", "data", "tree"] {
+                fs::create_dir(dir.join(name)).unwrap();
+            }
+            Self(dir)
+        }
+
+        fn entry(&self, name: &str) -> PathBuf {
+            let path = self.0.join("tree").join(name);
+            fs::write(&path, [b'a'; 4096]).unwrap();
+            path
+        }
+
+        fn stage(&self) -> PathBuf {
+            self.0.join("tree").join(EXCHANGE)
+        }
+    }
+
+    impl Drop for ExchangeFixture {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    fn entry(path: &Path) -> Entry<'_> {
+        Entry {
+            path,
+            stamp: Stamp::from(&fs::metadata(path).unwrap()),
+            tree: 0,
+        }
+    }
+
+    #[test]
+    fn exchange_holder_child() {
+        let Some(path) = std::env::var_os("MAC_APFS_TEST_HOLDER_FILE") else {
+            return;
+        };
+        let mode = std::env::var("MAC_APFS_TEST_HOLDER_MODE").unwrap();
+        let mut file = Some(
+            fs::OpenOptions::new()
+                .read(true)
+                .write(mode != "reader")
+                .open(path)
+                .unwrap(),
+        );
+        let mapping = if mode == "mapping" {
+            use std::os::fd::AsRawFd;
+            // SAFETY: the file is 4096 bytes and the mapping starts at offset zero.
+            let address = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    4096,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_SHARED,
+                    file.take().unwrap().as_raw_fd(),
+                    0,
+                )
+            };
+            assert_ne!(address, libc::MAP_FAILED);
+            Some(address)
+        } else {
+            None
+        };
+        println!("holder-ready");
+        io::stdout().flush().unwrap();
+        let mut command = [0];
+        if io::stdin().read_exact(&mut command).is_err() {
+            return;
+        }
+        if mode == "writer" {
+            file.as_mut().unwrap().write_all(b"b").unwrap();
+        }
+        if let Some(address) = mapping {
+            // SAFETY: the mapping is still live and writable.
+            unsafe {
+                address.cast::<u8>().write_volatile(b'b');
+                assert_eq!(libc::msync(address, 4096, libc::MS_SYNC), 0);
+                assert_eq!(libc::munmap(address, 4096), 0);
+            }
+        }
+    }
+
+    fn exchange_with_holder(mode: &str, expected_replaced: usize) {
+        let fixture = ExchangeFixture::new();
+        let (seed, target) = (fixture.entry("a"), fixture.entry("b"));
+        let original = entry(&target).stamp.ino;
+        let stage = fixture.stage();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "scan::tests::exchange_holder_child",
+                "--nocapture",
+            ])
+            .env("HOME", fixture.0.join("home"))
+            .env("MAC_APFS_TOOL_DATA_DIR", fixture.0.join("data"))
+            .env("MAC_APFS_TEST_HOLDER_FILE", &target)
+            .env("MAC_APFS_TEST_HOLDER_MODE", mode)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        loop {
+            let mut line = String::new();
+            assert_ne!(stdout.read_line(&mut line).unwrap(), 0, "holder exited");
+            if line.contains("holder-ready") {
+                break;
+            }
+        }
+        let calls = Cell::new(0);
+        let tracker = Tracker::new(Progress::default());
+        let count = apply_batches(
+            Report {
+                groups: vec![vec![entry(&seed), entry(&target)]],
+                ..Report::default()
+            },
+            std::slice::from_ref(&stage),
+            false,
+            Some(&tracker),
+            BATCH_SIZE,
+            || {
+                if calls.get() == 0 {
+                    assert_ne!(
+                        entry(&target).stamp.ino,
+                        original,
+                        "the initial swap happened"
+                    );
+                }
+                calls.set(calls.get() + 1);
+                holders::inspect([child.id() as libc::pid_t])
+            },
+        );
+        // Keep the holder live across both queries, then have it write
+        // through its original descriptor or mapping after settlement.
+        child.stdin.take().unwrap().write_all(b"w").unwrap();
+        assert!(child.wait().unwrap().success());
+        assert_eq!(count.unwrap(), expected_replaced);
+        assert_eq!(calls.get(), 2 - expected_replaced);
+        assert_eq!(tracker.lock().reviewed, 1);
+        assert_eq!(tracker.lock().replaced, expected_replaced);
+        assert!(!stage.exists());
+        let bytes = fs::read(&target).unwrap();
+        if expected_replaced == 0 {
+            assert_eq!(entry(&target).stamp.ino, original);
+            assert_eq!(bytes[0], b'b');
+            assert_eq!(&bytes[1..], &[b'a'; 4095]);
+        } else {
+            assert_ne!(entry(&target).stamp.ino, original);
+            assert_eq!(bytes, [b'a'; 4096]);
+        }
+    }
+
+    #[test]
+    fn restores_original_held_by_writable_descriptor() {
+        exchange_with_holder("writer", 0);
+    }
+
+    #[test]
+    fn restores_original_held_by_shared_mapping_without_descriptor() {
+        exchange_with_holder("mapping", 0);
+    }
+
+    #[test]
+    fn completes_exchange_with_read_only_descriptor() {
+        exchange_with_holder("reader", 1);
+    }
+
+    #[test]
+    fn settles_multiple_batches_and_removes_stage() {
+        let fixture = ExchangeFixture::new();
+        let paths: Vec<_> = (0..6).map(|i| fixture.entry(&i.to_string())).collect();
+        let stage = fixture.stage();
+        let calls = Cell::new(0);
+        let count = apply_batches(
+            Report {
+                groups: vec![paths.iter().map(|path| entry(path)).collect()],
+                ..Report::default()
+            },
+            std::slice::from_ref(&stage),
+            false,
+            None,
+            2,
+            || {
+                calls.set(calls.get() + 1);
+                Ok(HashSet::new())
+            },
+        )
+        .unwrap();
+        assert_eq!(calls.get(), 3);
+        assert_eq!(count, 5);
+        assert!(!stage.exists());
+    }
+
+    #[test]
+    fn keeps_both_versions_and_record_when_both_changed() {
+        let fixture = ExchangeFixture::new();
+        let (seed, target) = (fixture.entry("a"), fixture.entry("b"));
+        let stage = fixture.stage();
+        fs::DirBuilder::new().mode(0o700).create(&stage).unwrap();
+        let exchange = replace(entry(&seed), entry(&target), &stage, 1)
+            .unwrap()
+            .unwrap();
+        fs::write(&exchange.temp, b"edited original").unwrap();
+        fs::write(&target, b"edited clone").unwrap();
+        let mut batch = vec![exchange];
+        let failure =
+            settle_batch(&mut batch, || Ok(HashSet::new()), |_| panic!("counted")).unwrap_err();
+        let failure = crate::msg::english(&failure);
+        assert!(failure.contains(target.to_str().unwrap()), "{failure}");
+        assert!(failure.contains(stage.to_str().unwrap()), "{failure}");
+        assert_eq!(fs::read(&target).unwrap(), b"edited clone");
+        assert_eq!(
+            fs::read(stage.join("exchange-1")).unwrap(),
+            b"edited original"
+        );
+        assert_eq!(
+            fs::read(stage.join("target-1")).unwrap(),
+            target.as_os_str().as_bytes()
+        );
+    }
+
+    #[test]
+    fn keeps_displaced_clone_if_held_after_undo() {
+        let fixture = ExchangeFixture::new();
+        let (seed, target) = (fixture.entry("a"), fixture.entry("b"));
+        let stage = fixture.stage();
+        fs::DirBuilder::new().mode(0o700).create(&stage).unwrap();
+        let exchange = replace(entry(&seed), entry(&target), &stage, 1)
+            .unwrap()
+            .unwrap();
+        let original = identity(exchange.original);
+        let clone = identity(exchange.installed);
+        let calls = Cell::new(0);
+        let failure = settle_batch(
+            &mut vec![exchange],
+            || {
+                let held = if calls.get() == 0 { original } else { clone };
+                calls.set(calls.get() + 1);
+                Ok(HashSet::from([held]))
+            },
+            |_| panic!("counted"),
+        )
+        .unwrap_err();
+        assert!(crate::msg::english(&failure).contains(stage.to_str().unwrap()));
+        assert_eq!(calls.get(), 2);
+        assert_eq!(identity(entry(&target).stamp), original);
+        assert_eq!(identity(entry(&stage.join("exchange-1")).stamp), clone);
+        assert!(stage.join("target-1").exists());
+    }
+
+    #[test]
+    fn retains_the_pair_when_the_writer_query_is_unknown() {
+        let fixture = ExchangeFixture::new();
+        let (seed, target) = (fixture.entry("a"), fixture.entry("b"));
+        let original = identity(entry(&target).stamp);
+        let stage = fixture.stage();
+        let report = Report {
+            groups: vec![vec![entry(&seed), entry(&target)]],
+            ..Report::default()
+        };
+        let calls = Cell::new(0);
+        let failure = apply_batches(report, std::slice::from_ref(&stage), false, None, 1, || {
+            calls.set(calls.get() + 1);
+            Err(io::Error::from_raw_os_error(libc::ENOENT))
+        })
+        .unwrap_err();
+        let failure = crate::msg::english(&failure);
+        assert!(failure.contains(stage.to_str().unwrap()), "{failure}");
+        assert_eq!(calls.get(), 2);
+        assert_ne!(identity(entry(&stage.join("exchange-1")).stamp), original);
+        assert_eq!(identity(entry(&target).stamp), original);
+        assert!(stage.join("target-1").exists());
+    }
 
     #[test]
     fn only_changes_a_tree_can_explain_are_omittable() {

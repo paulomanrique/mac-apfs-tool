@@ -8,6 +8,8 @@ mod find;
 #[cfg(target_os = "macos")]
 mod global;
 #[cfg(target_os = "macos")]
+mod holders;
+#[cfg(target_os = "macos")]
 mod msg;
 #[cfg(target_os = "macos")]
 mod repo;

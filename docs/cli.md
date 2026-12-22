@@ -127,27 +127,29 @@ modification time and contents before installation. File identity, birth
 time and change time can change. Directory timestamps can change too.
 
 Each candidate is cloned under a private `.mac-apfs-tool-exchange` directory.
-A write barrier (`F_BARRIERFSYNC`) orders the clone, the `target` marker and
-the directory entries before an atomic name swap. A device that rejects
-barriers gets a full flush instead. The displaced file stays there until the
-command checks both identities, metadata and bytes again. A successful
-exchange removes the old copy. The batch has no global rollback.
+A write barrier (`F_BARRIERFSYNC`) makes the numbered `exchange-N` file and
+`target-N` path record durable before an atomic name swap. A device that
+rejects barriers gets a full flush instead. The command verifies both files
+after the swap and keeps the displaced original in the stage.
 
-A stopped run can leave this directory behind in one of these states:
+The command checks for writable descriptors and shared writable memory
+mappings after 1,024 swaps or about five seconds. It checks any remaining
+files at the end of the run. Processes belonging to other users, including
+root, cannot be inspected. A process can pass a descriptor to another
+process during the check. Keep all writers stopped.
+The command removes the old file only after checking for writers and
+verifying that the file stayed unchanged. If a writer still holds the old
+file or changed it, the command restores it when the installed clone is
+unchanged. Restored files are skipped in the replacement count. The command
+checks the displaced clone before removing it. If the check is inconclusive,
+the command keeps both versions and reports the target and stage paths.
 
-- `target` alone, possibly partial: stopped before the swap. The destination
-  is the untouched original.
-- `exchange` and `target`: stopped around the swap or during its
-  verification. `exchange` may be either version.
-- `target` alone after a completed exchange, or an empty directory: stopped
-  during cleanup.
-
-Inspect `target` (the raw destination path, when present), `exchange` and the
-named destination, comparing them with each other. Preserve both on uncertainty. After a
-power loss the last exchanges may be rolled back to their original files,
-which is safe; the reported count is not durable until the next scan. A
-subsequent run refuses to reuse that directory and stops if a legacy
-`.vdisk-exchange` directory is present.
+A stopped run can leave one or more numbered pairs, unpaired files, or an
+empty stage. Each `target-N` contains the raw destination path and can be
+partial if the run stopped before the swap. Compare the matching
+`exchange-N` and the named destination. Either version can be in the stage.
+Older runs used the unnumbered names `exchange` and `target`. A later run
+refuses to reuse a leftover stage, including a legacy `.vdisk-exchange`.
 
 ## Copies outside Git
 

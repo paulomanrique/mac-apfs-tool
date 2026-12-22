@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Stamp {
     pub(crate) dev: u64,
-    ino: u64,
+    pub(crate) ino: u64,
     pub(crate) size: u64,
     changed: (i64, i64),
     modified: (i64, i64),
@@ -252,7 +252,7 @@ pub fn swap(src: &Path, dst: &Path) -> io::Result<()> {
     let from = CString::new(src.as_os_str().as_bytes())?;
     let to = CString::new(dst.as_os_str().as_bytes())?;
     // SAFETY: both paths are live C strings. Preserve the old file under
-    // the private staging name until post-swap verification succeeds.
+    // the private staging name for post-swap verification and settlement.
     if unsafe {
         libc::renamex_np(
             from.as_ptr(),
