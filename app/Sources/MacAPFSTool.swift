@@ -16,6 +16,7 @@ struct MacAPFSTool: App {
                     while !Task.isCancelled {
                         do { try await Task.sleep(for: .seconds(4)) } catch { return }
                         await store.checkEvents()
+                        await store.shareDependencies()
                     }
                 }
         }

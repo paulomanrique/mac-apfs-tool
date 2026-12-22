@@ -28,14 +28,27 @@ struct CopyRow: View {
 struct CopyGroupView: View {
     @ObservedObject var store: Store
     let group: CopyGroup
+    // Dependency folders can come by the dozen: long groups start closed.
+    @LocalState private var expanded: Bool
+
+    init(store: Store, group: CopyGroup) {
+        self.store = store
+        self.group = group
+        _expanded = LocalState(initialValue: group.trees.count <= 6)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "square.on.square").font(.title3).foregroundStyle(Color.lilac.gradient)
-                Text(verbatim: group.name).font(.system(size: 16, weight: .bold)).lineLimit(1).truncationMode(.middle)
-                Text(verbatim: String(group.trees.count)).font(.caption).foregroundStyle(Color.muted)
-                    .padding(.horizontal, 7).padding(.vertical, 3).background(Color.white.opacity(0.08), in: Capsule())
+                Button { expanded.toggle() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right").frame(width: 12)
+                        Image(systemName: "square.on.square").font(.title3).foregroundStyle(Color.lilac.gradient)
+                        Text(verbatim: group.name).font(.system(size: 16, weight: .bold)).lineLimit(1).truncationMode(.middle)
+                        Text(verbatim: String(group.trees.count)).font(.caption).foregroundStyle(Color.muted)
+                            .padding(.horizontal, 7).padding(.vertical, 3).background(Color.white.opacity(0.08), in: Capsule())
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
                 Spacer(minLength: 0)
                 Text(bytes(group.totals.size)).foregroundStyle(Color.muted)
                 if store.activeCopies == group.id {
@@ -52,7 +65,9 @@ struct CopyGroupView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 42).padding(.bottom, 4)
             }
-            ForEach(group.trees) { copy in CopyRow(copy: copy, first: copy.id == group.trees.first?.id) }
+            if expanded {
+                ForEach(group.trees) { copy in CopyRow(copy: copy, first: copy.id == group.trees.first?.id) }
+            }
         }.padding(.vertical, 6).overlay(alignment: .top) { Color.line.frame(height: 1) }
     }
 }
@@ -76,7 +91,7 @@ struct CopiesSection: View {
                     Label("Choose folders…", systemImage: "folder.badge.plus")
                 }.buttonStyle(ActionStyle(primary: store.copyFolders.isEmpty))
             }.disabled(store.busy != nil)
-            Text("Whole copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder.")
+            Text("Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once.")
                 .font(.callout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
             ForEach(store.copyFolders, id: \.self) { folder in
                 HStack(spacing: 8) {
@@ -84,9 +99,18 @@ struct CopiesSection: View {
                     Text(verbatim: (folder as NSString).abbreviatingWithTildeInPath)
                         .font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle).help(folder)
                     Button { store.forgetCopyFolder(folder) } label: { Image(systemName: "minus.circle") }
-                        .buttonStyle(.plain).help("Stop looking for copies in this folder. Keeps your files.")
+                        .buttonStyle(.plain).help("Stop looking in this folder. Keeps your files.")
                         .disabled(store.busy != nil)
                 }.foregroundStyle(Color.muted)
+            }
+            if !store.copyFolders.isEmpty {
+                Toggle(isOn: Binding(get: { store.autoShare }, set: { store.setAutoShare($0) })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Share node_modules and vendor automatically")
+                        Text("While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically.")
+                            .font(.caption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.toggleStyle(.switch).tint(Color.aqua).padding(.vertical, 4)
             }
             ForEach(store.copyErrors.keys.sorted(), id: \.self) { path in
                 Label {
@@ -101,7 +125,7 @@ struct CopiesSection: View {
                     Text(bytes(potential)).bold().foregroundStyle(Color.amber)
                     Text("can be shared using APFS clones").foregroundStyle(Color.muted)
                 }.font(.system(size: 13))
-            } else if store.copiesChecked != nil && store.copies.isEmpty && store.copyErrors.isEmpty {
+            } else if store.searchedEveryFolder && store.copies.isEmpty && store.copyErrors.isEmpty {
                 Text("No copies with duplicate files found.").font(.callout).foregroundStyle(Color.muted)
             }
             VStack(spacing: 0) {

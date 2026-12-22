@@ -6,7 +6,7 @@ cargo build --locked --release
 export MACOSX_DEPLOYMENT_TARGET=14.0
 app=target/release/mac-apfs-tool.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" target/mac-apfs-tool.iconset
-swiftc -parse-as-library app/Sources/Store.swift app/Sources/Design.swift app/Tools/Icon.swift -o target/mac-apfs-tool-icon
+swiftc -parse-as-library app/Sources/Store.swift app/Sources/Watch.swift app/Sources/Design.swift app/Tools/Icon.swift -o target/mac-apfs-tool-icon
 target/mac-apfs-tool-icon
 iconutil -c icns target/mac-apfs-tool.iconset -o "$app/Contents/Resources/mac-apfs-tool.icns"
 cp app/Info.plist "$app/Contents/"

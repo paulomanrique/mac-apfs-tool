@@ -189,16 +189,26 @@ marked as seen quietly.
 
 ## Other duplicated files
 
-The overview also lists whole copies of a project that are not Git worktrees,
-such as a Mercurial checkout copied to another folder. **Choose folders…** adds
-folders to look in; adding a parent folder of repositories adds it here too.
-**Look for copies** runs `copies find` on each folder and `copies scan` on each
-group found, and shows the estimated savings per copy. The first folder of a
+The overview also lists copies of a project that are not Git worktrees, such as
+a Mercurial checkout copied to another folder, and `node_modules` or Composer
+`vendor` folders installed more than once. **Choose folders…** adds folders to
+look in; adding a parent folder of repositories adds it here too. **Look for
+copies** runs `copies find` and `copies deps` on each folder and `copies scan`
+on each group found, and shows the estimated savings per copy. Dependencies
+inside a copied project are measured with the project. Dependencies inside a
+Git worktree also count in that repository's totals. The first folder of a
 group is the reference and is never changed. **Deduplicate** asks for
 confirmation with every path listed. The minus button stops looking in a folder
 and changes nothing on disk. A folder that could not be read is reported, and
 cancelling a search keeps the previous results. See
 [copies outside Git](../docs/cli.md#copies-outside-git).
+
+**Share node_modules and vendor automatically** is off until you turn it on.
+While the app is open, it then follows the system's file events for the chosen
+folders and shares a new or updated dependency folder after 5 minutes without
+changes, with a copy already shared. It also looks when the app starts and
+every 30 minutes. There is no background service. Project copies are never
+shared without a confirmation.
 
 ## Languages
 

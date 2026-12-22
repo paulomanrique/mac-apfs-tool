@@ -31,7 +31,10 @@ compression and long-running services. Measure both latency and sharing.
   Count each extra full clone once. Report logical estimates and distinguish
   existing sharing from possible savings.
 - Keep scans read-only. Consolidation requires an explicit offline operation,
-  inactive directories and confirmation of every affected root. Never ask for
+  inactive directories and confirmation of every affected root. The one
+  exception is the visible, opt-in automatic sharing of quiet `node_modules`
+  and `vendor` folders inside folders the user chose, only while the app is
+  open (`app/Sources/Watch.swift`); never extend it to project files. Never ask for
   a backup: every exchange is verified before the old file goes.
   Preserve uncertain exchanges for inspection, including legacy staging
   directories. Advisory locks cannot protect an active writer.

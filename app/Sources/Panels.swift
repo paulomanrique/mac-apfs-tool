@@ -319,15 +319,15 @@ struct Setup: View {
 struct Confirmation: View {
     @ObservedObject var store: Store
     // The affected folders, listed whole, and what confirming runs.
-    private struct Item: Identifiable {
+    struct Item: Identifiable {
         let id, name: String
         let potential: Int64
         let omitted: Int
         let paths: [String]
     }
-    private let items: [Item]
+    let items: [Item]
     private let explanation: LocalizedStringKey
-    private let run: @MainActor () async -> Void
+    let run: @MainActor () async -> Void
     @LocalState private var accepted = false
 
     init(store: Store, repos: [Repo]) {

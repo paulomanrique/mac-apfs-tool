@@ -294,6 +294,7 @@ struct Smoke {
         precondition(defaults.stringArray(forKey: "repositories") == [root + "/atlas-web"])
         try await cancelChecks(root: root)
         try await copyChecks(tool: tool, environment: isolation)
+        try await dependencyChecks(tool: tool, environment: isolation)
         try await globalChecks(tool: tool)
         try await discoveryChecks()
         try await adoptionChecks()
@@ -767,6 +768,11 @@ struct Smoke {
         precondition(sessions.offers.map(\.paths) == [[fourth]] && sessions.visibleOffers.count == 1)
         sessions.panel = nil
         precondition(sessions.offers.map(\.paths) == [[fourth]] && sessions.visibleOffers.count == 1)
+        // Coverage by the global hook hides it at once, before any reconciliation.
+        sessions.repos[0].global = .covered
+        precondition(sessions.visibleOffers.isEmpty)
+        sessions.acceptOffer(sessions.offers[0])
+        precondition(sessions.panel == nil, "a covered repository opened a confirmation")
         // A failed scan (no measurements, no scan time) hides the offer without losing it.
         var failed = latest
         failed.trees = latest.trees.map { Tree(path: $0.path, branch: $0.branch, totals: nil) }
@@ -1234,14 +1240,22 @@ struct Smoke {
                  groups([[trees[1].path, trees[2].path]], skipped: 2))
         try file("shop", copiesJSON(trees, omitted: 1))
         try file("icons", copiesJSON([("/projects/icons-a", 0, 0), ("/projects/icons-b", 0, 0)]))
+        // Dependencies inside a copied project are left to the project's group.
+        try file("deps", "{\"groups\":[{\"kind\":\"vendor\",\"roots\":[{\"path\":\"/projects/shop/vendor\",\"changed\":1},{\"path\":\"/projects/api/vendor\",\"changed\":1}]}],\"skipped\":0}")
+        try file("partial", copiesJSON([("/projects/partial-a", 0, 0), ("/projects/partial-b", 0, 0)], omitted: 3))
+        try file("find-/partial".replacingOccurrences(of: "/", with: "_"),
+                 groups([["/projects/partial-a", "/projects/partial-b"]]))
+        try file("find-/empty".replacingOccurrences(of: "/", with: "_"), groups([]))
         try file("deduped", copiesJSON(done, replaced: 5))
         try script(fake, """
         cd '\(dir.path)'
         echo "$@" >> log
         case "$1 $2 $3" in
         "copies find "*) cat "find-$(echo "$3" | tr / _)" ;;
+        "copies deps "*) cat deps ;;
         "copies scan /projects/shop") test -e hang && { echo ready > hanging; exec sleep 60; }; cat shop ;;
         "copies scan /projects/icons-a") cat icons ;;
+        "copies scan /projects/partial-a") cat partial ;;
         "copies dedup --offline") test -e fail && { echo "error: stopped" >&2; exit 1; }; cat deduped ;;
         *) echo "error: unreadable copy" >&2; exit 1 ;;
         esac
@@ -1267,6 +1281,31 @@ struct Smoke {
         try render(Confirmation(store: store, copies: store.copies[0]), "copies-confirm", NSSize(width: 560, height: 520))
         store.repos = []
 
+        // The confirmation lists every folder of the group.
+        let confirmation = Confirmation(store: store, copies: store.copies[0])
+        precondition(confirmation.items.map(\.paths) == [trees.map(\.path)])
+
+        // The inner folder first: its part of the group must not hide the rest.
+        // A partial analysis without savings is shown, not called "no copies".
+        let suite2 = "mac-apfs-tool-copies-" + UUID().uuidString
+        let defaults2 = UserDefaults(suiteName: suite2)!
+        defer { defaults2.removePersistentDomain(forName: suite2) }
+        let reversed = Store(native: Native(tool: fake), defaults: defaults2)
+        await reversed.findCopies(adding: ["/empty"])
+        precondition(reversed.copies.isEmpty && reversed.searchedEveryFolder)
+        try file("hang", "")
+        let stopped = Task { @MainActor in await reversed.findCopies(adding: ["/projects/tickets", "/projects", "/partial"]) }
+        check(await waitFor { FileManager.default.fileExists(atPath: dir.appendingPathComponent("hanging").path) }, "the scan never started")
+        reversed.cancelRefresh()
+        await stopped.value
+        precondition(reversed.copiesChecked != nil && !reversed.searchedEveryFolder, "a folder never searched was called empty")
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("hang"))
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("hanging"))
+        await reversed.findCopies()
+        precondition(reversed.searchedEveryFolder)
+        precondition(reversed.copies.map(\.roots) == [trees.map(\.path), ["/projects/partial-a", "/projects/partial-b"]])
+        precondition(reversed.copies[1].omitted == 3)
+
         // Cancelled while measuring: the child is gone and the results stay.
         try file("hang", "")
         let checked = store.copiesChecked
@@ -1280,7 +1319,7 @@ struct Smoke {
         try FileManager.default.removeItem(at: dir.appendingPathComponent("hang"))
 
         // The consolidation names the scope and every folder, in order.
-        await store.deduplicateCopies(store.copies[0])
+        await confirmation.run()
         let last = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").last
         precondition(last == "copies dedup --offline s1 /projects/shop /projects/tickets/SHOP-101 /projects/tickets/SHOP-102")
         precondition(store.copies[0].totals.potential == 0 && store.copies[0].totals.shared == 1_540_000_000)
@@ -1315,6 +1354,88 @@ struct Smoke {
         precondition(live.copies[0].totals.potential == 0 && live.copies[0].totals.shared == 180_000)
     }
 
+    // Dependency folders shared without asking: which ones, when, and what is
+    // remembered. The rules first, then the real CLI on disposable folders.
+    @MainActor static func dependencyChecks(tool: URL, environment: [String: String]) async throws {
+        typealias Group = FoundDependencies.Group
+        func group(_ roots: [(String, Int)]) -> Group {
+            Group(kind: "vendor", roots: roots.map { .init(path: $0.0, changed: $0.1) })
+        }
+        let now = 10_000, all = group([("/a", 100), ("/b", 200), ("/c", now - 10)])
+        // The first time everything quiet is shared; one still changing waits.
+        precondition(DependencyPlan.roots(all, settled: [:], now: now) == ["/a", "/b"])
+        precondition(DependencyPlan.waiting([all], settled: [:], now: now))
+        // Later only what changed, against a copy already shared.
+        precondition(DependencyPlan.roots(all, settled: ["/b": 200], now: now) == ["/b", "/a"])
+        precondition(DependencyPlan.roots(all, settled: ["/a": 100, "/b": 200], now: now) == nil)
+        precondition(DependencyPlan.roots(all, settled: ["/a": 100, "/b": 200], now: now + 300) == ["/a", "/c"])
+        precondition(!DependencyPlan.waiting([all], settled: ["/a": 100, "/b": 200, "/c": now - 10], now: now))
+        // One quiet folder alone has nothing to share with.
+        precondition(DependencyPlan.roots(group([("/a", 100), ("/c", now)]), settled: [:], now: now) == nil)
+        precondition(FolderWatch.relevant("/p/web/node_modules/react/") && FolderWatch.relevant("/p/api/vendor"))
+        precondition(!FolderWatch.relevant("/p/web/src") && !FolderWatch.relevant("/p/web/node_modules/.mac-apfs-tool-exchange"))
+
+        let dir = try tempDir("mac-apfs-tool-deps-")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "mac-apfs-tool-deps-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func install(_ project: String) throws {
+            for i in 0..<9 {
+                let package = dir.appendingPathComponent("\(project)/node_modules/package\(i)")
+                try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+                try Data(repeating: UInt8(65 + i), count: 20_000).write(to: package.appendingPathComponent("index.js"))
+            }
+        }
+        let latency = FolderWatch.latency
+        FolderWatch.latency = 0.2
+        defer { FolderWatch.latency = latency }
+        try install("web")
+        try install("admin")
+        let store = Store(native: Native(tool: tool, environment: environment), defaults: defaults)
+        await store.findCopies(adding: [dir.path])
+        precondition(store.copyErrors.isEmpty, "\(store.copyErrors)")
+        precondition(store.copies.map { $0.trees.map(\.name).sorted() } == [["admin/node_modules", "web/node_modules"]])
+        precondition(store.copies[0].totals.potential == 180_000)
+        func potential() async -> Int64 {
+            await store.findCopies()
+            return store.copies.map(\.totals.potential).reduce(0, +)
+        }
+        // Off by default: nothing is touched.
+        let later = Date().addingTimeInterval(600)
+        await store.shareDependencies(now: later)
+        check(await potential() == 180_000, "shared without the user's consent")
+        store.setAutoShare(true)
+        // Installed a moment ago: it waits, and looks again soon.
+        await store.shareDependencies(now: Date())
+        check(await potential() == 180_000, "a folder that just changed was shared")
+        precondition(store.nextLook <= Date().addingTimeInterval(TimeInterval(DependencyPlan.quiet)))
+        await store.shareDependencies(now: later)
+        precondition(store.copyErrors.isEmpty, "\(store.copyErrors)")
+        precondition(store.lastActivity?.contains(bytes(180_000)) == true, "\(store.lastActivity ?? "nothing shared")")
+        check(await potential() == 0, "the dependencies were not shared")
+        // A third install is noticed by the system's events, then shared alone.
+        store.lastActivity = nil
+        await store.shareDependencies(now: later.addingTimeInterval(1800))
+        precondition(store.lastActivity == nil)
+        store.setAutoShare(false)
+        store.setAutoShare(true)
+        try install("site")
+        let before = store.nextLook
+        check(await waitFor(seconds: 25) { store.nextLook > before.addingTimeInterval(60) }, "the new install was not noticed")
+        await store.shareDependencies(now: later.addingTimeInterval(4000))
+        precondition(store.lastActivity?.contains(bytes(180_000)) == true, "\(store.lastActivity ?? "nothing shared") \(store.copyErrors)")
+        check(await potential() == 0, "the new install was not shared")
+        // The choice and what was shared survive a restart.
+        let again = Store(native: Native(tool: tool, environment: environment), defaults: defaults)
+        precondition(again.autoShare && again.copyFolders == store.copyFolders)
+        await again.shareDependencies(now: later.addingTimeInterval(4000))
+        precondition(again.lastActivity == nil && again.copyErrors.isEmpty)
+        again.setAutoShare(false)
+        store.setAutoShare(false)
+        precondition(store.nextLook == .distantFuture)
+    }
+
     static func invocations(_ log: URL) throws -> Int {
         try String(contentsOf: log, encoding: .utf8).split(separator: "\n").count
     }
@@ -1342,8 +1463,8 @@ struct Smoke {
     }
 
     // Polls on the main actor for up to 5 s, so a regression fails instead of hanging.
-    @MainActor static func waitFor(_ condition: @MainActor () -> Bool) async -> Bool {
-        for _ in 0..<500 {
+    @MainActor static func waitFor(seconds: Int = 5, _ condition: @MainActor () -> Bool) async -> Bool {
+        for _ in 0..<seconds * 100 {
             if condition() { return true }
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
