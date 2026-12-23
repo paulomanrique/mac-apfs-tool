@@ -10,6 +10,7 @@ swiftc -parse-as-library app/Sources/Store.swift app/Sources/Watch.swift app/Sou
 target/mac-apfs-tool-icon
 iconutil -c icns target/mac-apfs-tool.iconset -o "$app/Contents/Resources/mac-apfs-tool.icns"
 cp app/Info.plist "$app/Contents/"
+cp LICENSE THIRD-PARTY-NOTICES.txt "$app/Contents/Resources/"
 for lproj in app/Resources/*.lproj; do
     rm -rf "$app/Contents/Resources/$(basename "$lproj")"
     cp -R "$lproj" "$app/Contents/Resources/"

@@ -2,7 +2,7 @@
 name = "mac-apfs-tool"
 description = "Inspect and share duplicate files across Git worktrees on macOS using native APFS clones"
 version = "0.1.0"
-license = "Unlicense"
+license = "MIT"
 repository = "https://github.com/paulomanrique/mac-apfs-tool"
 edition = "2024"
 rust-version = "1.90"

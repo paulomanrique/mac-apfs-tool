@@ -11,7 +11,21 @@ No mounted volume, kernel extension or background service is required.
 and requires that nothing is writing to the worktrees. Read the
 [offline safeguards](docs/cli.md#consolidate-existing-copies-offline) first.
 
-## Build and open
+## Install
+
+Download the app from the
+[latest release](https://github.com/paulomanrique/mac-apfs-tool/releases/latest),
+unzip it and move it to Applications. It is signed and notarized, and needs
+macOS 14 or later on Apple silicon. The command-line tool is inside the app, at
+`mac-apfs-tool.app/Contents/MacOS/mac-apfs-tool`.
+
+The interface is in English and Brazilian Portuguese (Settings > Language).
+Add as many folders as you like in its Configuration. The app finds the Git
+repositories in them, with their registered worktrees even outside those
+folders, copies of projects outside Git and repeated dependencies. Independent
+clones of a remote are separate repositories.
+
+## Build from source
 
 Use macOS 14 or later with local APFS storage, Apple Command Line Tools,
 Git with `git hook run`, and Rust via rustup. The repository pins Rust 1.90.
@@ -26,10 +40,6 @@ open target/release/mac-apfs-tool.app
 
 The build produces a locally signed desktop app and a standalone CLI. See the
 [app guide](app/README.md#signed-release) to sign and notarize it.
-The interface is in English and Brazilian Portuguese (Settings > Language).
-Add as many folders as you like in its Configuration. The app finds the Git
-repositories in them, with their registered worktrees even outside those
-folders, copies of projects outside Git and repeated dependencies. Independent clones of a remote are separate repositories.
 
 ## Command line
 
@@ -80,4 +90,9 @@ The tests create disposable repositories.
 
 ## License
 
-[The Unlicense](LICENSE)
+[MIT](LICENSE). You can use, change and sell it, including in commercial
+products, as long as you keep the copyright and license notice. The app
+includes [third-party software](THIRD-PARTY-NOTICES.txt) under its own licenses.
+
+See [CONTRIBUTING](CONTRIBUTING.md) to help, and [SECURITY](SECURITY.md) to
+report a vulnerability.
