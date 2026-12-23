@@ -1,0 +1,104 @@
+# Pushing a tag such as v0.1.0 checks, signs, notarizes and publishes a release.
+# A manual run does the same without publishing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  version:
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag, the crate, the app and the changelog agree
+        run: |
+          version=$(plutil -extract CFBundleShortVersionString raw app/Info.plist)
+          grep -qxF "version = \"$version\"" Cargo.toml
+          grep -qE "^## ${version//./\\.}( |$)" CHANGELOG.md
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ]
+          fi
+
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: [version, check]
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Fetch and compile the dependencies before any credential is present.
+      - run: ./build.sh
+
+      - name: Import the certificate and the notary credentials
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          umask 077
+          keychain=$RUNNER_TEMP/release.keychain-db
+          p12=$RUNNER_TEMP/certificate.p12
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 5400 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf %s "$DEVELOPER_ID_P12" | base64 --decode > "$p12"
+          security import "$p12" -k "$keychain" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$p12"
+          # Apple's public intermediate, which completes the certificate chain.
+          curl -fsS --retry 3 -o "$RUNNER_TEMP/g2.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  $RUNNER_TEMP/g2.cer" | shasum -a 256 -c -
+          security import "$RUNNER_TEMP/g2.cer" -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
+          [ -n "$identity" ]
+          xcrun notarytool store-credentials release --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          {
+            echo "MAC_APFS_TOOL_SIGN_IDENTITY=$identity"
+            echo "MAC_APFS_TOOL_NOTARY_PROFILE=release"
+            echo "MAC_APFS_TOOL_NOTARY_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+
+      - run: ./release.sh
+
+      - name: Remove the credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/certificate.p12"
+
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          file=mac-apfs-tool-$version-$(uname -m).zip
+          mv target/mac-apfs-tool.zip "$file"
+          shasum -a 256 "$file" > "$file.sha256"
+          awk -v version="$version" '/^## / { on = ($2 == version); next } on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" "$file" "$file.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "mac-apfs-tool $version" --notes-file notes.md

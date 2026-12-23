@@ -13,7 +13,9 @@ rm -f "$zip"
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" target/mac-apfs-tool-upload.zip
 xcrun notarytool submit target/mac-apfs-tool-upload.zip \
-    --keychain-profile "$MAC_APFS_TOOL_NOTARY_PROFILE" --wait --timeout 30m
+    --keychain-profile "$MAC_APFS_TOOL_NOTARY_PROFILE" \
+    ${MAC_APFS_TOOL_NOTARY_KEYCHAIN:+--keychain "$MAC_APFS_TOOL_NOTARY_KEYCHAIN"} \
+    --wait --timeout 30m
 # Stapling fails when Apple did not accept the upload.
 xcrun stapler staple "$app"
 xcrun stapler validate "$app"
