@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%lld items could not be analyzed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%2$@ element ni bilo mogoče analizirati</string>
+			<key>two</key>
+			<string>%2$@ elementa ni bilo mogoče analizirati</string>
+			<key>few</key>
+			<string>%2$@ elemente ni bilo mogoče analizirati</string>
+			<key>other</key>
+			<string>%2$@ elementov ni bilo mogoče analizirati</string>
+		</dict>
+	</dict>
+	<key>New worktrees in %2$@: %3$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Nov worktree v %2$@: %3$@</string>
+			<key>two</key>
+			<string>Nova worktreeja v %2$@: %3$@</string>
+			<key>few</key>
+			<string>Novi worktreeji v %2$@: %3$@</string>
+			<key>other</key>
+			<string>Novih worktreejev v %2$@: %3$@</string>
+		</dict>
+	</dict>
+	<key>Share the new worktrees' files…</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Deli datoteke novega worktreeja…</string>
+			<key>two</key>
+			<string>Deli datoteke novih worktreejev…</string>
+			<key>few</key>
+			<string>Deli datoteke novih worktreejev…</string>
+			<key>other</key>
+			<string>Deli datoteke novih worktreejev…</string>
+		</dict>
+	</dict>
+	<key>%lld worktrees</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld worktree</string>
+			<key>two</key>
+			<string>%lld worktreeja</string>
+			<key>few</key>
+			<string>%lld worktreeji</string>
+			<key>other</key>
+			<string>%lld worktreejev</string>
+		</dict>
+	</dict>
+	<key>Reviewed %1$lld/%2$lld · %3$lld clones created</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Pregledanih %1$lld/%2$lld · %3$#@c@</string>
+		<key>c</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>ustvarjen %3$lld klon</string>
+			<key>two</key>
+			<string>ustvarjena %3$lld klona</string>
+			<key>few</key>
+			<string>ustvarjeni %3$lld kloni</string>
+			<key>other</key>
+			<string>ustvarjenih %3$lld klonov</string>
+		</dict>
+	</dict>
+	<key>%2$@ · %1$lld repositories failed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$@ · %1$#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>odpovedal %1$lld repozitorij</string>
+			<key>two</key>
+			<string>odpovedala %1$lld repozitorija</string>
+			<key>few</key>
+			<string>odpovedali %1$lld repozitoriji</string>
+			<key>other</key>
+			<string>odpovedalo %1$lld repozitorijev</string>
+		</dict>
+	</dict>
+	<key>%1$lld replacements confirmed. %2$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@r@. %2$@</string>
+		<key>r</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>potrjena %1$lld zamenjava</string>
+			<key>two</key>
+			<string>potrjeni %1$lld zamenjavi</string>
+			<key>few</key>
+			<string>potrjene %1$lld zamenjave</string>
+			<key>other</key>
+			<string>potrjenih %1$lld zamenjav</string>
+		</dict>
+	</dict>
+	<key>%lld files replaced</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>Ni zamenjanih datotek</string>
+			<key>one</key>
+			<string>Zamenjana %lld datoteka</string>
+			<key>two</key>
+			<string>Zamenjani %lld datoteki</string>
+			<key>few</key>
+			<string>Zamenjane %lld datoteke</string>
+			<key>other</key>
+			<string>Zamenjanih %lld datotek</string>
+		</dict>
+	</dict>
+	<key>%lld skipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@s@</string>
+		<key>s</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld preskočen</string>
+			<key>two</key>
+			<string>%lld preskočena</string>
+			<key>few</key>
+			<string>%lld preskočeni</string>
+			<key>other</key>
+			<string>%lld preskočenih</string>
+		</dict>
+	</dict>
+	<key>%lld repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld repozitorij</string>
+			<key>two</key>
+			<string>%lld repozitorija</string>
+			<key>few</key>
+			<string>%lld repozitoriji</string>
+			<key>other</key>
+			<string>%lld repozitorijev</string>
+		</dict>
+	</dict>
+	<key>%lld groups of copies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld skupina kopij</string>
+			<key>two</key>
+			<string>%lld skupini kopij</string>
+			<key>few</key>
+			<string>%lld skupine kopij</string>
+			<key>other</key>
+			<string>%lld skupin kopij</string>
+		</dict>
+	</dict>
+	<key>%lld groups of dependencies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld skupina odvisnosti</string>
+			<key>two</key>
+			<string>%lld skupini odvisnosti</string>
+			<key>few</key>
+			<string>%lld skupine odvisnosti</string>
+			<key>other</key>
+			<string>%lld skupin odvisnosti</string>
+		</dict>
+	</dict>
+	<key>%lld ignored repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld prezrt</string>
+			<key>two</key>
+			<string>%lld prezrta</string>
+			<key>few</key>
+			<string>%lld prezrti</string>
+			<key>other</key>
+			<string>%lld prezrtih</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

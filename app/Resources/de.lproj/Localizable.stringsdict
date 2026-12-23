@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%lld items could not be analyzed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%2$@ Element konnte nicht analysiert werden</string>
+			<key>other</key>
+			<string>%2$@ Elemente konnten nicht analysiert werden</string>
+		</dict>
+	</dict>
+	<key>New worktrees in %2$@: %3$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Neue Worktree in %2$@: %3$@</string>
+			<key>other</key>
+			<string>Neue Worktrees in %2$@: %3$@</string>
+		</dict>
+	</dict>
+	<key>Share the new worktrees' files…</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Dateien der neuen Worktree teilen…</string>
+			<key>other</key>
+			<string>Dateien der neuen Worktrees teilen…</string>
+		</dict>
+	</dict>
+	<key>%lld worktrees</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld Worktree</string>
+			<key>other</key>
+			<string>%lld Worktrees</string>
+		</dict>
+	</dict>
+	<key>Reviewed %1$lld/%2$lld · %3$lld clones created</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Reviewed %1$lld/%2$lld · %3$#@c@</string>
+		<key>c</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%3$lld Clone erstellt</string>
+			<key>other</key>
+			<string>%3$lld Clones erstellt</string>
+		</dict>
+	</dict>
+	<key>%2$@ · %1$lld repositories failed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$@ · %1$#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$lld Repository fehlgeschlagen</string>
+			<key>other</key>
+			<string>%1$lld Repositories fehlgeschlagen</string>
+		</dict>
+	</dict>
+	<key>%1$lld replacements confirmed. %2$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@r@. %2$@</string>
+		<key>r</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%1$lld Ersetzung bestätigt</string>
+			<key>other</key>
+			<string>%1$lld Ersetzungen bestätigt</string>
+		</dict>
+	</dict>
+	<key>%lld files replaced</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>Keine Dateien ersetzt</string>
+			<key>one</key>
+			<string>%lld Datei ersetzt</string>
+			<key>other</key>
+			<string>%lld Dateien ersetzt</string>
+		</dict>
+	</dict>
+	<key>%lld skipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@s@</string>
+		<key>s</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld übersprungen</string>
+			<key>other</key>
+			<string>%lld übersprungen</string>
+		</dict>
+	</dict>
+	<key>%lld repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld Repository</string>
+			<key>other</key>
+			<string>%lld Repositories</string>
+		</dict>
+	</dict>
+	<key>%lld groups of copies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld Gruppe von Kopien</string>
+			<key>other</key>
+			<string>%lld Gruppen von Kopien</string>
+		</dict>
+	</dict>
+	<key>%lld groups of dependencies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld Gruppe von Abhängigkeiten</string>
+			<key>other</key>
+			<string>%lld Gruppen von Abhängigkeiten</string>
+		</dict>
+	</dict>
+	<key>%lld ignored repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld ignoriertes Repository</string>
+			<key>other</key>
+			<string>%lld ignorierte Repositories</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

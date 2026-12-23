@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%lld items could not be analyzed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Abu %2$@ ba a iya nazarinsa ba</string>
+			<key>other</key>
+			<string>Abubuwa %2$@ ba a iya nazarinsu ba</string>
+		</dict>
+	</dict>
+	<key>New worktrees in %2$@: %3$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Sabuwar worktree a %2$@: %3$@</string>
+			<key>other</key>
+			<string>Sababbin worktree a %2$@: %3$@</string>
+		</dict>
+	</dict>
+	<key>Share the new worktrees' files…</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>Raba fayilolin sabuwar worktree…</string>
+			<key>other</key>
+			<string>Raba fayilolin sababbin worktree…</string>
+		</dict>
+	</dict>
+	<key>%lld worktrees</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>worktree %lld</string>
+			<key>other</key>
+			<string>worktree %lld</string>
+		</dict>
+	</dict>
+	<key>Reviewed %1$lld/%2$lld · %3$lld clones created</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>An duba %1$lld/%2$lld · %3$#@c@</string>
+		<key>c</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>an ƙirƙiri clone %3$lld</string>
+			<key>other</key>
+			<string>an ƙirƙiri clone %3$lld</string>
+		</dict>
+	</dict>
+	<key>%2$@ · %1$lld repositories failed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$@ · %1$#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>ma'ajiya %1$lld ta gaza</string>
+			<key>other</key>
+			<string>ma'ajiyoyi %1$lld sun gaza</string>
+		</dict>
+	</dict>
+	<key>%1$lld replacements confirmed. %2$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@r@. %2$@</string>
+		<key>r</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>an tabbatar da maye gurbinsu %1$lld</string>
+			<key>other</key>
+			<string>an tabbatar da maye gurbinsu %1$lld</string>
+		</dict>
+	</dict>
+	<key>%lld files replaced</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>Babu fayil ɗin da aka maye gurbinsa</string>
+			<key>one</key>
+			<string>an maye gurbin fayil %lld</string>
+			<key>other</key>
+			<string>an maye gurbin fayiloli %lld</string>
+		</dict>
+	</dict>
+	<key>%lld skipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@s@</string>
+		<key>s</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>an tsallake %lld</string>
+			<key>other</key>
+			<string>an tsallake %lld</string>
+		</dict>
+	</dict>
+	<key>%lld repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>ma'ajiya %lld</string>
+			<key>other</key>
+			<string>ma'ajiyoyi %lld</string>
+		</dict>
+	</dict>
+	<key>%lld groups of copies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>rukuni %lld na kwafi</string>
+			<key>other</key>
+			<string>rukunoni %lld na kwafi</string>
+		</dict>
+	</dict>
+	<key>%lld groups of dependencies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>rukuni %lld na dogaro</string>
+			<key>other</key>
+			<string>rukunoni %lld na dogaro</string>
+		</dict>
+	</dict>
+	<key>%lld ignored repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>an yi watsi da %lld</string>
+			<key>other</key>
+			<string>an yi watsi da %lld</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

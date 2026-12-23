@@ -2,19 +2,41 @@ import AppKit
 import SwiftUI
 
 // The language the app shows. "System default" follows the macOS language list;
-// the other two pin the app's own `AppleLanguages`, which the bundle reads at
+// a language pins the app's own `AppleLanguages`, which the bundle reads at
 // launch, so a change applies after a restart.
-enum LanguageChoice: String, CaseIterable, Identifiable {
-    case system, english, portuguese
-    var id: String { rawValue }
+enum LanguageChoice: Hashable {
+    case system
+    case language(String)
 
     // The `AppleLanguages` value; nil removes the key (follow the system).
     var languages: [String]? {
         switch self {
         case .system: nil
-        case .english: ["en"]
-        case .portuguese: ["pt-BR"]
+        case .language(let code): [code]
         }
+    }
+
+    // Every language the app has an .lproj folder for, by its own name.
+    static let available: [(code: String, name: String)] = Bundle.main.localizations
+        .filter { $0 != "Base" }
+        .map { ($0, name(of: $0)) }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+
+    // A language is named in itself, so its readers can find it in any list.
+    static func name(of code: String) -> String {
+        let locale = Locale(identifier: code)
+        let name = locale.localizedString(forIdentifier: code) ?? code
+        return name.prefix(1).uppercased(with: locale) + name.dropFirst()
+    }
+}
+
+extension View {
+    // Lays a window out in the direction of the language the app shows. SwiftUI
+    // alone keeps left to right when the Mac itself is in such a language.
+    func followsLanguageDirection() -> some View {
+        let code = Bundle.main.preferredLocalizations.first ?? "en"
+        let rightToLeft = Locale.Language(identifier: code).characterDirection == .rightToLeft
+        return environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 }
 
@@ -32,9 +54,13 @@ struct LanguageSetting {
         guard let first = (defaults.persistentDomain(forName: domain)?[Self.key] as? [String])?.first else {
             return .system
         }
-        if first == "en" || first.hasPrefix("en-") { return .english }
-        if first == "pt-BR" { return .portuguese }
-        return .system
+        // macOS adds the region when it writes the list: `en-US` is `en` here.
+        var code = first
+        while !LanguageChoice.available.contains(where: { $0.code == code }) {
+            guard let dash = code.lastIndex(of: "-") else { return .system }
+            code = String(code[..<dash])
+        }
+        return .language(code)
     }
 
     func apply(_ choice: LanguageChoice) {
@@ -112,8 +138,10 @@ struct LanguageSettings: View {
         Form {
             Picker("Language", selection: $language.choice) {
                 Text("System default").tag(LanguageChoice.system)
-                Text(verbatim: "English").tag(LanguageChoice.english)
-                Text(verbatim: "Português (Brasil)").tag(LanguageChoice.portuguese)
+                Divider()
+                ForEach(LanguageChoice.available, id: \.code) { language in
+                    Text(verbatim: language.name).tag(LanguageChoice.language(language.code))
+                }
             }
             if language.needsRestart {
                 VStack(alignment: .leading, spacing: 8) {

@@ -76,7 +76,7 @@ struct TreeRow: View {
                     p.move(to: CGPoint(x: 10, y: 13))
                     p.addQuadCurve(to: CGPoint(x: 20, y: 22), control: CGPoint(x: 10, y: 22))
                     c.stroke(p, with: .color(.muted.opacity(0.55)), lineWidth: 1.2)
-                }.frame(width: 21)
+                }.frame(width: 21).flipsForRightToLeftLayoutDirection(true)
             }
             Text(verbatim: tree.branch).font(.system(size: 13, design: .monospaced))
                 .lineLimit(1).truncationMode(.middle)
@@ -111,7 +111,7 @@ struct GroupView: View {
             HStack(spacing: 12) {
                 Button { expanded.toggle() } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right").frame(width: 12)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.forward").frame(width: 12)
                         Image(systemName: "folder.fill").font(.title2).foregroundStyle(Color.lilac.gradient)
                         Text(repo.name).font(.system(size: 16, weight: .bold)).lineLimit(1).truncationMode(.middle)
                         Text(verbatim: String(repo.trees.count)).font(.caption).foregroundStyle(Color.muted)

@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%lld items could not be analyzed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>Ni ellid dadansoddi dim eitem</string>
+			<key>one</key>
+			<string>Ni ellid dadansoddi un eitem</string>
+			<key>two</key>
+			<string>Ni ellid dadansoddi dwy eitem</string>
+			<key>few</key>
+			<string>Ni ellid dadansoddi %2$@ eitem</string>
+			<key>many</key>
+			<string>Ni ellid dadansoddi %2$@ eitem</string>
+			<key>other</key>
+			<string>Ni ellid dadansoddi %2$@ eitem</string>
+		</dict>
+	</dict>
+	<key>New worktrees in %2$@: %3$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>Dim worktrees newydd yn %2$@: %3$@</string>
+			<key>one</key>
+			<string>Worktree newydd yn %2$@: %3$@</string>
+			<key>two</key>
+			<string>Dwy worktree newydd yn %2$@: %3$@</string>
+			<key>few</key>
+			<string>Worktrees newydd yn %2$@: %3$@</string>
+			<key>many</key>
+			<string>Worktrees newydd yn %2$@: %3$@</string>
+			<key>other</key>
+			<string>Worktrees newydd yn %2$@: %3$@</string>
+		</dict>
+	</dict>
+	<key>Share the new worktrees' files…</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>Rhannu ffeiliau'r worktrees newydd…</string>
+			<key>one</key>
+			<string>Rhannu ffeiliau'r worktree newydd…</string>
+			<key>two</key>
+			<string>Rhannu ffeiliau'r ddwy worktree newydd…</string>
+			<key>few</key>
+			<string>Rhannu ffeiliau'r worktrees newydd…</string>
+			<key>many</key>
+			<string>Rhannu ffeiliau'r worktrees newydd…</string>
+			<key>other</key>
+			<string>Rhannu ffeiliau'r worktrees newydd…</string>
+		</dict>
+	</dict>
+	<key>%lld worktrees</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>dim worktrees</string>
+			<key>one</key>
+			<string>un worktree</string>
+			<key>two</key>
+			<string>dwy worktree</string>
+			<key>few</key>
+			<string>%lld worktree</string>
+			<key>many</key>
+			<string>%lld worktree</string>
+			<key>other</key>
+			<string>%lld worktree</string>
+		</dict>
+	</dict>
+	<key>Reviewed %1$lld/%2$lld · %3$lld clones created</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Adolygwyd %1$lld/%2$lld · %3$#@c@</string>
+		<key>c</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>dim clonau wedi'u creu</string>
+			<key>one</key>
+			<string>un clon wedi'i greu</string>
+			<key>two</key>
+			<string>dau glon wedi'u creu</string>
+			<key>few</key>
+			<string>%3$lld clon wedi'u creu</string>
+			<key>many</key>
+			<string>%3$lld clon wedi'u creu</string>
+			<key>other</key>
+			<string>%3$lld clon wedi'u creu</string>
+		</dict>
+	</dict>
+	<key>%2$@ · %1$lld repositories failed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%2$@ · %1$#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>methodd dim storfeydd</string>
+			<key>one</key>
+			<string>methodd un storfa</string>
+			<key>two</key>
+			<string>methodd dwy storfa</string>
+			<key>few</key>
+			<string>methodd %1$lld storfa</string>
+			<key>many</key>
+			<string>methodd %1$lld storfa</string>
+			<key>other</key>
+			<string>methodd %1$lld storfa</string>
+		</dict>
+	</dict>
+	<key>%1$lld replacements confirmed. %2$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@r@. %2$@</string>
+		<key>r</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>dim amnewidiadau wedi'u cadarnhau</string>
+			<key>one</key>
+			<string>un amnewidiad wedi'i gadarnhau</string>
+			<key>two</key>
+			<string>dau amnewidiad wedi'u cadarnhau</string>
+			<key>few</key>
+			<string>%1$lld amnewidiad wedi'u cadarnhau</string>
+			<key>many</key>
+			<string>%1$lld amnewidiad wedi'u cadarnhau</string>
+			<key>other</key>
+			<string>%1$lld amnewidiad wedi'u cadarnhau</string>
+		</dict>
+	</dict>
+	<key>%lld files replaced</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>Dim ffeiliau wedi'u hamnewid</string>
+			<key>one</key>
+			<string>un ffeil wedi'i hamnewid</string>
+			<key>two</key>
+			<string>dwy ffeil wedi'u hamnewid</string>
+			<key>few</key>
+			<string>%lld ffeil wedi'u hamnewid</string>
+			<key>many</key>
+			<string>%lld ffeil wedi'u hamnewid</string>
+			<key>other</key>
+			<string>%lld ffeil wedi'u hamnewid</string>
+		</dict>
+	</dict>
+	<key>%lld skipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@s@</string>
+		<key>s</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>dim wedi'u hepgor</string>
+			<key>one</key>
+			<string>un wedi'i hepgor</string>
+			<key>two</key>
+			<string>dau wedi'u hepgor</string>
+			<key>few</key>
+			<string>%lld wedi'u hepgor</string>
+			<key>many</key>
+			<string>%lld wedi'u hepgor</string>
+			<key>other</key>
+			<string>%lld wedi'u hepgor</string>
+		</dict>
+	</dict>
+	<key>%lld repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>dim storfeydd</string>
+			<key>one</key>
+			<string>un storfa</string>
+			<key>two</key>
+			<string>dwy storfa</string>
+			<key>few</key>
+			<string>%lld storfa</string>
+			<key>many</key>
+			<string>%lld storfa</string>
+			<key>other</key>
+			<string>%lld storfa</string>
+		</dict>
+	</dict>
+	<key>%lld groups of copies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>dim grwpiau copïau</string>
+			<key>one</key>
+			<string>un grŵp copïau</string>
+			<key>two</key>
+			<string>dau grŵp copïau</string>
+			<key>few</key>
+			<string>%lld grŵp copïau</string>
+			<key>many</key>
+			<string>%lld grŵp copïau</string>
+			<key>other</key>
+			<string>%lld grŵp copïau</string>
+		</dict>
+	</dict>
+	<key>%lld groups of dependencies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>dim grwpiau dibyniaethau</string>
+			<key>one</key>
+			<string>un grŵp dibyniaethau</string>
+			<key>two</key>
+			<string>dau grŵp dibyniaethau</string>
+			<key>few</key>
+			<string>%lld grŵp dibyniaethau</string>
+			<key>many</key>
+			<string>%lld grŵp dibyniaethau</string>
+			<key>other</key>
+			<string>%lld grŵp dibyniaethau</string>
+		</dict>
+	</dict>
+	<key>%lld ignored repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>dim wedi'u hanwybyddu</string>
+			<key>one</key>
+			<string>un wedi'i hanwybyddu</string>
+			<key>two</key>
+			<string>dau wedi'u hanwybyddu</string>
+			<key>few</key>
+			<string>%lld wedi'u hanwybyddu</string>
+			<key>many</key>
+			<string>%lld wedi'u hanwybyddu</string>
+			<key>other</key>
+			<string>%lld wedi'u hanwybyddu</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

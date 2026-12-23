@@ -42,7 +42,7 @@ struct CopyGroupView: View {
             HStack(spacing: 10) {
                 Button { expanded.toggle() } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right").frame(width: 12)
+                        Image(systemName: expanded ? "chevron.down" : "chevron.forward").frame(width: 12)
                         Image(systemName: "square.on.square").font(.title3).foregroundStyle(Color.lilac.gradient)
                         Text(verbatim: group.name).font(.system(size: 16, weight: .bold)).lineLimit(1).truncationMode(.middle)
                         Text(verbatim: String(group.trees.count)).font(.caption).foregroundStyle(Color.muted)

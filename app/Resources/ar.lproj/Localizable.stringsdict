@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>%lld items could not be analyzed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>لم يتم تحليل أي عنصر</string>
+			<key>one</key>
+			<string>تعذّر تحليل عنصر واحد</string>
+			<key>two</key>
+			<string>تعذّر تحليل عنصرين</string>
+			<key>few</key>
+			<string>تعذّر تحليل %2$@ عناصر</string>
+			<key>many</key>
+			<string>تعذّر تحليل %2$@ عنصرًا</string>
+			<key>other</key>
+			<string>تعذّر تحليل %2$@ عنصر</string>
+		</dict>
+	</dict>
+	<key>New worktrees in %2$@: %3$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>&#x200F;%1$#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>worktrees جديدة في %2$@: %3$@</string>
+			<key>one</key>
+			<string>worktree جديدة في %2$@: %3$@</string>
+			<key>two</key>
+			<string>worktrees جديدتان في %2$@: %3$@</string>
+			<key>few</key>
+			<string>worktrees جديدة في %2$@: %3$@</string>
+			<key>many</key>
+			<string>worktree جديدة في %2$@: %3$@</string>
+			<key>other</key>
+			<string>worktree جديدة في %2$@: %3$@</string>
+		</dict>
+	</dict>
+	<key>Share the new worktrees' files…</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>مشاركة ملفات worktrees الجديدة…</string>
+			<key>one</key>
+			<string>مشاركة ملفات worktree الجديدة…</string>
+			<key>two</key>
+			<string>مشاركة ملفات worktrees الجديدتين…</string>
+			<key>few</key>
+			<string>مشاركة ملفات worktrees الجديدة…</string>
+			<key>many</key>
+			<string>مشاركة ملفات worktrees الجديدة…</string>
+			<key>other</key>
+			<string>مشاركة ملفات worktrees الجديدة…</string>
+		</dict>
+	</dict>
+	<key>%lld worktrees</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>&#x200F;%#@w@</string>
+		<key>w</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld worktree</string>
+			<key>one</key>
+			<string>worktree واحدة</string>
+			<key>two</key>
+			<string>worktree اثنتان</string>
+			<key>few</key>
+			<string>%lld worktrees</string>
+			<key>many</key>
+			<string>%lld worktree</string>
+			<key>other</key>
+			<string>%lld worktree</string>
+		</dict>
+	</dict>
+	<key>Reviewed %1$lld/%2$lld · %3$lld clones created</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>تمت مراجعة %1$lld/%2$lld · %3$#@c@</string>
+		<key>c</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>تم إنشاء %3$lld clone</string>
+			<key>one</key>
+			<string>تم إنشاء clone واحد</string>
+			<key>two</key>
+			<string>تم إنشاء %3$lld clone</string>
+			<key>few</key>
+			<string>تم إنشاء %3$lld clones</string>
+			<key>many</key>
+			<string>تم إنشاء %3$lld clone</string>
+			<key>other</key>
+			<string>تم إنشاء %3$lld clone</string>
+		</dict>
+	</dict>
+	<key>%2$@ · %1$lld repositories failed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>&#x200F;%2$@ · %1$#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%1$lld مستودع فشل</string>
+			<key>one</key>
+			<string>فشل مستودع واحد</string>
+			<key>two</key>
+			<string>فشل مستودعان</string>
+			<key>few</key>
+			<string>فشل %1$lld مستودعات</string>
+			<key>many</key>
+			<string>فشل %1$lld مستودعًا</string>
+			<key>other</key>
+			<string>فشل %1$lld مستودع</string>
+		</dict>
+	</dict>
+	<key>%1$lld replacements confirmed. %2$@</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%1$#@r@. %2$@</string>
+		<key>r</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>تم تأكيد %1$lld استبدال</string>
+			<key>one</key>
+			<string>تم تأكيد استبدال واحد</string>
+			<key>two</key>
+			<string>تم تأكيد استبدالين</string>
+			<key>few</key>
+			<string>تم تأكيد %1$lld استبدالات</string>
+			<key>many</key>
+			<string>تم تأكيد %1$lld استبدالًا</string>
+			<key>other</key>
+			<string>تم تأكيد %1$lld استبدال</string>
+		</dict>
+	</dict>
+	<key>%lld files replaced</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@f@</string>
+		<key>f</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>لم يتم استبدال أي ملف</string>
+			<key>one</key>
+			<string>تم استبدال ملف واحد</string>
+			<key>two</key>
+			<string>تم استبدال ملفين</string>
+			<key>few</key>
+			<string>تم استبدال %lld ملفات</string>
+			<key>many</key>
+			<string>تم استبدال %lld ملفًا</string>
+			<key>other</key>
+			<string>تم استبدال %lld ملف</string>
+		</dict>
+	</dict>
+	<key>%lld skipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@s@</string>
+		<key>s</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>تم تخطي %lld</string>
+			<key>one</key>
+			<string>تم تخطي %lld</string>
+			<key>two</key>
+			<string>تم تخطي %lld</string>
+			<key>few</key>
+			<string>تم تخطي %lld</string>
+			<key>many</key>
+			<string>تم تخطي %lld</string>
+			<key>other</key>
+			<string>تم تخطي %lld</string>
+		</dict>
+	</dict>
+	<key>%lld repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>&#x200F;%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld مستودع</string>
+			<key>one</key>
+			<string>مستودع واحد</string>
+			<key>two</key>
+			<string>مستودعان</string>
+			<key>few</key>
+			<string>%lld مستودعات</string>
+			<key>many</key>
+			<string>%lld مستودعًا</string>
+			<key>other</key>
+			<string>%lld مستودع</string>
+		</dict>
+	</dict>
+	<key>%lld groups of copies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>&#x200F;%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld مجموعة من النسخ</string>
+			<key>one</key>
+			<string>مجموعة واحدة من النسخ</string>
+			<key>two</key>
+			<string>مجموعتان من النسخ</string>
+			<key>few</key>
+			<string>%lld مجموعات من النسخ</string>
+			<key>many</key>
+			<string>%lld مجموعة من النسخ</string>
+			<key>other</key>
+			<string>%lld مجموعة من النسخ</string>
+		</dict>
+	</dict>
+	<key>%lld groups of dependencies</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>&#x200F;%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>%lld مجموعة من التبعيات</string>
+			<key>one</key>
+			<string>مجموعة واحدة من التبعيات</string>
+			<key>two</key>
+			<string>مجموعتان من التبعيات</string>
+			<key>few</key>
+			<string>%lld مجموعات من التبعيات</string>
+			<key>many</key>
+			<string>%lld مجموعة من التبعيات</string>
+			<key>other</key>
+			<string>%lld مجموعة من التبعيات</string>
+		</dict>
+	</dict>
+	<key>%lld ignored repositories</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>&#x200F;%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>zero</key>
+			<string>لا مستودعات متجاهلة</string>
+			<key>one</key>
+			<string>مستودع واحد متجاهل</string>
+			<key>two</key>
+			<string>مستودعان متجاهلان</string>
+			<key>few</key>
+			<string>%lld مستودعات متجاهلة</string>
+			<key>many</key>
+			<string>%lld مستودعًا متجاهلًا</string>
+			<key>other</key>
+			<string>%lld مستودع متجاهل</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

@@ -40,6 +40,8 @@ struct ActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .semibold))
+            // The height is fixed: a long translation shrinks a little, never wraps.
+            .lineLimit(1).minimumScaleFactor(0.8)
             .foregroundStyle(primary ? Color.ink : Color.white)
             .padding(.horizontal, 13).frame(height: 35)
             .background(primary ? Color.aqua : Color.white.opacity(0.07), in: .rect(cornerRadius: 10))

@@ -1,10 +1,27 @@
 import SwiftUI
 
+extension String {
+    // In a right-to-left language macOS wraps each value of a localized text in
+    // invisible direction marks (U+2068, U+2069), and some texts start with
+    // U+200F; a test looks past them.
+    var plain: String { filter { !["\u{200F}", "\u{2068}", "\u{2069}"].contains($0) } }
+}
+
 @main
 struct Smoke {
     // The language this run was launched with (`-AppleLanguages`), as the bundle
     // resolved it from the .lproj folders next to the executable.
-    static var isPortuguese: Bool { Bundle.main.preferredLocalizations.first == "pt-BR" }
+    static let language = Bundle.main.preferredLocalizations.first ?? "en"
+
+    // A text this test knows in two languages, to prove that the run really shows
+    // its own; other languages answer with what the bundle has.
+    static func expected(_ text: String, english: String, portuguese: String) -> String {
+        switch language {
+        case "en": english
+        case "pt-BR": portuguese
+        default: text
+        }
+    }
 
     // The localized text of a key in this run's language, formatted the way the
     // app formats it. Assertions on app text go through it, never a fixed string.
@@ -13,7 +30,7 @@ struct Smoke {
     }
 
     @MainActor static func render<V: View>(_ view: V, _ name: String, _ size: NSSize) throws {
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+        let host = NSHostingView(rootView: view.followsLanguageDirection().environment(\.colorScheme, .dark))
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
@@ -21,7 +38,7 @@ struct Smoke {
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        let path = URL(fileURLWithPath: "target/mac-apfs-tool-\(name)-\(isPortuguese ? "pt" : "en").png")
+        let path = URL(fileURLWithPath: "target/mac-apfs-tool-\(name)-\(language).png")
         try bitmap.representation(using: .png, properties: [:])!.write(to: path)
     }
 
@@ -79,7 +96,7 @@ struct Smoke {
         let old = try decoder.decode(ScanProgress.self, from: Data(progressJSON("Hashing contents", done: nil, total: nil).utf8))
         precondition(old.done == 0 && old.total == 0 && old.fraction == nil)
         precondition(old.detail == tr("%@ reads started", grouped(37)))
-        precondition(old.detail == (isPortuguese ? "37 leituras iniciadas" : "37 reads started"))
+        precondition(old.detail == expected(old.detail, english: "37 reads started", portuguese: "37 leituras iniciadas"))
         let oldReplace = try decoder.decode(ScanProgress.self, from: Data(
             progressJSON("Replacing", done: nil, total: nil, pass: "prepare", targets: 4, reviewed: 1).utf8))
         precondition(oldReplace.fraction == 0.25)
@@ -133,11 +150,11 @@ struct Smoke {
         // The disabled card names the key the status reports, never a retired one.
         let named = try decoder.decode(GlobalHook.self, from: Data(hookJSON("disabled").utf8))
         precondition(named.name == "mac-apfs-tool-1a2b3c4d")
-        let namedText = GlobalHookCard.description(named) ?? ""
+        let namedText = (GlobalHookCard.description(named) ?? "").plain
         precondition(namedText.contains("hook.mac-apfs-tool-1a2b3c4d.enabled=false"), namedText)
         precondition(!namedText.contains("hook.mac-apfs-tool.enabled"))
         let anonymous = try decoder.decode(GlobalHook.self, from: Data(hookJSON("disabled", name: nil).utf8))
-        let anonymousText = GlobalHookCard.description(anonymous) ?? ""
+        let anonymousText = (GlobalHookCard.description(anonymous) ?? "").plain
         precondition(anonymous.name == nil && !anonymousText.isEmpty, anonymousText)
         precondition(!anonymousText.contains("hook.") && !anonymousText.contains("mac-apfs-tool"), anonymousText)
         precondition(GlobalHookCard.description(nil) == nil)
@@ -160,7 +177,7 @@ struct Smoke {
         _ = NSApplication.shared
         let launch = CommandLine.arguments
         guard let flag = launch.firstIndex(of: "-AppleLanguages"), flag + 1 < launch.count else {
-            preconditionFailure("run with -AppleLanguages '(en)' or '(pt-BR)'")
+            preconditionFailure("run with -AppleLanguages '(en)' or another language")
         }
         let requested = launch[flag + 1].trimmingCharacters(in: CharacterSet(charactersIn: "()"))
         precondition(Bundle.main.preferredLocalizations.first == requested,
@@ -309,10 +326,27 @@ struct Smoke {
 
     @MainActor static func languageChecks(tool: URL) async throws {
         // The run really is in the language it was launched with.
-        precondition(tr("Cancel") == (isPortuguese ? "Cancelar" : "Cancel"))
-        precondition(tr("%lld files replaced", 0) == (isPortuguese ? "Nenhum arquivo substituído" : "No files replaced"))
-        precondition(tr("%lld files replaced", 1) == (isPortuguese ? "1 arquivo substituído" : "1 file replaced"))
-        precondition(tr("%lld files replaced", 2) == (isPortuguese ? "2 arquivos substituídos" : "2 files replaced"))
+        precondition(tr("Cancel") == expected(tr("Cancel"), english: "Cancel", portuguese: "Cancelar"))
+        precondition(tr("%lld files replaced", 0) == expected(tr("%lld files replaced", 0), english: "No files replaced", portuguese: "Nenhum arquivo substituído"))
+        precondition(tr("%lld files replaced", 1) == expected(tr("%lld files replaced", 1), english: "1 file replaced", portuguese: "1 arquivo substituído"))
+        precondition(tr("%lld files replaced", 2) == expected(tr("%lld files replaced", 2), english: "2 files replaced", portuguese: "2 arquivos substituídos"))
+
+        // Every language has a name of its own, finds its plural forms and shows
+        // the number in them.
+        let codes = LanguageChoice.available.map(\.code)
+        precondition(codes.count > 1 && Set(codes).count == codes.count && codes.contains("en") && codes.contains("pt-BR"))
+        precondition(Set(LanguageChoice.available.map(\.name)).count == codes.count)
+        precondition(LanguageChoice.name(of: "en") == "English" && LanguageChoice.name(of: "pt-BR") == "Português (Brasil)")
+        for code in codes {
+            let bundle = Bundle(path: Bundle.main.path(forResource: code, ofType: "lproj")!)!
+            let key = "%lld repositories"
+            let format = bundle.localizedString(forKey: key, value: nil, table: nil)
+            for count in [0, 1, 2, 3, 5, 10, 11, 21, 100, 1_000_000] {
+                let text = String(format: format, locale: Locale(identifier: code), count)
+                precondition(!text.isEmpty && text != key && !text.contains("%"), "\(code), \(count): \(text)")
+                if count > 2 { precondition(text.contains(where: \.isNumber), "\(code), \(count): \(text)") }
+            }
+        }
 
         // The setting lives in the domain it is given, never the real preferences;
         // the launch argument does not leak into it.
@@ -322,12 +356,18 @@ struct Smoke {
         let setting = LanguageSetting(defaults: defaults, domain: suite)
         func stored() -> [String]? { defaults.persistentDomain(forName: suite)?["AppleLanguages"] as? [String] }
         precondition(setting.choice == .system && stored() == nil)
-        setting.apply(.portuguese)
-        precondition(stored() == ["pt-BR"] && setting.choice == .portuguese)
-        setting.apply(.english)
-        precondition(stored() == ["en"] && setting.choice == .english)
+        setting.apply(.language("pt-BR"))
+        precondition(stored() == ["pt-BR"] && setting.choice == .language("pt-BR"))
+        setting.apply(.language("en"))
+        precondition(stored() == ["en"] && setting.choice == .language("en"))
         setting.apply(.system)
         precondition(stored() == nil && setting.choice == .system)
+        // System Settings writes the region too, and may write a language the app lacks.
+        for (written, expected) in [("en-US", LanguageChoice.language("en")), ("pt-BR", .language("pt-BR")), ("xx-YY", .system)] {
+            defaults.set([written], forKey: LanguageSetting.key)
+            precondition(setting.choice == expected, written)
+        }
+        setting.apply(.system)
 
         // A choice other than the one the app launched with asks for a restart.
         let model = LanguageModel(setting: setting)
@@ -336,14 +376,14 @@ struct Smoke {
         defer { try? FileManager.default.removeItem(at: sandbox) }
         let store = Store(native: Native(tool: tool, environment: try isolated(sandbox)), defaults: defaults)
         try render(LanguageSettings(language: model, store: store), "settings", NSSize(width: 440, height: 130))
-        model.choice = .portuguese
+        model.choice = .language("pt-BR")
         precondition(model.needsRestart && stored() == ["pt-BR"])
         try render(LanguageSettings(language: model, store: store), "settings-restart", NSSize(width: 440, height: 190))
         model.choice = .system
         precondition(!model.needsRestart && stored() == nil)
         // A launch already in English or Portuguese reads its own saved choice.
-        setting.apply(.english)
-        precondition(LanguageModel(setting: setting).choice == .english && !LanguageModel(setting: setting).needsRestart)
+        setting.apply(.language("en"))
+        precondition(LanguageModel(setting: setting).choice == .language("en") && !LanguageModel(setting: setting).needsRestart)
         // The relaunch opens a second instance before the running one quits.
         precondition(Relaunch.configuration.createsNewApplicationInstance)
         // A failed launch keeps the app, frees it and says why; a good one quits,
@@ -369,12 +409,10 @@ struct Smoke {
         // The CLI always learns the language the app resolved; a test may override it.
         let fake = sandbox.appendingPathComponent("echo-language")
         try script(fake, #"printf '{"state":"missing","reasons":["%s"]}\n' "$MAC_APFS_TOOL_LANG""#)
-        let resolved = Bundle.main.preferredLocalizations.first
-        precondition(resolved == (isPortuguese ? "pt-BR" : "en"))
         let plain = try await Native(tool: fake).request(["x"], as: GlobalHook.self)
-        precondition(plain.reasons == [resolved!], "\(plain.reasons)")
+        precondition(plain.reasons == [language], "\(plain.reasons)")
         let isolation = try await Native(tool: fake, environment: try isolated(sandbox)).request(["x"], as: GlobalHook.self)
-        precondition(isolation.reasons == [resolved!], "\(isolation.reasons)")
+        precondition(isolation.reasons == [language], "\(isolation.reasons)")
         let pinned = try await Native(tool: fake, environment: ["MAC_APFS_TOOL_LANG": "pt-BR"]).request(["x"], as: GlobalHook.self)
         precondition(pinned.reasons == ["pt-BR"], "\(pinned.reasons)")
     }
@@ -1797,7 +1835,7 @@ struct Smoke {
         precondition(store.errors.isEmpty && store.result == nil)
         precondition(store.repos.map(\.totals.potential) == before && store.repos.allSatisfy { $0.measured })
         precondition(store.lastScan.count == 2 && store.lastScan.values.allSatisfy { $0 == stamp })
-        precondition(store.lastActivityCancelled && store.lastActivity?.hasPrefix(tr("Analysis canceled · %@ · %@", "atlas-web", "")) == true)
+        precondition(store.lastActivityCancelled && store.lastActivity?.plain.hasPrefix(tr("Analysis canceled · %@ · %@", "atlas-web", "").plain) == true)
         await store.checkEvents()
         let countAfter = try invocations(log)
         precondition(countAfter == 1)
@@ -1835,7 +1873,7 @@ struct Smoke {
         precondition(torn.store.errors.isEmpty && torn.store.result == nil)
         precondition(torn.store.repos.map(\.totals.potential) == before && torn.store.repos.allSatisfy { $0.measured })
         precondition(torn.store.lastScan.values.allSatisfy { $0 == stamp })
-        precondition(torn.store.lastActivityCancelled && torn.store.lastActivity?.hasPrefix(tr("Analysis canceled · %@ · %@", "atlas-web", "")) == true)
+        precondition(torn.store.lastActivityCancelled && torn.store.lastActivity?.plain.hasPrefix(tr("Analysis canceled · %@ · %@", "atlas-web", "").plain) == true)
         // Native.run itself reports ScanCancelled, never Failure, for a cancelled Task.
         let direct = Task { () -> Bool in
             do { _ = try await Native(tool: tool).run(["repo", "scan", "x"], cancel: CancelToken()); return false }

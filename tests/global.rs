@@ -2952,8 +2952,7 @@ fn a_failed_undo_of_install_is_part_of_its_error() {
     assert!(!e.root.join("gitconfig.lock").exists());
 }
 
-// The language comes only from MAC_APFS_TOOL_LANG: Portuguese for any value
-// that starts with `pt` in any case, English for everything else.
+// The language comes only from MAC_APFS_TOOL_LANG, English without it.
 #[test]
 fn a_hook_conflict_reason_is_portuguese_with_pt_br() {
     let mut e = Env::new();
@@ -3018,7 +3017,7 @@ fn a_repository_error_is_portuguese_with_pt_br() {
 }
 
 #[test]
-fn the_language_variable_is_read_by_prefix_and_anything_else_is_english() {
+fn the_language_variable_takes_codes_and_locales_and_anything_else_is_english() {
     let mut e = Env::new();
     let repo = e.repo("repo");
     let sub = repo.join("sub");
@@ -3032,7 +3031,7 @@ fn the_language_variable_is_read_by_prefix_and_anything_else_is_english() {
         ("PT", portuguese),
         ("Pt_br.UTF-8", portuguese),
         ("en", english),
-        ("fr", english),
+        ("xx", english),
         ("", english),
         ("xpt", english),
     ] {

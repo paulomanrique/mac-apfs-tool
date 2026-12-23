@@ -23,7 +23,7 @@ struct MacAPFSTool: App {
     @StateObject private var language = LanguageModel()
     var body: some Scene {
         Window("mac-apfs-tool", id: "mac-apfs-tool") {
-            Dashboard(store: store)
+            Dashboard(store: store).followsLanguageDirection()
                 .task {
                     delegate.store = store
                     let previous = UserDefaults.standard.persistentDomain(forName: "io.github.paulomanrique.grove")
@@ -39,7 +39,7 @@ struct MacAPFSTool: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1110, height: 740)
         .windowResizability(.contentMinSize)
-        Settings { LanguageSettings(language: language, store: store) }
+        Settings { LanguageSettings(language: language, store: store).followsLanguageDirection() }
     }
 }
 #endif

@@ -315,7 +315,7 @@ struct Setup: View {
                             if global {
                                 HStack {
                                     Label(coverage.label, systemImage: coverage.symbol)
-                                        .foregroundStyle(coverage.tint).lineLimit(1)
+                                        .foregroundStyle(coverage.tint).lineLimit(2)
                                     Spacer()
                                     // An exclusion the app registered can always be undone,
                                     // whatever the coverage says (partial, for one).
