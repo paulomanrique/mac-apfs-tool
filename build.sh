@@ -18,5 +18,14 @@ cp target/release/mac-apfs-tool target/mac-apfs-tool-native-next
 mv target/mac-apfs-tool-native-next "$app/Contents/MacOS/mac-apfs-tool"
 swiftc -parse-as-library -O app/Sources/*.swift -o target/mac-apfs-tool-next
 mv target/mac-apfs-tool-next "$app/Contents/MacOS/MacAPFSTool"
-codesign --force --sign - "$app"
+# Ad hoc by default. With an identity, sign what notarization requires: the
+# bundled CLI on its own, the hardened runtime and a secure timestamp.
+identity=${MAC_APFS_TOOL_SIGN_IDENTITY:--}
+if [ "$identity" = - ]; then
+    codesign --force --sign - "$app"
+else
+    codesign --force --options runtime --timestamp --sign "$identity" \
+        --identifier io.github.paulomanrique.mac-apfs-tool.cli "$app/Contents/MacOS/mac-apfs-tool"
+    codesign --force --options runtime --timestamp --sign "$identity" "$app"
+fi
 echo "open $app"

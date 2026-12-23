@@ -24,7 +24,8 @@ cd mac-apfs-tool
 open target/release/mac-apfs-tool.app
 ```
 
-The build produces a locally signed desktop app and a standalone CLI.
+The build produces a locally signed desktop app and a standalone CLI. See the
+[app guide](app/README.md#signed-release) to sign and notarize it.
 The interface is in English and Brazilian Portuguese (Settings > Language).
 Add as many folders as you like in its Configuration. The app finds the Git
 repositories in them, with their registered worktrees even outside those

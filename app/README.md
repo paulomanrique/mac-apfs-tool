@@ -12,6 +12,22 @@ open target/release/mac-apfs-tool.app
 The build produces an ad hoc signed app for the current machine. If you plan
 to move it out of the build directory, do that before installing hooks.
 
+### Signed release
+
+To run the app on other Macs, sign it with a Developer ID Application
+certificate and have Apple notarize it. Save the notary credentials once with
+`xcrun notarytool store-credentials PROFILE`, then run
+
+```sh
+MAC_APFS_TOOL_SIGN_IDENTITY="Developer ID Application: NAME (TEAM)" \
+MAC_APFS_TOOL_NOTARY_PROFILE=PROFILE ./release.sh
+```
+
+It uploads the built app to Apple, attaches the ticket and writes
+`target/mac-apfs-tool.zip`. The app runs on the processor architecture it was
+built on. `MAC_APFS_TOOL_SIGN_IDENTITY` alone also works with `./build.sh`, to
+sign without notarizing.
+
 ## First run
 
 1. Add as many folders as you like: a folder with all your projects, a single
