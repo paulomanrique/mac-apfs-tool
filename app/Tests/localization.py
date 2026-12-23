@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 resources = Path("app/Resources")
@@ -47,7 +48,7 @@ RIGHT_TO_LEFT = {"ar", "fa", "he", "ur"}
 SCRIPTS = {
     "am": {"ETHIOPIC"}, "ar": {"ARABIC"}, "bn": {"BENGALI"}, "el": {"GREEK"},
     "fa": {"ARABIC"}, "he": {"HEBREW"}, "hi": {"DEVANAGARI"},
-    "ja": {"CJK", "HIRAGANA", "KATAKANA", "KATAKANA-HIRAGANA"}, "ko": {"HANGUL"},
+    "ja": {"CJK", "IDEOGRAPHIC", "HIRAGANA", "KATAKANA", "KATAKANA-HIRAGANA"}, "ko": {"HANGUL"},
     "ru": {"CYRILLIC"}, "ur": {"ARABIC"}, "zh-Hans": {"CJK"}, "zh-Hant": {"CJK"},
 }
 SPEC = re.compile(r"%(?:(\d+)\$)?([-+ #0]*\d*(?:\.\d+)?(?:hh|h|ll|l|q|L|z|t|j)?[@dDiuUxXoOfeEgGcCsSpaAF]|#@\w+@|%)")
@@ -72,10 +73,19 @@ def specs(text, where):
     return sorted(found)
 
 
+def blank(text):
+    """Whether a text shows nothing: only spaces and invisible marks."""
+    return all(letter.isspace() or unicodedata.category(letter) == "Cf" for letter in text)
+
+
 def needs_mark(text):
-    """Whether a right-to-left text starts with a Latin word or a value. macOS
-    takes the direction of a line from its first letter, so such a text would
-    be laid out left to right unless it starts with the mark U+200F."""
+    """Whether a line of a right-to-left text starts with a Latin word or a
+    value. macOS takes the direction of a line from its first letter, so such a
+    line would be laid out left to right unless it starts with the mark U+200F."""
+    return any(map(line_needs_mark, text.splitlines()))
+
+
+def line_needs_mark(text):
     first = next((match for match in SPEC.finditer(text) if match[2] != "%"), None)
     before = text[:first.start()] if first else text
     if first and not any(unicodedata.bidirectional(letter) in ("L", "R", "AL") for letter in before):
@@ -121,7 +131,7 @@ def check(language, english, english_plurals):
         problems.append(f"{language}: {key!r} is both a string and a plural entry")
     for key in sorted(english.keys() & texts.keys()):
         where = f"{language}: {key!r}"
-        if not texts[key].strip():
+        if blank(texts[key]):
             problems.append(f"{where}: empty")
         if specs(texts[key], where) != specs(key, where):
             problems.append(f"{where}: the values differ from the key's")
@@ -155,13 +165,13 @@ def check_plural(language, key, english, entry):
         wanted = specs(forms(source)["other"], where)
         # What the English text for one item shows, every form shows: a form for
         # an exact number may only leave out the number itself.
-        least = set(specs(forms(source)["one"], where))
+        least = Counter(specs(forms(source)["one"], where))
         for form, text in texts.items():
             found = specs(text, f"{where} ({form})")
             exact = form in EXACT.get(language, {"zero"})
-            if not text.strip():
+            if blank(text):
                 problems.append(f"{where} ({form}): empty")
-            if found != wanted and not (exact and least <= set(found) <= set(wanted)):
+            if found != wanted and not (exact and not least - Counter(found) and not Counter(found) - Counter(wanted)):
                 problems.append(f"{where} ({form}): the values differ from the English ones")
 
 
@@ -222,8 +232,8 @@ for key, text in english.items():
 for language in languages:
     check(language, english, english_plurals)
     same_script(language, strings(language).items())
-    same_script(language, ((key, text) for key, entry in plurals(language).items()
-                           for value in entry.values() if isinstance(value, dict) for text in forms(value).values()))
+    same_script(language, ((key, text) for key, entry in plurals(language).items() for value in entry.values()
+                           for text in (forms(value).values() if isinstance(value, dict) else [value])))
     if language in messages:
         texts = json.loads(Path(f"src/messages/{language}.json").read_text(encoding="utf-8"))
         same_script(language, texts.items())

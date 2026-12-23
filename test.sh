@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 # and Arabic, which lays the window out from right to left.
 [ $# -gt 0 ] || set -- en pt-BR ar
 for language in "$@"; do
-  [ -d "app/Resources/$language.lproj" ] || { echo "test.sh: no app/Resources/$language.lproj" >&2; exit 2; }
+  case $language in */*) false ;; *) [ -d "app/Resources/$language.lproj" ] ;; esac || { echo "test.sh: no app/Resources/$language.lproj" >&2; exit 2; }
 done
 
 # The language files first: they are cheap to check, and a wrong one would make
