@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write THIRD-PARTY-NOTICES.txt with the license of every library in the binary.
+"""Write THIRD-PARTY-NOTICES.txt with the license of every crate in the binary.
 
 Run it after changing a dependency. CI fails when the file is out of date.
 """
@@ -31,5 +31,6 @@ for package in sorted(metadata["packages"], key=lambda p: (p["name"], p["version
     parts.append(f"{package['name']} {package['version']}\n{package['repository']}\n\n"
                  + text.read_text(encoding="utf-8").strip() + "\n")
 parts.append("Rust standard library\nhttps://github.com/rust-lang/rust\n\n"
-             + (root / "licenses/rust-MIT.txt").read_text(encoding="utf-8").strip() + "\n")
+             "Its notices come with the Rust toolchain. The app has them in\n"
+             "Contents/Resources/RUST-LIBRARY-NOTICES.html.\n")
 (root / "THIRD-PARTY-NOTICES.txt").write_text(("\n" + "=" * 78 + "\n\n").join(parts), encoding="utf-8")

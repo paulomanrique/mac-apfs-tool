@@ -427,8 +427,9 @@ struct Smoke {
     @discardableResult
     static func git(_ directory: String, _ arguments: [String], environment isolation: [String: String]) throws -> Int32 {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        process.arguments = ["-C", directory] + arguments
+        // The Git in PATH, the same one the tool runs.
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        process.arguments = ["git", "-C", directory] + arguments
         process.environment = gitEnvironment(isolation)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice

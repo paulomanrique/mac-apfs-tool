@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_call:
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -35,3 +39,10 @@ jobs:
       - run: ./build.sh
       - run: ./test.sh
       - run: codesign --verify --deep --strict target/release/mac-apfs-tool.app
+      - name: The app runs on the oldest macOS it declares
+        run: |
+          app=target/release/mac-apfs-tool.app/Contents
+          declared=$(plutil -extract LSMinimumSystemVersion raw "$app/Info.plist")
+          built=$(vtool -show-build "$app/MacOS/MacAPFSTool" | awk '$1 == "minos" { print $2 }')
+          echo "declared $declared, built for $built"
+          [ "$built" = "$declared" ]

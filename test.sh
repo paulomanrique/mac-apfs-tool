@@ -1,7 +1,6 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-export MACOSX_DEPLOYMENT_TARGET=14.0
 
 # The language resources first: they are cheap to check and a wrong one would
 # make the per-language runs below fail for a confusing reason.
@@ -131,7 +130,7 @@ if found:
 print("no accented literals in app/Sources")
 PY
 
-swiftc -parse-as-library -D MAC_APFS_TOOL_TEST app/Sources/*.swift app/Tests/Smoke.swift -o target/mac-apfs-tool-smoke
+swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library -D MAC_APFS_TOOL_TEST app/Sources/*.swift app/Tests/Smoke.swift -o target/mac-apfs-tool-smoke
 # The smoke binary is not a bundle: the language folders sit next to it, which
 # is where its main bundle looks for them.
 rm -rf target/en.lproj target/pt-BR.lproj

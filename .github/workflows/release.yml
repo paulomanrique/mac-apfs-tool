@@ -7,6 +7,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -33,8 +37,25 @@ jobs:
   check:
     uses: ./.github/workflows/ci.yml
 
+  # Compiles on a runner that never sees a credential.
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./build.sh
+      - run: tar -C target/release -cf app.tar mac-apfs-tool.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-app
+          path: app.tar
+          if-no-files-found: error
+          retention-days: 1
+
   release:
-    needs: [version, check]
+    needs: [version, check, build]
     runs-on: macos-26
     timeout-minutes: 60
     environment: release
@@ -45,8 +66,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # Fetch and compile the dependencies before any credential is present.
-      - run: ./build.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-app
+      - run: mkdir -p target/release && tar -C target/release -xf app.tar
 
       - name: Import the certificate and the notary credentials
         env:
@@ -56,6 +79,9 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
+          for name in DEVELOPER_ID_P12 DEVELOPER_ID_P12_PASSWORD APPLE_ID APPLE_APP_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || { echo "::error::$name is empty in the release environment"; exit 1; }
+          done
           umask 077
           keychain=$RUNNER_TEMP/release.keychain-db
           p12=$RUNNER_TEMP/certificate.p12
@@ -72,7 +98,7 @@ jobs:
           security import "$RUNNER_TEMP/g2.cer" -k "$keychain"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { id = $2 } END { print id }')
           [ -n "$identity" ]
           xcrun notarytool store-credentials release --keychain "$keychain" \
             --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
@@ -82,7 +108,7 @@ jobs:
             echo "MAC_APFS_TOOL_NOTARY_KEYCHAIN=$keychain"
           } >> "$GITHUB_ENV"
 
-      - run: ./release.sh
+      - run: ./release.sh --prebuilt
 
       - name: Remove the credentials
         if: always()
@@ -91,7 +117,7 @@ jobs:
           rm -f "$RUNNER_TEMP/certificate.p12"
 
       - name: Publish
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

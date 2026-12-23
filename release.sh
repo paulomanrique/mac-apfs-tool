@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build the app signed with a Developer ID, have Apple notarize it and attach
 # the ticket. The result is target/mac-apfs-tool.zip, ready to hand out.
+# With --prebuilt, sign the app already in target/release instead of building.
 set -eu
 cd "$(dirname "$0")"
 : "${MAC_APFS_TOOL_SIGN_IDENTITY:?set it to a Developer ID Application identity (security find-identity -v -p codesigning)}"
@@ -9,7 +10,7 @@ export MAC_APFS_TOOL_SIGN_IDENTITY
 app=target/release/mac-apfs-tool.app
 zip=target/mac-apfs-tool.zip
 rm -f "$zip"
-./build.sh
+if [ "${1-}" = --prebuilt ]; then ./sign.sh; else ./build.sh; fi
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" target/mac-apfs-tool-upload.zip
 xcrun notarytool submit target/mac-apfs-tool-upload.zip \
