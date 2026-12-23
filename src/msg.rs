@@ -45,7 +45,8 @@ impl Lang {
         let value = value.to_string_lossy().to_ascii_lowercase();
         let value = value.split(['.', '@']).next().unwrap_or_default();
         let value = value.replace('_', "-");
-        let mut parts = value.split('-');
+        // A single letter starts an extension (`-u-nu-latn`), not a region.
+        let mut parts = value.split('-').take_while(|part| part.len() != 1);
         let base = parts.next().unwrap_or_default();
         let has = |wanted: &[&str]| parts.clone().any(|part| wanted.contains(&part));
         let code = match base {
@@ -54,9 +55,11 @@ impl Lang {
             "zh" => "zh-Hans",
             "pt" if has(&["pt", "ao", "mz", "cv", "gw", "st", "tl"]) => "pt-PT",
             "pt" => "pt-BR",
-            // Spain, or no region at all; every other region is American.
+            // Spain, or no region at all; every other region is American. A region
+            // is two letters or three digits; a script has four letters.
             "es" if parts
                 .clone()
+                .filter(|part| part.len() == 2 || part.len() == 3)
                 .all(|part| matches!(part, "es" | "ea" | "ic" | "gq" | "ph")) =>
             {
                 "es"
@@ -511,6 +514,10 @@ mod tests {
             ("ca@valencia", "ca"),
             ("es_ES", "es"),
             ("es-MX", "es-419"),
+            ("es-Latn-ES", "es"),
+            ("es-ES-u-nu-latn", "es"),
+            ("es-Latn-MX", "es-419"),
+            ("es_419", "es-419"),
             ("zh", "zh-Hans"),
             ("zh_TW", "zh-Hant"),
             ("zh-Hant-HK", "zh-Hant"),

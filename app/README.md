@@ -329,8 +329,8 @@ with `-AppleLanguages`, with the `.lproj` folders copied next to the test
 executable in `target/`: English, Brazilian Portuguese and Arabic, or the
 languages named on the command line (`./test.sh de ja`). The renders end in the
 language code (`-pt-BR.png`), and each assertion on app text uses the localized
-string of that run. The plural forms of every language are tried with several
-numbers in each run. The test also covers the language
+string of that run. One text with a number is tried in every language with
+several numbers in each run, as a sample of the plural forms. The test also covers the language
 setting in a temporary preferences domain (never the real one), the restart's
 configuration (a new instance; nothing is relaunched) and that every CLI call
 carries `MAC_APFS_TOOL_LANG`. The one check of CLI wording (the note about a

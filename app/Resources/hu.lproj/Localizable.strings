@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ fájl · %@ mappa";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "A tároló megváltozott. Távolítsa el a mappát, majd adja hozzá újra.";
+"The repository changed. Remove the folder from the list and add it again." = "A tároló megváltozott. Távolítsa el a mappát a listáról, majd adja hozzá újra.";
 "No worktrees available." = "Nincs elérhető worktree.";
 "The process ended without a report (code %lld)." = "A folyamat jelentés nélkül ért véget (kód: %lld).";
 "The repository in the folder changed since Git registered it." = "A mappában lévő tároló megváltozott, amióta a Git nyilvántartásba vette.";
 "Couldn't read the repositories found: %@" = "Nem sikerült beolvasni a talált tárolókat: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Nem sikerült eltávolítani a talált tárolók közül (%@): %@";
-"Couldn't clear the repositories found: %@" = "Nem sikerült törölni a talált tárolók listáját: %@";
+"Couldn't clear the list of repositories found: %@" = "Nem sikerült törölni a talált tárolók listáját: %@";
 "Check the global hook status before changing it." = "Módosítás előtt ellenőrizze a globális hook állapotát.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ nem lett hozzáadva, és lekerült a listáról, mert a mappában lévő tároló megváltozott, amióta a Git nyilvántartásba vette.";
 "%@ was not added and left the list: the folder is not available." = "%@ nem lett hozzáadva, és lekerült a listáról, mert a mappa nem érhető el.";

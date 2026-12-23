@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ fitxategi · %@ karpeta";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Biltegia aldatu da. Kendu karpeta eta gehitu berriro.";
+"The repository changed. Remove the folder from the list and add it again." = "Biltegia aldatu da. Kendu karpeta zerrendatik eta gehitu berriro.";
 "No worktrees available." = "Ez dago worktree-rik erabilgarri.";
 "The process ended without a report (code %lld)." = "Prozesua txostenik gabe amaitu da (%lld kodea).";
 "The repository in the folder changed since Git registered it." = "Karpetako biltegia aldatu egin da Git-ek erregistratu zuenetik.";
 "Couldn't read the repositories found: %@" = "Ezin izan dira aurkitutako biltegiak irakurri: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Ezin izan da %@ aurkitutako biltegien zerrendatik kendu: %@";
-"Couldn't clear the repositories found: %@" = "Ezin izan da aurkitutako biltegien zerrenda garbitu: %@";
+"Couldn't clear the list of repositories found: %@" = "Ezin izan da aurkitutako biltegien zerrenda garbitu: %@";
 "Check the global hook status before changing it." = "Egiaztatu hook globalaren egoera aldatu aurretik.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ ez da gehitu eta zerrendatik kendu da: karpetako biltegia aldatu egin da Git-ek erregistratu zuenetik.";
 "%@ was not added and left the list: the folder is not available." = "%@ ez da gehitu eta zerrendatik kendu da: karpeta ez dago erabilgarri.";

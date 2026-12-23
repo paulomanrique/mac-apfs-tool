@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@টি ফাইল · %@টি ফোল্ডার";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "রিপোজিটরি বদলে গেছে। ফোল্ডারটি সরিয়ে আবার যোগ করুন।";
+"The repository changed. Remove the folder from the list and add it again." = "রিপোজিটরি বদলে গেছে। ফোল্ডারটি তালিকা থেকে সরিয়ে আবার যোগ করুন।";
 "No worktrees available." = "কোনো worktree পাওয়া যাচ্ছে না।";
 "The process ended without a report (code %lld)." = "রিপোর্ট ছাড়াই প্রক্রিয়া শেষ হয়েছে (কোড %lld)।";
 "The repository in the folder changed since Git registered it." = "Git নিবন্ধন করার পর থেকে ফোল্ডারটির রিপোজিটরি বদলে গেছে।";
 "Couldn't read the repositories found: %@" = "খুঁজে পাওয়া রিপোজিটরিগুলো পড়া যায়নি: %@";
 "Couldn't remove %@ from the repositories found: %@" = "খুঁজে পাওয়া রিপোজিটরির তালিকা থেকে %@ সরানো যায়নি: %@";
-"Couldn't clear the repositories found: %@" = "খুঁজে পাওয়া রিপোজিটরির তালিকা খালি করা যায়নি: %@";
+"Couldn't clear the list of repositories found: %@" = "খুঁজে পাওয়া রিপোজিটরির তালিকা খালি করা যায়নি: %@";
 "Check the global hook status before changing it." = "গ্লোবাল hook পরিবর্তনের আগে এর অবস্থা যাচাই করুন।";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ যোগ করা হয়নি এবং তালিকা থেকে সরানো হয়েছে। Git নিবন্ধন করার পর থেকে ফোল্ডারটির রিপোজিটরি বদলে গেছে।";
 "%@ was not added and left the list: the folder is not available." = "%@ যোগ করা হয়নি এবং তালিকা থেকে সরানো হয়েছে। ফোল্ডারটি পাওয়া যাচ্ছে না।";

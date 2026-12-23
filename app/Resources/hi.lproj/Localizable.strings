@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ फ़ाइलें · %@ फ़ोल्डर";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "रिपॉज़िटरी बदल गई है। फ़ोल्डर हटाकर दोबारा जोड़ें।";
+"The repository changed. Remove the folder from the list and add it again." = "रिपॉज़िटरी बदल गई है। फ़ोल्डर को सूची से हटाकर दोबारा जोड़ें।";
 "No worktrees available." = "कोई worktree उपलब्ध नहीं है।";
 "The process ended without a report (code %lld)." = "प्रक्रिया बिना रिपोर्ट के समाप्त हो गई (कोड %lld)।";
 "The repository in the folder changed since Git registered it." = "Git में रजिस्टर होने के बाद से फ़ोल्डर की रिपॉज़िटरी बदल गई है।";
 "Couldn't read the repositories found: %@" = "मिली हुई रिपॉज़िटरी पढ़ी नहीं जा सकीं: %@";
 "Couldn't remove %@ from the repositories found: %@" = "मिली हुई रिपॉज़िटरी की सूची से %@ को हटाया नहीं जा सका: %@";
-"Couldn't clear the repositories found: %@" = "मिली हुई रिपॉज़िटरी की सूची साफ़ नहीं की जा सकी: %@";
+"Couldn't clear the list of repositories found: %@" = "मिली हुई रिपॉज़िटरी की सूची साफ़ नहीं की जा सकी: %@";
 "Check the global hook status before changing it." = "ग्लोबल hook बदलने से पहले उसकी स्थिति जाँचें।";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ को जोड़ा नहीं गया और सूची से हटा दिया गया क्योंकि Git में रजिस्टर होने के बाद से फ़ोल्डर की रिपॉज़िटरी बदल गई है।";
 "%@ was not added and left the list: the folder is not available." = "%@ को जोड़ा नहीं गया और सूची से हटा दिया गया क्योंकि फ़ोल्डर उपलब्ध नहीं है।";

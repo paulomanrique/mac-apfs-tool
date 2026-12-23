@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "Failai: %@ · Aplankai: %@";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Saugykla pasikeitė. Pašalinkite aplanką ir pridėkite iš naujo.";
+"The repository changed. Remove the folder from the list and add it again." = "Saugykla pasikeitė. Pašalinkite aplanką iš sąrašo ir pridėkite iš naujo.";
 "No worktrees available." = "Nėra pasiekiamų „worktree“.";
 "The process ended without a report (code %lld)." = "Procesas baigėsi be ataskaitos (kodas %lld).";
 "The repository in the folder changed since Git registered it." = "Aplanke esanti saugykla pasikeitė nuo tada, kai ją užregistravo „Git“.";
 "Couldn't read the repositories found: %@" = "Nepavyko perskaityti rastų saugyklų: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Nepavyko pašalinti %@ iš rastų saugyklų sąrašo: %@";
-"Couldn't clear the repositories found: %@" = "Nepavyko išvalyti rastų saugyklų sąrašo: %@";
+"Couldn't clear the list of repositories found: %@" = "Nepavyko išvalyti rastų saugyklų sąrašo: %@";
 "Check the global hook status before changing it." = "Prieš keisdami visuotinį „hook“ scenarijų, patikrinkite jo būseną.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ nepridėta ir pašalinta iš sąrašo, nes aplanke esanti saugykla pasikeitė nuo tada, kai ją užregistravo „Git“.";
 "%@ was not added and left the list: the folder is not available." = "%@ nepridėta ir pašalinta iš sąrašo, nes aplankas nepasiekiamas.";

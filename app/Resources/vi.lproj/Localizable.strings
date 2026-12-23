@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ tệp · %@ thư mục";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Kho lưu trữ đã thay đổi. Hãy gỡ thư mục khỏi danh sách rồi thêm lại.";
+"The repository changed. Remove the folder from the list and add it again." = "Kho lưu trữ đã thay đổi. Hãy gỡ thư mục khỏi danh sách rồi thêm lại.";
 "No worktrees available." = "Không có worktree nào khả dụng.";
 "The process ended without a report (code %lld)." = "Tiến trình kết thúc mà không có báo cáo (mã %lld).";
 "The repository in the folder changed since Git registered it." = "Kho lưu trữ trong thư mục đã thay đổi kể từ khi Git ghi nhận.";
 "Couldn't read the repositories found: %@" = "Không thể đọc các kho lưu trữ tìm thấy: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Không thể gỡ %@ khỏi các kho lưu trữ tìm thấy: %@";
-"Couldn't clear the repositories found: %@" = "Không thể xóa danh sách kho lưu trữ tìm thấy: %@";
+"Couldn't clear the list of repositories found: %@" = "Không thể xóa danh sách kho lưu trữ tìm thấy: %@";
 "Check the global hook status before changing it." = "Hãy kiểm tra trạng thái của hook toàn cục trước khi thay đổi.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ không được thêm và đã rời khỏi danh sách: kho lưu trữ trong thư mục đã thay đổi kể từ khi Git ghi nhận.";
 "%@ was not added and left the list: the folder is not available." = "%@ không được thêm và đã rời khỏi danh sách: thư mục không khả dụng.";

@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "Faili: %@ · Mapes: %@";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Repozitorijs ir mainījies. Noņemiet mapi un pievienojiet to vēlreiz.";
+"The repository changed. Remove the folder from the list and add it again." = "Repozitorijs ir mainījies. Noņemiet mapi no saraksta un pievienojiet to vēlreiz.";
 "No worktrees available." = "Nav pieejams neviens worktree.";
 "The process ended without a report (code %lld)." = "Process beidzās bez pārskata (kods %lld).";
 "The repository in the folder changed since Git registered it." = "Kopš Git reģistrēja repozitoriju, tas šajā mapē ir mainījies.";
 "Couldn't read the repositories found: %@" = "Neizdevās nolasīt atrastos repozitorijus: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Neizdevās noņemt %@ no atrasto repozitoriju saraksta: %@";
-"Couldn't clear the repositories found: %@" = "Neizdevās notīrīt atrasto repozitoriju sarakstu: %@";
+"Couldn't clear the list of repositories found: %@" = "Neizdevās notīrīt atrasto repozitoriju sarakstu: %@";
 "Check the global hook status before changing it." = "Pirms globālā hook skripta mainīšanas pārbaudiet tā statusu.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ netika pievienots un tika noņemts no saraksta, jo mapē esošais repozitorijs kopš reģistrācijas sistēmā Git ir mainījies.";
 "%@ was not added and left the list: the folder is not available." = "%@ netika pievienots un tika noņemts no saraksta, jo mape nav pieejama.";

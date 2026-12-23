@@ -2,7 +2,7 @@
 "Canceling…" = "Inaghairi…";
 "Cancel" = "Ghairi";
 "Stop the analysis. Previous results are kept." = "Simamisha uchambuzi. Matokeo ya awali yatahifadhiwa.";
-"Candidates reviewed" = "Wateule waliokaguliwa";
+"Candidates reviewed" = "Vipengee vilivyokaguliwa";
 "Step progress" = "Maendeleo ya hatua";
 "Preparing replacements…" = "Inaandaa vibadala…";
 "Finding worktrees and checking the repository…" = "Inatafuta worktree na kukagua hazina…";
@@ -23,7 +23,7 @@
 "Show in Finder" = "Onyesha kwenye Finder";
 "Hooks active" = "Hook zinafanya kazi";
 "Hooks" = "Hook";
-"Deduplicating…" = "Inaondoa nakili rudufu…";
+"Deduplicating…" = "Inaondoa rudufu…";
 "Analyzing…" = "Inachambua…";
 "Deduplicate" = "Ondoa rudufu";
 "Partial analysis · %@" = "Uchambuzi wa sehemu · %@";
@@ -56,11 +56,11 @@
 "The hook is installed, but a Git setting with enabled=false keeps it off." = "Hook imesakinishwa, lakini mpangilio wa Git wenye enabled=false inaifanya ibaki imezimwa.";
 "A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Hook moja inashughulikia kila hazina. Zana yoyote inapotengeneza worktree, faili zake hushirikiwa kabla ya Git kumaliza, hivyo uundaji wake huchukua muda mrefu kidogo. Checkout na merge husasisha programu tu. Hazina ambazo bado hujaongeza zimeorodheshwa kwenye Mac hii tu.";
 "New worktrees share their files before Git finishes creating them. Checkouts and merges only refresh the app." = "Worktree mpya hushiriki faili zake kabla ya Git kumaliza kuziunda. Checkout na merge husasisha programu tu.";
-"The hook file doesn't match this app or was removed. Repair it to restore it." = "Faili la hook halilingani na programu hii au limeondolewa. Ikarabati ili kuirejesha.";
+"The hook file doesn't match this app or was removed. Repair it to restore it." = "Faili ya hook hailingani na programu hii au imeondolewa. Ikarabati ili kuirejesha.";
 "Requires Git with named hooks (2.54 or newer). Use the per-repository hooks below." = "Inahitaji Git yenye hook zenye majina (2.54 au mpya zaidi). Tumia hook za kila hazina zilizo hapa chini.";
 "Global Git hook" = "Hook ya jumla ya Git";
 "Writes an include.path line to" = "Huandika mstari wa include.path kwenye";
-"Turn on for all repositories" = "Washe kwa hazina zote";
+"Turn on for all repositories" = "Washa kwa hazina zote";
 "Remove" = "Ondoa";
 "Repair" = "Karabati";
 "Check" = "Kagua";
@@ -79,7 +79,7 @@
 "Check hooks" = "Kagua hook";
 "Remove hooks" = "Ondoa hook";
 "Install hooks" = "Sakinisha hook";
-"Show ignored again" = "Onyesha zilizopuuzwa tena";
+"Show ignored again" = "Onyesha tena zilizopuuzwa";
 "Back" = "Rudi";
 "Close" = "Funga";
 "Continue" = "Endelea";
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "Faili %@ · folda %@";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Hazina imebadilika. Ondoa folda na uiiongeze tena.";
+"The repository changed. Remove the folder from the list and add it again." = "Hazina imebadilika. Ondoa folda kwenye orodha na uiongeze tena.";
 "No worktrees available." = "Hakuna worktree zinazopatikana.";
 "The process ended without a report (code %lld)." = "Mchakato uliisha bila ripoti (msimbo %lld).";
-"The repository in the folder changed since Git registered it." = "hazina iliyoko kwenye folda imebadilika tangu Git ilipoisajili.";
+"The repository in the folder changed since Git registered it." = "Hazina iliyoko kwenye folda imebadilika tangu Git ilipoisajili.";
 "Couldn't read the repositories found: %@" = "Haikuweza kusoma hazina zilizopatikana: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Haikuweza kuondoa %@ kutoka kwa hazina zilizopatikana: %@";
-"Couldn't clear the repositories found: %@" = "Haikuweza kufuta hazina zilizopatikana: %@";
+"Couldn't clear the list of repositories found: %@" = "Haikuweza kufuta orodha ya hazina zilizopatikana: %@";
 "Check the global hook status before changing it." = "Kagua hali ya hook ya jumla kabla ya kuibadilisha.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ haikuongezwa na ikaondoka kwenye orodha: hazina iliyoko kwenye folda imebadilika tangu Git ilipoisajili.";
 "%@ was not added and left the list: the folder is not available." = "%@ haikuongezwa na ikaondoka kwenye orodha: folda haipatikani.";
@@ -162,8 +162,8 @@
 "Installing hooks for %@…" = "Inasakinisha hook za %@…";
 "Removing hooks from %@…" = "Inaondoa hook kutoka kwa %@…";
 "Checking hooks for %@…" = "Inakagua hook za %@…";
-"Deduplicating %@ · Repository %lld of %lld" = "Inaondoa rudufu za %@ · Hazina %lld kati ya %lld";
-"Deduplicating %@" = "Inaondoa rudufu za %@";
+"Deduplicating %@ · Repository %lld of %lld" = "Inaondoa rudufu katika %@ · Hazina %lld kati ya %lld";
+"Deduplicating %@" = "Inaondoa rudufu katika %@";
 "Analyzing %@ · Repository %lld of %lld" = "Inachambua %@ · Hazina %lld kati ya %lld";
 "Analyzing %@" = "Inachambua %@";
 
@@ -186,10 +186,10 @@
 /* Language settings */
 "Language" = "Lugha";
 "System default" = "Chaguo-msingi la mfumo";
-"The new language applies after the app restarts." = "Lugha mpya itatumika baada ya programu kuwanzishwa upya.";
+"The new language applies after the app restarts." = "Lugha mpya itatumika baada ya programu kuanzishwa upya.";
 "Restart now" = "Anzisha upya sasa";
 "Restarting…" = "Inaanzisha upya…";
-"Couldn't restart: %@" = "Haikuweza kuwanzisha upya: %@";
+"Couldn't restart: %@" = "Haikuweza kuanzisha upya: %@";
 
 /* Copies outside Git */
 "Other duplicated files" = "Faili nyingine rudufu";
@@ -219,16 +219,16 @@
 "Nothing found" = "Hakuna kilichopatikana";
 "Repositories found" = "Hazina zilizopatikana";
 "Analyze" = "Chambua";
-"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "Ongeza folda nyingi upendavyo. mac-apfs-tool hutazama ndani kwa hazina za Git zenye worktree zake, nakili za miradi na tegemezi zinazorudiwa.";
-"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "mac-apfs-tool hutazama katika folda hizi kwa hazina za Git zenye worktree zake, nakili za miradi na tegemezi zinazorudiwa.";
+"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "Ongeza folda nyingi upendavyo. mac-apfs-tool hutafuta ndani yake hazina za Git pamoja na worktree zake, nakili za miradi na tegemezi zinazorudiwa.";
+"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "mac-apfs-tool hutafuta katika folda hizi hazina za Git pamoja na worktree zake, nakili za miradi na tegemezi zinazorudiwa.";
 "Choose as many folders as you like. mac-apfs-tool finds the repositories and copies inside them." = "Chagua folda nyingi upendavyo. mac-apfs-tool hupata hazina na nakili zilizo ndani yake.";
-"Choose the folders to look in." = "Chagua folda za kutazama.";
+"Choose the folders to look in." = "Chagua folda za kutafutia.";
 "No Git repositories found in your folders." = "Hakuna hazina za Git zilizopatikana katika folda zako.";
-"Stop looking in this folder. Keeps your files and hooks." = "Acha kutazama katika folda hii. Faili na hook zako zitabaki.";
+"Stop looking in this folder. Keeps your files and hooks." = "Acha kutafuta katika folda hii. Faili na hook zako zitabaki.";
 "Ignore this repository. Keeps your files and hooks." = "Puuza hazina hii. Faili na hook zako zitabaki.";
 "Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place." = "Hook zilizopo na maalum huhifadhiwa. Kuondoa folda huacha faili zake na hook zilizosakinishwa mahali pake.";
 "Some items in this folder couldn't be read, so something may be missing." = "Baadhi ya vipengee katika folda hii havikuweza kusomwa, hivyo huenda kitu kinakosekana.";
 "Deduplication stopped. Look again to measure these folders." = "Uondoaji wa rudufu umesimama. Tafuta tena ili kupima folda hizi.";
-"Looking in %@…" = "Inatazama katika %@…";
+"Looking in %@…" = "Inatafuta katika %@…";
 "Search canceled · %@" = "Utafutaji umeghairiwa · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Kuongeza moja kutoka nje ya folda zako pia hushiriki node_modules na vendor yake kiotomatiki.";

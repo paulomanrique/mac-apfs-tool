@@ -326,6 +326,8 @@ struct Smoke {
 
     @MainActor static func languageChecks(tool: URL) async throws {
         // The run really is in the language it was launched with.
+        let requested = UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first
+        precondition(requested == language, "asked for \(requested ?? "nothing"), running in \(language)")
         precondition(tr("Cancel") == expected(tr("Cancel"), english: "Cancel", portuguese: "Cancelar"))
         precondition(tr("%lld files replaced", 0) == expected(tr("%lld files replaced", 0), english: "No files replaced", portuguese: "Nenhum arquivo substituído"))
         precondition(tr("%lld files replaced", 1) == expected(tr("%lld files replaced", 1), english: "1 file replaced", portuguese: "1 arquivo substituído"))
@@ -341,7 +343,7 @@ struct Smoke {
             let bundle = Bundle(path: Bundle.main.path(forResource: code, ofType: "lproj")!)!
             let key = "%lld repositories"
             let format = bundle.localizedString(forKey: key, value: nil, table: nil)
-            for count in [0, 1, 2, 3, 5, 10, 11, 21, 100, 1_000_000] {
+            for count in [0, 1, 2, 3, 5, 6, 10, 11, 21, 100, 1_000_000] {
                 let text = String(format: format, locale: Locale(identifier: code), count)
                 precondition(!text.isEmpty && text != key && !text.contains("%"), "\(code), \(count): \(text)")
                 if count > 2 { precondition(text.contains(where: \.isNumber), "\(code), \(count): \(text)") }
@@ -363,7 +365,9 @@ struct Smoke {
         setting.apply(.system)
         precondition(stored() == nil && setting.choice == .system)
         // System Settings writes the region too, and may write a language the app lacks.
-        for (written, expected) in [("en-US", LanguageChoice.language("en")), ("pt-BR", .language("pt-BR")), ("xx-YY", .system)] {
+        for (written, expected) in [("en-US", LanguageChoice.language("en")), ("pt-BR", .language("pt-BR")), ("pt-AO", .language("pt-PT")),
+                                    ("zh-TW", .language("zh-Hant")), ("nn-NO", .language("nb")), ("es-MX", .language("es-419")), ("es-ES", .language("es")),
+                                    ("xx-YY", .system)] {
             defaults.set([written], forKey: LanguageSetting.key)
             precondition(setting.choice == expected, written)
         }

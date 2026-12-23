@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ dosya · %@ klasör";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Depo değişti. Klasörü kaldırıp yeniden ekleyin.";
+"The repository changed. Remove the folder from the list and add it again." = "Depo değişti. Klasörü listeden kaldırıp yeniden ekleyin.";
 "No worktrees available." = "Kullanılabilir worktree yok.";
 "The process ended without a report (code %lld)." = "İşlem rapor olmadan sona erdi (kod %lld).";
 "The repository in the folder changed since Git registered it." = "Klasördeki depo, Git onu kaydettiğinden beri değişti.";
 "Couldn't read the repositories found: %@" = "Bulunan depolar okunamadı: %@";
 "Couldn't remove %@ from the repositories found: %@" = "%@, bulunan depolardan kaldırılamadı: %@";
-"Couldn't clear the repositories found: %@" = "Bulunan depolar temizlenemedi: %@";
+"Couldn't clear the list of repositories found: %@" = "Bulunan depoların listesi temizlenemedi: %@";
 "Check the global hook status before changing it." = "Değiştirmeden önce genel hook durumunu denetleyin.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ eklenmedi ve listeden çıkarıldı: klasördeki depo, Git onu kaydettiğinden beri değişti.";
 "%@ was not added and left the list: the folder is not available." = "%@ eklenmedi ve listeden çıkarıldı: klasör kullanılamıyor.";
@@ -229,6 +229,6 @@
 "Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place." = "Mevcut ve özel hook'lar korunur. Bir klasörü kaldırmak, dosyalarını ve yüklü hook'larını yerinde bırakır.";
 "Some items in this folder couldn't be read, so something may be missing." = "Bu klasördeki bazı öğeler okunamadı; bu yüzden bir şeyler eksik olabilir.";
 "Deduplication stopped. Look again to measure these folders." = "Tekilleştirme durduruldu. Bu klasörleri ölçmek için yeniden tarayın.";
-"Looking in %@…" = "%@ aranıyor…";
+"Looking in %@…" = "%@ içinde aranıyor…";
 "Search canceled · %@" = "Arama iptal edildi · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Klasörlerinizin dışından biri eklenirse node_modules ve vendor klasörleri de otomatik olarak paylaşılır.";

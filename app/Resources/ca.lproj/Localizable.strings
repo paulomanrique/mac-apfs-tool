@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ fitxers · %@ carpetes";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "El repositori ha canviat. Elimina la carpeta i torna-la a afegir.";
+"The repository changed. Remove the folder from the list and add it again." = "El repositori ha canviat. Elimina la carpeta de la llista i torna-la a afegir.";
 "No worktrees available." = "No hi ha worktrees disponibles.";
 "The process ended without a report (code %lld)." = "El procés ha acabat sense informe (codi %lld).";
 "The repository in the folder changed since Git registered it." = "el repositori de la carpeta ha canviat des que el Git el va registrar.";
 "Couldn't read the repositories found: %@" = "No s'han pogut llegir els repositoris trobats: %@";
-"Couldn't remove %@ from the repositories found: %@" = "No s'ha pogut treure %@ dels repositoris trobats: %@";
-"Couldn't clear the repositories found: %@" = "No s'han pogut netejar els repositoris trobats: %@";
+"Couldn't remove %@ from the repositories found: %@" = "No s'ha pogut eliminar %@ dels repositoris trobats: %@";
+"Couldn't clear the list of repositories found: %@" = "No s'ha pogut netejar la llista de repositoris trobats: %@";
 "Check the global hook status before changing it." = "Comprova l'estat del hook global abans de canviar-lo.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ no s'ha afegit i ha sortit de la llista: el repositori de la carpeta ha canviat des que el Git el va registrar.";
 "%@ was not added and left the list: the folder is not available." = "%@ no s'ha afegit i ha sortit de la llista: la carpeta no està disponible.";
@@ -231,4 +231,4 @@
 "Deduplication stopped. Look again to measure these folders." = "La deduplicació s'ha aturat. Torna a cercar per mesurar aquestes carpetes.";
 "Looking in %@…" = "S'està cercant a %@…";
 "Search canceled · %@" = "Cerca cancel·lada · %@";
-"Adding one from outside your folders also shares its node_modules and vendor automatically." = "Si n'afegeixes un de fora de les teves carpetes, també en comparteix automàticament els node_modules i vendor.";
+"Adding one from outside your folders also shares its node_modules and vendor automatically." = "Si n'afegeixes un de fora de les teves carpetes, també se'n comparteixen automàticament els node_modules i vendor.";

@@ -11,7 +11,7 @@
 "Estimated APFS savings" = "Tinatayang matitipid sa APFS";
 "in duplicates" = "sa mga duplicate";
 "·  %@ logical" = "·  %@ logical";
-"Logical bytes shared between the analyzed files. Physical savings and the eligible total may differ." = "Mga logical byte na ibinabahagi ng mga nasuring file. Maaaring magkaiba ang pisikal na matitipid at ang kabuuang karapat-dapat.";
+"Logical bytes shared between the analyzed files. Physical savings and the eligible total may differ." = "Mga logical byte na ibinabahagi ng mga nasuring file. Maaaring iba rito ang pisikal na matitipid at ang kabuuang karapat-dapat.";
 "Forget" = "Kalimutan";
 
 /* Dashboard */
@@ -85,7 +85,7 @@
 "Continue" = "Magpatuloy";
 "Done" = "Tapos na";
 "Deduplicate on APFS?" = "I-deduplicate sa APFS?";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "Sususuriin ulit ng mac-apfs-tool ang mga folder na ito at papalitan ang mga karapat-dapat na magkakaparehong kopya ng mga independent na clone. Kasama rito ang mga file na binalewala ng Git. Hindi na maibabalik ang batch na ito.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "Sususuriin ulit ng mac-apfs-tool ang mga folder na ito at papalitan ang mga karapat-dapat na magkakaparehong kopya ng mga independent na clone. Kasama rito ang mga file na binalewala ng Git. Hindi na maa-undo ang batch na ito.";
 "%@ · %@ in duplicates · partial analysis" = "%@ · %@ sa mga duplicate · bahagyang pagsusuri";
 "%@ · %@ in duplicates" = "%@ · %@ sa mga duplicate";
 "The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "Bahagya lang ang nakaraang pagsusuri. Babasahin ulit ng deduplication ang bawat folder at hihinto kung may item na hindi pa rin mabasa o nagbago.";
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ file · %@ folder";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Nagbago ang repository. Alisin ang folder at idagdag ito ulit.";
+"The repository changed. Remove the folder from the list and add it again." = "Nagbago ang repository. Alisin ang folder sa listahan at idagdag ito ulit.";
 "No worktrees available." = "Walang available na worktree.";
 "The process ended without a report (code %lld)." = "Natapos ang proseso nang walang ulat (code %lld).";
 "The repository in the folder changed since Git registered it." = "nagbago ang repository sa folder mula nang irehistro ito ng Git.";
 "Couldn't read the repositories found: %@" = "Hindi mabasa ang mga natagpuang repository: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Hindi maalis ang %@ sa mga natagpuang repository: %@";
-"Couldn't clear the repositories found: %@" = "Hindi ma-clear ang mga natagpuang repository: %@";
+"Couldn't clear the list of repositories found: %@" = "Hindi ma-clear ang listahan ng mga natagpuang repository: %@";
 "Check the global hook status before changing it." = "Suriin ang estado ng global hook bago ito baguhin.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "Hindi naidagdag ang %@ at umalis sa listahan: nagbago ang repository sa folder mula nang irehistro ito ng Git.";
 "%@ was not added and left the list: the folder is not available." = "Hindi naidagdag ang %@ at umalis sa listahan: hindi available ang folder.";
@@ -174,7 +174,7 @@
 "%@ · Global hook · %@" = "%@ · Global hook · %@";
 "%@ · Hooks · %@" = "%@ · Mga hook · %@";
 "Final check failed · %@" = "Nabigo ang huling pagsusuri · %@";
-"Deduplication interrupted · %@" = "Naantala ang deduplication · %@";
+"Deduplication interrupted · %@" = "Naputol ang deduplication · %@";
 "Analysis canceled · %@ · %@" = "Nakansela ang pagsusuri · %@ · %@";
 "less than 1 s" = "mas mababa sa 1 s";
 "%lld s" = "%lld s";
@@ -204,7 +204,7 @@
 "No copies with duplicate files found." = "Walang natagpuang kopya na may mga duplicate na file.";
 "Search for copies canceled · %@" = "Nakansela ang paghahanap ng mga kopya · %@";
 "Comparing copies of %@ · %lld of %lld" = "Inihahambing ang mga kopya ng %@ · %lld sa %lld";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "Sususuriin ulit ng mac-apfs-tool ang mga folder na ito at papalitan ang mga karapat-dapat na magkakaparehong kopya ng mga independent na clone. Patuloy na gagana ang bawat folder nang mag-isa, at hindi gagalawin ang data sa .hg at .svn. Hindi na maibabalik ang batch na ito.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "Sususuriin ulit ng mac-apfs-tool ang mga folder na ito at papalitan ang mga karapat-dapat na magkakaparehong kopya ng mga independent na clone. Patuloy na gagana ang bawat folder nang mag-isa, at hindi gagalawin ang data sa .hg at .svn. Hindi na maa-undo ang batch na ito.";
 
 /* Folders to look in */
 "Configuration" = "Configuration";
@@ -215,7 +215,7 @@
 "Choose folders" = "Pumili ng mga folder";
 "Search again" = "Maghanap ulit";
 "No folders yet." = "Wala pang folder.";
-"Not searched yet" = "Hindi pa nahahanap";
+"Not searched yet" = "Hindi pa nahahanapan";
 "Nothing found" = "Walang natagpuan";
 "Repositories found" = "Mga natagpuang repository";
 "Analyze" = "Suriin";

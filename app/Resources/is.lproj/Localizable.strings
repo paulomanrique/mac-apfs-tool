@@ -2,10 +2,10 @@
 "Canceling…" = "Hættir við…";
 "Cancel" = "Hætta við";
 "Stop the analysis. Previous results are kept." = "Stöðva greininguna. Fyrri niðurstöður haldast.";
-"Candidates reviewed" = "Frambjóðendur skoðaðir";
+"Candidates reviewed" = "Mögulegar tvítekningar skoðaðar";
 "Step progress" = "Framvinda skrefs";
-"Preparing replacements…" = "Undirbý útskiptingar…";
-"Finding worktrees and checking the repository…" = "Finn worktrees og athugar geymsluna…";
+"Preparing replacements…" = "Undirbýr útskiptingar…";
+"Finding worktrees and checking the repository…" = "Finnur worktrees og athugar geymsluna…";
 "Details" = "Upplýsingar";
 "Dismiss result" = "Fela niðurstöðu";
 "Estimated APFS savings" = "Áætlaður APFS-sparnaður";
@@ -28,7 +28,7 @@
 "Deduplicate" = "Sameina tvítekningar";
 "Partial analysis · %@" = "Hlutagreining · %@";
 "Worktree unavailable · %@" = "Worktree ekki tiltækt · %@";
-"%@ of duplicate data can be shared using APFS clones." = "%@ af tvíteknum gögnum geta deilt geymslu með APFS-klónum.";
+"%@ of duplicate data can be shared using APFS clones." = "Hægt er að deila %@ af tvíteknum gögnum með því að nota APFS-klóna.";
 "Dismiss" = "Fela";
 "Refresh analysis" = "Endurnýja greiningu";
 "Deduplicate pending" = "Sameina tvítekningar sem bíða";
@@ -54,8 +54,8 @@
 "Unknown state" = "Óþekkt staða";
 "The hook is installed, but hook.%@.enabled=false in your Git configuration keeps it off." = "Hook-ið er uppsett, en hook.%@.enabled=false í Git-stillingunum þínum heldur því slökktu.";
 "The hook is installed, but a Git setting with enabled=false keeps it off." = "Hook-ið er uppsett, en Git-stilling með enabled=false heldur því slökktu.";
-"A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Eitt hook nær yfir allar geymslur. Þegar eitthvert tól býr til worktree er skrám þess deilt áður en Git lýkur, svo það tekur aðeins lengri tíma að búa það til. Checkouts og sameiningar endurnýja aðeins appið. Geymslur sem þú hefur ekki bætt við enn eru aðeins skráðar á þessum Mac.";
-"New worktrees share their files before Git finishes creating them. Checkouts and merges only refresh the app." = "Ný worktrees deila skrám sínum áður en Git lýkur að búa þau til. Checkouts og sameiningar endurnýja aðeins appið.";
+"A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Eitt hook nær yfir allar geymslur. Þegar eitthvert tól býr til worktree er skrám þess deilt áður en Git lýkur, svo það tekur aðeins lengri tíma að búa það til. Checkouts og Git-sameiningar endurnýja aðeins appið. Geymslur sem þú hefur ekki bætt við enn eru aðeins skráðar á þessum Mac.";
+"New worktrees share their files before Git finishes creating them. Checkouts and merges only refresh the app." = "Ný worktrees deila skrám sínum áður en Git lýkur að búa þau til. Checkouts og Git-sameiningar endurnýja aðeins appið.";
 "The hook file doesn't match this app or was removed. Repair it to restore it." = "Hook-skráin samsvarar ekki þessu appi eða var fjarlægð. Gerðu við hana til að endurheimta hana.";
 "Requires Git with named hooks (2.54 or newer). Use the per-repository hooks below." = "Krefst Git með nefndum hooks (2.54 eða nýrra). Notaðu hooks fyrir hverja geymslu hér að neðan.";
 "Global Git hook" = "Almennt Git-hook";
@@ -64,7 +64,7 @@
 "Remove" = "Fjarlægja";
 "Repair" = "Gera við";
 "Check" = "Athuga";
-"Found by Git" = "Fundið af Git";
+"Found by Git" = "Fundnar af Git";
 "Clear" = "Hreinsa";
 "Clear the list. Repositories come back when Git uses them again." = "Hreinsa listann. Geymslur koma aftur þegar Git notar þær aftur.";
 "Add" = "Bæta við";
@@ -79,17 +79,17 @@
 "Check hooks" = "Athuga hooks";
 "Remove hooks" = "Fjarlægja hooks";
 "Install hooks" = "Setja upp hooks";
-"Show ignored again" = "Sýna hunsuð aftur";
+"Show ignored again" = "Sýna hunsaðar aftur";
 "Back" = "Til baka";
 "Close" = "Loka";
 "Continue" = "Halda áfram";
 "Done" = "Lokið";
 "Deduplicate on APFS?" = "Sameina tvítekningar á APFS?";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool mun greina þessar möppur aftur og skipta út eins afritum sem eiga við fyrir sjálfstæða klóna. Þetta nær líka til skráa sem Git hunsar. Ekki er hægt að afturkalla hópinn.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool mun greina þessar möppur aftur og skipta út eins afritum sem eiga við fyrir sjálfstæða klóna. Þetta nær líka til skráa sem Git hunsar. Ekki er hægt að afturkalla þessa aðgerð.";
 "%@ · %@ in duplicates · partial analysis" = "%@ · %@ í tvítekningum · hlutagreining";
 "%@ · %@ in duplicates" = "%@ · %@ í tvítekningum";
-"The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "Fyrri greining var að hluta. Sameiningin les hverja möppu aftur og hættir ef eitthvert atriði er enn ólesanlegt eða breytist.";
-"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "Lokaðu ritlum, smíðum, gagnagrunnum og samstillingartólum. Samtímaskriftir geta tapast.";
+"The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "Fyrri greining var ófullkomin. Sameining tvítekninga les hverja möppu aftur og hættir ef eitthvert atriði er enn ólesanlegt eða breytist.";
+"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "Lokaðu ritlum, build-ferlum, gagnagrunnum og samstillingartólum. Það sem er skrifað á sama tíma getur tapast.";
 "Nothing is writing to the folders above." = "Ekkert er að skrifa í möppurnar hér að ofan.";
 "Deduplicate now" = "Sameina tvítekningar núna";
 
@@ -106,7 +106,7 @@
 "Local hooks: existing hooks kept" = "Staðbundin hooks: núverandi hooks haldið";
 "Local hooks: custom core.hooksPath" = "Staðbundin hooks: sérsniðið core.hooksPath";
 "Local hooks: reinstall needed" = "Staðbundin hooks: þarf enduruppsetningu";
-"Covered by the global hook" = "Nær almenna hook-ið yfir";
+"Covered by the global hook" = "Fellur undir almenna hook-ið";
 "Excluded from the global hook" = "Útilokað frá almenna hook-inu";
 "Disabled in the repository configuration" = "Slökkt í stillingum geymslunnar";
 "Partial coverage in worktrees" = "Hlutaumfjöllun í worktrees";
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ skrár · %@ möppur";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Geymslan breyttist. Fjarlægðu möppuna og bættu henni við aftur.";
+"The repository changed. Remove the folder from the list and add it again." = "Geymslan breyttist. Fjarlægðu möppuna af listanum og bættu henni við aftur.";
 "No worktrees available." = "Engin worktrees tiltæk.";
 "The process ended without a report (code %lld)." = "Ferlið lauk án skýrslu (kóði %lld).";
 "The repository in the folder changed since Git registered it." = "Geymslan í möppunni breyttist síðan Git skráði hana.";
 "Couldn't read the repositories found: %@" = "Ekki var hægt að lesa fundnar geymslur: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Ekki var hægt að fjarlægja %@ úr fundnum geymslum: %@";
-"Couldn't clear the repositories found: %@" = "Ekki var hægt að hreinsa fundnar geymslur: %@";
+"Couldn't clear the list of repositories found: %@" = "Ekki var hægt að hreinsa listann yfir fundnar geymslur: %@";
 "Check the global hook status before changing it." = "Athugaðu stöðu almenna hooks-ins áður en þú breytir því.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ var ekki bætt við og fór af listanum: geymslan í möppunni breyttist síðan Git skráði hana.";
 "%@ was not added and left the list: the folder is not available." = "%@ var ekki bætt við og fór af listanum: mappan er ekki tiltæk.";
@@ -151,14 +151,14 @@
 
 /* Store: picker and busy */
 "Checking the global Git hook…" = "Athugar almenna Git-hook-ið…";
-"Finding worktrees for %@…" = "Finn worktrees fyrir %@…";
+"Finding worktrees for %@…" = "Finnur worktrees fyrir %@…";
 "Registering %@ with the global hook…" = "Skráir %@ hjá almenna hook-inu…";
 "Turning on the global Git hook…" = "Kveikir á almenna Git-hook-inu…";
 "Removing the global Git hook…" = "Fjarlægir almenna Git-hook-ið…";
 "Repairing the global Git hook…" = "Gerir við almenna Git-hook-ið…";
 "Checking %@…" = "Athugar %@…";
 "Excluding %@ from the global hook…" = "Útilokar %@ frá almenna hook-inu…";
-"Including %@ in the global hook…" = "Tekur %@ með í almenna hook-inu…";
+"Including %@ in the global hook…" = "Tekur %@ með í almenna hook-ið…";
 "Installing hooks for %@…" = "Setur upp hooks fyrir %@…";
 "Removing hooks from %@…" = "Fjarlægir hooks úr %@…";
 "Checking hooks for %@…" = "Athugar hooks fyrir %@…";
@@ -174,7 +174,7 @@
 "%@ · Global hook · %@" = "%@ · Almennt hook · %@";
 "%@ · Hooks · %@" = "%@ · Hooks · %@";
 "Final check failed · %@" = "Lokapróf mistókst · %@";
-"Deduplication interrupted · %@" = "Sameining tvítekninga trufluð · %@";
+"Deduplication interrupted · %@" = "Sameining tvítekninga rofin · %@";
 "Analysis canceled · %@ · %@" = "Greiningu hætt · %@ · %@";
 "less than 1 s" = "minna en 1 s";
 "%lld s" = "%lld s";
@@ -185,7 +185,7 @@
 
 /* Language settings */
 "Language" = "Tungumál";
-"System default" = "Sjálfgefið kerfis";
+"System default" = "Sjálfgefið í kerfinu";
 "The new language applies after the app restarts." = "Nýja tungumálið tekur gildi eftir að appið endurræsist.";
 "Restart now" = "Endurræsa núna";
 "Restarting…" = "Endurræsir…";
@@ -194,7 +194,7 @@
 /* Copies outside Git */
 "Other duplicated files" = "Aðrar tvíteknar skrár";
 "Look again" = "Leita aftur";
-"can be shared using APFS clones" = "geta deilt geymslu með APFS-klónum";
+"can be shared using APFS clones" = "er hægt að deila með því að nota APFS-klóna";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Afrit af verkefni sem eru ekki Git-worktrees, svo sem Mercurial-checkout afritað í aðra möppu, og node_modules- eða vendor-möppur uppsettar oftar en einu sinni.";
 "Share node_modules and vendor automatically" = "Deila node_modules og vendor sjálfkrafa";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Á meðan appið er opið lítur það í þessar möppur og deilir nýjum eða uppfærðum háðum pökkum eftir 5 mínútur án breytinga. Verkefnisskrám er aldrei deilt sjálfkrafa.";
@@ -204,7 +204,7 @@
 "No copies with duplicate files found." = "Engin afrit með tvíteknum skrám fundust.";
 "Search for copies canceled · %@" = "Leit að afritum hætt · %@";
 "Comparing copies of %@ · %lld of %lld" = "Ber saman afrit af %@ · %lld af %lld";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool mun greina þessar möppur aftur og skipta út eins afritum sem eiga við fyrir sjálfstæða klóna. Hver mappa virkar áfram sjálfstætt og .hg- og .svn-gögn eru ekki snert. Ekki er hægt að afturkalla hópinn.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool mun greina þessar möppur aftur og skipta út eins afritum sem eiga við fyrir sjálfstæða klóna. Hver mappa virkar áfram sjálfstætt og .hg- og .svn-gögn eru ekki snert. Ekki er hægt að afturkalla þessa aðgerð.";
 
 /* Folders to look in */
 "Configuration" = "Stillingar";
@@ -219,8 +219,8 @@
 "Nothing found" = "Ekkert fannst";
 "Repositories found" = "Geymslur fundnar";
 "Analyze" = "Greina";
-"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "Bættu við eins mörgum möppum og þú vilt. mac-apfs-tool lítur í þær að Git-geymslum með worktrees þeirra, afritum verkefna og endurteknum háðum pökkum.";
-"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "mac-apfs-tool lítur í þessar möppur að Git-geymslum með worktrees þeirra, afritum verkefna og endurteknum háðum pökkum.";
+"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "Bættu við eins mörgum möppum og þú vilt. mac-apfs-tool leitar í þeim að Git-geymslum með worktrees þeirra, afritum verkefna og endurteknum háðum pökkum.";
+"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "mac-apfs-tool leitar í þessum möppum að Git-geymslum með worktrees þeirra, afritum verkefna og endurteknum háðum pökkum.";
 "Choose as many folders as you like. mac-apfs-tool finds the repositories and copies inside them." = "Veldu eins margar möppur og þú vilt. mac-apfs-tool finnur geymslurnar og afritin í þeim.";
 "Choose the folders to look in." = "Veldu möppurnar til að leita í.";
 "No Git repositories found in your folders." = "Engar Git-geymslur fundust í möppunum þínum.";

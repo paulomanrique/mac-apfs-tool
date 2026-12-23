@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ file · %@ folder";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Repositori berubah. Hapus folder dari daftar, lalu tambahkan lagi.";
+"The repository changed. Remove the folder from the list and add it again." = "Repositori berubah. Hapus folder dari daftar, lalu tambahkan lagi.";
 "No worktrees available." = "Tidak ada worktree yang tersedia.";
 "The process ended without a report (code %lld)." = "Proses berakhir tanpa laporan (kode %lld).";
 "The repository in the folder changed since Git registered it." = "Repositori di folder telah berubah sejak Git mendaftarkannya.";
 "Couldn't read the repositories found: %@" = "Tidak dapat membaca repositori yang ditemukan: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Tidak dapat menghapus %@ dari repositori yang ditemukan: %@";
-"Couldn't clear the repositories found: %@" = "Tidak dapat membersihkan repositori yang ditemukan: %@";
+"Couldn't clear the list of repositories found: %@" = "Tidak dapat mengosongkan daftar repositori yang ditemukan: %@";
 "Check the global hook status before changing it." = "Periksa status hook global sebelum mengubahnya.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ tidak ditambahkan dan keluar dari daftar: repositori di folder telah berubah sejak Git mendaftarkannya.";
 "%@ was not added and left the list: the folder is not available." = "%@ tidak ditambahkan dan keluar dari daftar: folder tidak tersedia.";

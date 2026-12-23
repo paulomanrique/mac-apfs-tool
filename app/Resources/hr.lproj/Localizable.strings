@@ -85,7 +85,7 @@
 "Continue" = "Nastavi";
 "Done" = "Gotovo";
 "Deduplicate on APFS?" = "Deduplicirati na APFS-u?";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool ponovno će analizirati ove mape i zamijeniti podobne identične kopije neovisnim klonovima. To uključuje datoteke koje Git zanemaruje. Seriju nije moguće poništiti.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool ponovno će analizirati ove mape i zamijeniti prikladne identične kopije neovisnim klonovima. To uključuje datoteke koje Git zanemaruje. Seriju nije moguće poništiti.";
 "%@ · %@ in duplicates · partial analysis" = "%@ · %@ u duplikatima · djelomična analiza";
 "%@ · %@ in duplicates" = "%@ · %@ u duplikatima";
 "The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "Prethodna je analiza bila djelomična. Dedupliciranje ponovno čita svaku mapu i zaustavlja se ako je bilo koji element još uvijek nečitljiv ili se promijeni.";
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ datoteka · %@ mapa";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Repozitorij se promijenio. Uklonite mapu i ponovno je dodajte.";
+"The repository changed. Remove the folder from the list and add it again." = "Repozitorij se promijenio. Uklonite mapu s popisa i ponovno je dodajte.";
 "No worktrees available." = "Nema dostupnih worktreeja.";
 "The process ended without a report (code %lld)." = "Proces je završio bez izvješća (kod %lld).";
 "The repository in the folder changed since Git registered it." = "Repozitorij u mapi promijenio se otkako ga je Git registrirao.";
 "Couldn't read the repositories found: %@" = "Nije bilo moguće pročitati pronađene repozitorije: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Nije bilo moguće ukloniti %@ iz pronađenih repozitorija: %@";
-"Couldn't clear the repositories found: %@" = "Nije bilo moguće očistiti pronađene repozitorije: %@";
+"Couldn't clear the list of repositories found: %@" = "Nije bilo moguće očistiti popis pronađenih repozitorija: %@";
 "Check the global hook status before changing it." = "Provjerite stanje globalnog hooka prije nego što ga promijenite.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ nije dodan i napustio je popis: repozitorij u mapi promijenio se otkako ga je Git registrirao.";
 "%@ was not added and left the list: the folder is not available." = "%@ nije dodan i napustio je popis: mapa nije dostupna.";
@@ -204,7 +204,7 @@
 "No copies with duplicate files found." = "Nisu pronađene kopije s dupliciranim datotekama.";
 "Search for copies canceled · %@" = "Pretraživanje kopija otkazano · %@";
 "Comparing copies of %@ · %lld of %lld" = "Uspoređivanje kopija %@ · %lld od %lld";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool ponovno će analizirati ove mape i zamijeniti podobne identične kopije neovisnim klonovima. Svaka mapa i dalje radi samostalno, a podaci .hg i .svn se ne diraju. Seriju nije moguće poništiti.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool ponovno će analizirati ove mape i zamijeniti prikladne identične kopije neovisnim klonovima. Svaka mapa i dalje radi samostalno, a podaci .hg i .svn se ne diraju. Seriju nije moguće poništiti.";
 
 /* Folders to look in */
 "Configuration" = "Konfiguracija";

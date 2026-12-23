@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "Tiedostoja: %@ · Kansioita: %@";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Repositorio on muuttunut. Poista kansio luettelosta ja lisää se uudelleen.";
+"The repository changed. Remove the folder from the list and add it again." = "Repositorio on muuttunut. Poista kansio luettelosta ja lisää se uudelleen.";
 "No worktrees available." = "Worktreitä ei ole saatavilla.";
 "The process ended without a report (code %lld)." = "Prosessi päättyi ilman raporttia (koodi %lld).";
 "The repository in the folder changed since Git registered it." = "Kansiossa oleva repositorio on muuttunut sen jälkeen, kun Git rekisteröi sen.";
 "Couldn't read the repositories found: %@" = "Löydettyjä repositorioita ei voitu lukea: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Kohdetta %@ ei voitu poistaa löydetyistä repositorioista: %@";
-"Couldn't clear the repositories found: %@" = "Löydettyjen repositorioiden luetteloa ei voitu tyhjentää: %@";
+"Couldn't clear the list of repositories found: %@" = "Löydettyjen repositorioiden luetteloa ei voitu tyhjentää: %@";
 "Check the global hook status before changing it." = "Tarkista globaalin hookin tila ennen sen muuttamista.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ jäi lisäämättä ja poistui luettelosta: kansiossa oleva repositorio on muuttunut sen jälkeen, kun Git rekisteröi sen.";
 "%@ was not added and left the list: the folder is not available." = "%@ jäi lisäämättä ja poistui luettelosta: kansio ei ole saatavilla.";

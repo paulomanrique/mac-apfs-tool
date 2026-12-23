@@ -53,7 +53,7 @@
 	<key>%lld worktrees</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@w@</string>
+		<string>&#x200F;%#@w@</string>
 		<key>w</key>
 		<dict>
 			<key>NSStringFormatSpecTypeKey</key>
@@ -109,9 +109,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%1$lld تبدیلی کی تصدیق</string>
+			<string>%1$lld تبدیلی کی تصدیق ہو گئی</string>
 			<key>other</key>
-			<string>%1$lld تبدیلیوں کی تصدیق</string>
+			<string>%1$lld تبدیلیوں کی تصدیق ہو گئی</string>
 		</dict>
 	</dict>
 	<key>%lld files replaced</key>
@@ -125,11 +125,11 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>zero</key>
-			<string>کوئی فائل تبدیل نہیں</string>
+			<string>کوئی فائل تبدیل نہیں ہوئی</string>
 			<key>one</key>
-			<string>%lld فائل تبدیل</string>
+			<string>%lld فائل تبدیل ہوئی</string>
 			<key>other</key>
-			<string>%lld فائلیں تبدیل</string>
+			<string>%lld فائلیں تبدیل ہوئیں</string>
 		</dict>
 	</dict>
 	<key>%lld skipped</key>
@@ -151,7 +151,7 @@
 	<key>%lld repositories</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@n@</string>
+		<string>&#x200F;%#@n@</string>
 		<key>n</key>
 		<dict>
 			<key>NSStringFormatSpecTypeKey</key>

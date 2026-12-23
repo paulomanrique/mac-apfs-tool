@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ 个文件 · %@ 个文件夹";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "仓库已更改。请移除该文件夹，然后重新添加。";
+"The repository changed. Remove the folder from the list and add it again." = "仓库已更改。请从列表中移除该文件夹，然后重新添加。";
 "No worktrees available." = "没有可用的 worktree。";
 "The process ended without a report (code %lld)." = "进程已结束，但未生成报告（代码 %lld）。";
 "The repository in the folder changed since Git registered it." = "自 Git 登记以来，该文件夹中的仓库已更改。";
 "Couldn't read the repositories found: %@" = "无法读取发现的仓库：%@";
 "Couldn't remove %@ from the repositories found: %@" = "无法从发现的仓库中移除 %@：%@";
-"Couldn't clear the repositories found: %@" = "无法清除发现的仓库：%@";
+"Couldn't clear the list of repositories found: %@" = "无法清空已发现仓库的列表：%@";
 "Check the global hook status before changing it." = "更改全局钩子之前，请先检查其状态。";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ 未添加，并已从列表中移除：自 Git 登记以来，该文件夹中的仓库已更改。";
 "%@ was not added and left the list: the folder is not available." = "%@ 未添加，并已从列表中移除：该文件夹不可用。";

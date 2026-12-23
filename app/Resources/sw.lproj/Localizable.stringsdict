@@ -109,9 +109,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>ubadilishaji %1$lld umethibitishwa</string>
+			<string>kibadala %1$lld kimethibitishwa</string>
 			<key>other</key>
-			<string>mabadiliko %1$lld yamethibitishwa</string>
+			<string>vibadala %1$lld vimethibitishwa</string>
 		</dict>
 	</dict>
 	<key>%lld files replaced</key>

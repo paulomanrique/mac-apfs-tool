@@ -42,6 +42,14 @@ EXACT = {
     "mt": {"zero", "one", "two"},
 }
 RIGHT_TO_LEFT = {"ar", "fa", "he", "ur"}
+# The writing of each language not in Latin letters, as Unicode names it. Latin
+# words such as Git may appear in all of them.
+SCRIPTS = {
+    "am": {"ETHIOPIC"}, "ar": {"ARABIC"}, "bn": {"BENGALI"}, "el": {"GREEK"},
+    "fa": {"ARABIC"}, "he": {"HEBREW"}, "hi": {"DEVANAGARI"},
+    "ja": {"CJK", "HIRAGANA", "KATAKANA", "KATAKANA-HIRAGANA"}, "ko": {"HANGUL"},
+    "ru": {"CYRILLIC"}, "ur": {"ARABIC"}, "zh-Hans": {"CJK"}, "zh-Hant": {"CJK"},
+}
 SPEC = re.compile(r"%(?:(\d+)\$)?([-+ #0]*\d*(?:\.\d+)?(?:hh|h|ll|l|q|L|z|t|j)?[@dDiuUxXoOfeEgGcCsSpaAF]|#@\w+@|%)")
 
 
@@ -68,8 +76,12 @@ def needs_mark(text):
     """Whether a right-to-left text starts with a Latin word or a value. macOS
     takes the direction of a line from its first letter, so such a text would
     be laid out left to right unless it starts with the mark U+200F."""
-    directions = [unicodedata.bidirectional(letter) for letter in SPEC.sub("A", text)]
-    strong = [direction for direction in directions if direction in ("L", "R", "AL")]
+    first = next((match for match in SPEC.finditer(text) if match[2] != "%"), None)
+    before = text[:first.start()] if first else text
+    if first and not any(unicodedata.bidirectional(letter) in ("L", "R", "AL") for letter in before):
+        # The value may be in either direction; alone, it can choose its own.
+        return any(not letter.isspace() for letter in before + text[first.end():])
+    strong = [direction for direction in map(unicodedata.bidirectional, SPEC.sub("", text)) if direction in ("L", "R", "AL")]
     return strong[:1] == ["L"] and len(set(strong)) > 1
 
 
@@ -84,6 +96,16 @@ def plurals(language):
 
 def forms(entry):
     return {name: text for name, text in entry.items() if not name.startswith("NSString")}
+
+
+def same_script(language, texts):
+    """Finds letters of a writing the language does not use."""
+    for where, text in texts:
+        for word in re.findall(r"\w+", text):
+            scripts = {unicodedata.name(letter, "?").split()[0] for letter in word if letter.isalpha()}
+            # The last three are signs such as the one in "nº".
+            if scripts - {"LATIN", "FEMININE", "MASCULINE", "MODIFIER"} - SCRIPTS.get(language, set()):
+                problems.append(f"{language}: {where!r}: {word!r} has letters of another language")
 
 
 def same_names(language, what, expected, found):
@@ -131,10 +153,15 @@ def check_plural(language, key, english, entry):
         if texts.keys() - (forms(source).keys() & {"zero"}) != needed - (forms(source).keys() & {"zero"}):
             problems.append(f"{where}: forms are {sorted(texts)}, expected {sorted(needed)}")
         wanted = specs(forms(source)["other"], where)
+        # What the English text for one item shows, every form shows: a form for
+        # an exact number may only leave out the number itself.
+        least = set(specs(forms(source)["one"], where))
         for form, text in texts.items():
             found = specs(text, f"{where} ({form})")
             exact = form in EXACT.get(language, {"zero"})
-            if found != wanted and not (exact and set(found) <= set(wanted)):
+            if not text.strip():
+                problems.append(f"{where} ({form}): empty")
+            if found != wanted and not (exact and least <= set(found) <= set(wanted)):
                 problems.append(f"{where} ({form}): the values differ from the English ones")
 
 
@@ -194,6 +221,12 @@ for key, text in english.items():
         problems.append(f"{base}: the text of {key!r} must be its key")
 for language in languages:
     check(language, english, english_plurals)
+    same_script(language, strings(language).items())
+    same_script(language, ((key, text) for key, entry in plurals(language).items()
+                           for value in entry.values() if isinstance(value, dict) for text in forms(value).values()))
+    if language in messages:
+        texts = json.loads(Path(f"src/messages/{language}.json").read_text(encoding="utf-8"))
+        same_script(language, texts.items())
 
 # Letters beyond ASCII in a literal are a translated text outside its file.
 for path in sorted(Path("app/Sources").glob("*.swift")):

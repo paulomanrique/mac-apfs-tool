@@ -89,7 +89,7 @@
 "%@ · %@ in duplicates · partial analysis" = "\U200F%@ · %@ في النسخ المكررة · تحليل جزئي";
 "%@ · %@ in duplicates" = "\U200F%@ · %@ في النسخ المكررة";
 "The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "كان التحليل السابق جزئيًا. تعيد إزالة التكرار قراءة كل مجلد وتتوقف إذا ظل أي عنصر غير قابل للقراءة أو تغيّر.";
-"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "أغلق المحررات والعمليات الإنشائية وقواعد البيانات وأدوات المزامنة. قد تُفقد الكتابات المتزامنة.";
+"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "أغلق المحررات وعمليات بناء البرامج وقواعد البيانات وأدوات المزامنة. قد تُفقد الكتابات المتزامنة.";
 "Nothing is writing to the folders above." = "لا شيء يكتب في المجلدات أعلاه.";
 "Deduplicate now" = "إزالة التكرار الآن";
 
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "\U200F%@ ملفات · %@ مجلدات";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "تغيّر المستودع. أزل المجلد وأضفه مرة أخرى.";
+"The repository changed. Remove the folder from the list and add it again." = "تغيّر المستودع. أزل المجلد من القائمة وأضفه مرة أخرى.";
 "No worktrees available." = "لا توجد worktrees متاحة.";
 "The process ended without a report (code %lld)." = "انتهت العملية دون تقرير (الرمز %lld).";
 "The repository in the folder changed since Git registered it." = "تغيّر المستودع الموجود في المجلد منذ أن سجّله Git.";
 "Couldn't read the repositories found: %@" = "تعذّرت قراءة المستودعات المكتشفة: %@";
 "Couldn't remove %@ from the repositories found: %@" = "تعذّرت إزالة %@ من المستودعات المكتشفة: %@";
-"Couldn't clear the repositories found: %@" = "تعذّر مسح المستودعات المكتشفة: %@";
+"Couldn't clear the list of repositories found: %@" = "تعذّر مسح قائمة المستودعات المكتشفة: %@";
 "Check the global hook status before changing it." = "تحقق من حالة hook العام قبل تغييره.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "لم تتم إضافة %@ وخرجت من القائمة: تغيّر المستودع في المجلد منذ أن سجّله Git.";
 "%@ was not added and left the list: the folder is not available." = "لم تتم إضافة %@ وخرجت من القائمة: المجلد غير متاح.";
@@ -172,7 +172,7 @@
 "Global hook removed" = "تمت إزالة hook العام";
 "Global hook repaired" = "تم إصلاح hook العام";
 "%@ · Global hook · %@" = "\U200F%@ · hook العام · %@";
-"%@ · Hooks · %@" = "%@ · Hooks · %@";
+"%@ · Hooks · %@" = "\U200F%@ · Hooks · %@";
 "Final check failed · %@" = "فشل الفحص الأخير · %@";
 "Deduplication interrupted · %@" = "توقفت إزالة التكرار · %@";
 "Analysis canceled · %@ · %@" = "تم إلغاء التحليل · %@ · %@";

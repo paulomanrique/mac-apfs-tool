@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "파일 %@개 · 폴더 %@개";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "저장소가 변경되었습니다. 폴더를 제거한 다음 다시 추가하십시오.";
+"The repository changed. Remove the folder from the list and add it again." = "저장소가 변경되었습니다. 목록에서 폴더를 제거한 다음 다시 추가하십시오.";
 "No worktrees available." = "사용할 수 있는 워크트리가 없습니다.";
 "The process ended without a report (code %lld)." = "프로세스가 보고서 없이 종료되었습니다(코드 %lld).";
 "The repository in the folder changed since Git registered it." = "Git이 등록한 이후 폴더의 저장소가 변경되었습니다.";
 "Couldn't read the repositories found: %@" = "찾은 저장소를 읽을 수 없음: %@";
 "Couldn't remove %@ from the repositories found: %@" = "찾은 저장소에서 %@을(를) 제거할 수 없음: %@";
-"Couldn't clear the repositories found: %@" = "찾은 저장소를 지울 수 없음: %@";
+"Couldn't clear the list of repositories found: %@" = "찾은 저장소 목록을 지울 수 없음: %@";
 "Check the global hook status before changing it." = "전역 훅을 변경하기 전에 상태를 확인하십시오.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@이(가) 추가되지 않고 목록에서 제거됨: Git이 등록한 이후 폴더의 저장소가 변경되었습니다.";
 "%@ was not added and left the list: the folder is not available." = "%@이(가) 추가되지 않고 목록에서 제거됨: 폴더를 사용할 수 없습니다.";

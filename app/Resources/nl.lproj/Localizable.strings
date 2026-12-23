@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ bestanden · %@ mappen";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "De repository is gewijzigd. Verwijder de map uit de lijst en voeg deze opnieuw toe.";
+"The repository changed. Remove the folder from the list and add it again." = "De repository is gewijzigd. Verwijder de map uit de lijst en voeg deze opnieuw toe.";
 "No worktrees available." = "Geen worktrees beschikbaar.";
 "The process ended without a report (code %lld)." = "Het proces is zonder rapport beëindigd (code %lld).";
 "The repository in the folder changed since Git registered it." = "De repository in de map is gewijzigd sinds Git deze heeft geregistreerd.";
 "Couldn't read the repositories found: %@" = "De gevonden repository's konden niet worden gelezen: %@";
 "Couldn't remove %@ from the repositories found: %@" = "%@ kon niet uit de gevonden repository's worden verwijderd: %@";
-"Couldn't clear the repositories found: %@" = "De gevonden repository's konden niet worden gewist: %@";
+"Couldn't clear the list of repositories found: %@" = "De lijst met gevonden repository's kon niet worden gewist: %@";
 "Check the global hook status before changing it." = "Controleer de status van de globale hook voordat je deze wijzigt.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ is niet toegevoegd en is uit de lijst verdwenen: de repository in de map is gewijzigd sinds Git deze heeft geregistreerd.";
 "%@ was not added and left the list: the folder is not available." = "%@ is niet toegevoegd en is uit de lijst verdwenen: de map is niet beschikbaar.";

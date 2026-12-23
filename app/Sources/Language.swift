@@ -49,18 +49,18 @@ struct LanguageSetting {
     var domain: String = Bundle.main.bundleIdentifier ?? ""
 
     // Only an explicit value in this domain counts: `array(forKey:)` would also
-    // answer with the global domain's language list.
+    // answer with the global domain's language list. macOS may write a regional
+    // or related language (`en-US`, `zh-TW`, `nn-NO`), so the bundle's own
+    // matching finds the one the app shows for it.
     var choice: LanguageChoice {
-        guard let first = (defaults.persistentDomain(forName: domain)?[Self.key] as? [String])?.first else {
+        guard let stored = defaults.persistentDomain(forName: domain)?[Self.key] as? [String],
+              let match = Bundle.preferredLocalizations(from: LanguageChoice.available.map(\.code), forPreferences: stored).first
+        else { return .system }
+        // Without a match the answer is English too, asked for or not.
+        if match == "en", !stored.contains(where: { Locale.Language(identifier: $0).languageCode == .english }) {
             return .system
         }
-        // macOS adds the region when it writes the list: `en-US` is `en` here.
-        var code = first
-        while !LanguageChoice.available.contains(where: { $0.code == code }) {
-            guard let dash = code.lastIndex(of: "-") else { return .system }
-            code = String(code[..<dash])
-        }
-        return .language(code)
+        return .language(match)
     }
 
     func apply(_ choice: LanguageChoice) {

@@ -13,9 +13,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>እቃ %2$@ ሊተነታተን አልቻለም</string>
+			<string>%2$@ ንጥል መተንተን አልተቻለም</string>
 			<key>other</key>
-			<string>እቃ %2$@ ሊተነተኑ አልቻሉም</string>
+			<string>%2$@ ንጥሎችን መተንተን አልተቻለም</string>
 		</dict>
 	</dict>
 	<key>New worktrees in %2$@: %3$@</key>
@@ -29,9 +29,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>አዲስ worktree በ%2$@፦ %3$@</string>
+			<string>አዲስ worktree በ%2$@ ውስጥ፦ %3$@</string>
 			<key>other</key>
-			<string>አዳዲስ worktreeዎች በ%2$@፦ %3$@</string>
+			<string>አዲስ worktreeዎች በ%2$@ ውስጥ፦ %3$@</string>
 		</dict>
 	</dict>
 	<key>Share the new worktrees' files…</key>
@@ -45,9 +45,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>የአዲሱ worktree ፋይሎችን አጋራ…</string>
+			<string>የአዲሱን worktree ፋይሎች አጋራ…</string>
 			<key>other</key>
-			<string>የአዳዲስ worktreeዎች ፋይሎችን አጋራ…</string>
+			<string>የአዲሶቹን worktreeዎች ፋይሎች አጋራ…</string>
 		</dict>
 	</dict>
 	<key>%lld worktrees</key>
@@ -95,7 +95,7 @@
 			<key>one</key>
 			<string>%1$lld ሪፖዚቶሪ አልተሳካም</string>
 			<key>other</key>
-			<string>%1$lld ሪፖዚቶሪዎች አልተሳካም</string>
+			<string>%1$lld ሪፖዚቶሪዎች አልተሳኩም</string>
 		</dict>
 	</dict>
 	<key>%1$lld replacements confirmed. %2$@</key>
@@ -109,9 +109,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%1$lld መተኪያ ተረጋግጧል</string>
+			<string>%1$lld ፋይል መተካቱ ተረጋግጧል</string>
 			<key>other</key>
-			<string>%1$lld መተኪያዎች ተረጋግጧል</string>
+			<string>%1$lld ፋይሎች መተካታቸው ተረጋግጧል</string>
 		</dict>
 	</dict>
 	<key>%lld files replaced</key>
@@ -129,7 +129,7 @@
 			<key>one</key>
 			<string>%lld ፋይል ተተክቷል</string>
 			<key>other</key>
-			<string>%lld ፋይሎች ተተክከዉ</string>
+			<string>%lld ፋይሎች ተተክተዋል</string>
 		</dict>
 	</dict>
 	<key>%lld skipped</key>
@@ -143,9 +143,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld ተዘልሏል</string>
+			<string>%lld ታልፏል</string>
 			<key>other</key>
-			<string>%lld ተዘልፈዋል</string>
+			<string>%lld ታልፈዋል</string>
 		</dict>
 	</dict>
 	<key>%lld repositories</key>
@@ -175,9 +175,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld የቅጂ ቡድን</string>
+			<string>%lld የቅጂዎች ቡድን</string>
 			<key>other</key>
-			<string>%lld የቅጂ ቡድኖች</string>
+			<string>%lld የቅጂዎች ቡድኖች</string>
 		</dict>
 	</dict>
 	<key>%lld groups of dependencies</key>
@@ -191,9 +191,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld የይዘቶች ቡድን</string>
+			<string>%lld የdependencyዎች ቡድን</string>
 			<key>other</key>
-			<string>%lld የይዘቶች ቡድኖች</string>
+			<string>%lld የdependencyዎች ቡድኖች</string>
 		</dict>
 	</dict>
 	<key>%lld ignored repositories</key>
@@ -207,9 +207,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>%lld ዝወር ተብሏል</string>
+			<string>%lld ችላ የተባለ</string>
 			<key>other</key>
-			<string>%lld ዝወር ተብለዋል</string>
+			<string>%lld ችላ የተባሉ</string>
 		</dict>
 	</dict>
 </dict>

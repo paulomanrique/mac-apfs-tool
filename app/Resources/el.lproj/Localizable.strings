@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "Αρχεία: %@ · Φάκελοι: %@";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Το αποθετήριο άλλαξε. Αφαιρέστε τον φάκελο και προσθέστε τον ξανά.";
+"The repository changed. Remove the folder from the list and add it again." = "Το αποθετήριο άλλαξε. Αφαιρέστε τον φάκελο από τη λίστα και προσθέστε τον ξανά.";
 "No worktrees available." = "Δεν υπάρχουν διαθέσιμα worktree.";
 "The process ended without a report (code %lld)." = "Η διεργασία ολοκληρώθηκε χωρίς αναφορά (κωδικός %lld).";
 "The repository in the folder changed since Git registered it." = "Το αποθετήριο στον φάκελο άλλαξε μετά την καταχώρισή του από το Git.";
 "Couldn't read the repositories found: %@" = "Αδυναμία ανάγνωσης των αποθετηρίων που βρέθηκαν: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Αδυναμία αφαίρεσης του %@ από τα αποθετήρια που βρέθηκαν: %@";
-"Couldn't clear the repositories found: %@" = "Αδυναμία εκκαθάρισης της λίστας αποθετηρίων που βρέθηκαν: %@";
+"Couldn't clear the list of repositories found: %@" = "Αδυναμία εκκαθάρισης της λίστας αποθετηρίων που βρέθηκαν: %@";
 "Check the global hook status before changing it." = "Ελέγξτε την κατάσταση του καθολικού hook πριν το αλλάξετε.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "Το %@ δεν προστέθηκε και αφαιρέθηκε από τη λίστα. Το αποθετήριο στον φάκελο άλλαξε μετά την καταχώρισή του από το Git.";
 "%@ was not added and left the list: the folder is not available." = "Το %@ δεν προστέθηκε και αφαιρέθηκε από τη λίστα. Ο φάκελος δεν είναι διαθέσιμος.";

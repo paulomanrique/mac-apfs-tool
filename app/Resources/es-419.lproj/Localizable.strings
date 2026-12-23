@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ archivos · %@ carpetas";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "El repositorio cambió. Quita la carpeta y agrégala de nuevo.";
+"The repository changed. Remove the folder from the list and add it again." = "El repositorio cambió. Quita la carpeta de la lista y agrégala de nuevo.";
 "No worktrees available." = "No hay worktrees disponibles.";
 "The process ended without a report (code %lld)." = "El proceso terminó sin generar un informe (código %lld).";
 "The repository in the folder changed since Git registered it." = "El repositorio de la carpeta cambió desde que Git lo registró.";
 "Couldn't read the repositories found: %@" = "No se pudieron leer los repositorios encontrados: %@";
 "Couldn't remove %@ from the repositories found: %@" = "No se pudo quitar %@ de los repositorios encontrados: %@";
-"Couldn't clear the repositories found: %@" = "No se pudo vaciar la lista de repositorios encontrados: %@";
+"Couldn't clear the list of repositories found: %@" = "No se pudo vaciar la lista de repositorios encontrados: %@";
 "Check the global hook status before changing it." = "Verifica el estado del hook global antes de cambiarlo.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ no se agregó y salió de la lista: el repositorio de la carpeta cambió desde que Git lo registró.";
 "%@ was not added and left the list: the folder is not available." = "%@ no se agregó y salió de la lista: la carpeta no está disponible.";

@@ -360,7 +360,7 @@ struct Failure: LocalizedError {
 
     // An answer about a repository that is no longer the one the app holds.
     static var changed: Failure {
-        Failure(text: String(localized: "The repository changed. Remove the folder and add it again."))
+        Failure(text: String(localized: "The repository changed. Remove the folder from the list and add it again."))
     }
 }
 
@@ -1262,7 +1262,7 @@ final class Store: ObservableObject {
             switch self {
             case .read: String(localized: "Couldn't read the repositories found: \(error)")
             case .drop(let name): String(localized: "Couldn't remove \(name) from the repositories found: \(error)")
-            case .clear: String(localized: "Couldn't clear the repositories found: \(error)")
+            case .clear: String(localized: "Couldn't clear the list of repositories found: \(error)")
             }
         }
     }

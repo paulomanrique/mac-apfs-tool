@@ -11,7 +11,7 @@
 "Estimated APFS savings" = "Aforro APFS estimado";
 "in duplicates" = "en duplicados";
 "·  %@ logical" = "·  %@ lóxicos";
-"Logical bytes shared between the analyzed files. Physical savings and the eligible total may differ." = "Bytes lóxicos compartidos entre os ficheiros analizados. O aforro físico e o total elexíbel poden ser diferentes.";
+"Logical bytes shared between the analyzed files. Physical savings and the eligible total may differ." = "Bytes lóxicos compartidos entre os ficheiros analizados. O aforro físico e o total elixíbel poden ser diferentes.";
 "Forget" = "Esquecer";
 
 /* Dashboard */
@@ -52,8 +52,8 @@
 "Existing configuration kept" = "Consérvase a configuración existente";
 "Unavailable in this Git version" = "Non dispoñíbel nesta versión de Git";
 "Unknown state" = "Estado descoñecido";
-"The hook is installed, but hook.%@.enabled=false in your Git configuration keeps it off." = "O hook está instalado, pero hook.%@.enabled=false na túa configuración de Git manténo desactivado.";
-"The hook is installed, but a Git setting with enabled=false keeps it off." = "O hook está instalado, pero un axuste de Git con enabled=false manténo desactivado.";
+"The hook is installed, but hook.%@.enabled=false in your Git configuration keeps it off." = "O hook está instalado, pero hook.%@.enabled=false na túa configuración de Git manteno desactivado.";
+"The hook is installed, but a Git setting with enabled=false keeps it off." = "O hook está instalado, pero un axuste de Git con enabled=false manteno desactivado.";
 "A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Un só hook abarca todos os repositorios. Cando calquera ferramenta crea un worktree, os seus ficheiros compártense antes de que Git remate, así que crealo leva un pouco máis. Os checkouts e os merges só actualizan a aplicación. Os repositorios que aínda non engadiches só aparecen neste Mac.";
 "New worktrees share their files before Git finishes creating them. Checkouts and merges only refresh the app." = "Os worktrees novos comparten os ficheiros antes de que Git remate de crealos. Os checkouts e os merges só actualizan a aplicación.";
 "The hook file doesn't match this app or was removed. Repair it to restore it." = "O ficheiro do hook non coincide con esta aplicación ou eliminouse. Repárao para restauralo.";
@@ -85,7 +85,7 @@
 "Continue" = "Continuar";
 "Done" = "Feito";
 "Deduplicate on APFS?" = "Deduplicar no APFS?";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool analizará estes cartafoles de novo e substituirá as copias idénticas elexíbeis por clons independentes. Isto inclúe os ficheiros ignorados por Git. O lote non se pode desfacer.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool analizará estes cartafoles de novo e substituirá as copias idénticas elixíbeis por clons independentes. Isto inclúe os ficheiros ignorados por Git. O lote non se pode desfacer.";
 "%@ · %@ in duplicates · partial analysis" = "%@ · %@ en duplicados · análise parcial";
 "%@ · %@ in duplicates" = "%@ · %@ en duplicados";
 "The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "A análise anterior foi parcial. A deduplicación volve ler cada cartafol e detense se algún elemento segue sen poderse ler ou cambia.";
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ ficheiros · %@ cartafoles";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "O repositorio cambiou. Elimina o cartafol e pono de novo.";
+"The repository changed. Remove the folder from the list and add it again." = "O repositorio cambiou. Elimina o cartafol da lista e engádeo de novo.";
 "No worktrees available." = "Non hai worktrees dispoñíbeis.";
 "The process ended without a report (code %lld)." = "O proceso rematou sen informe (código %lld).";
 "The repository in the folder changed since Git registered it." = "o repositorio do cartafol cambiou desde que Git o rexistrou.";
 "Couldn't read the repositories found: %@" = "Non se puideron ler os repositorios atopados: %@";
-"Couldn't remove %@ from the repositories found: %@" = "Non se puido quitar %@ dos repositorios atopados: %@";
-"Couldn't clear the repositories found: %@" = "Non se puideron limpar os repositorios atopados: %@";
+"Couldn't remove %@ from the repositories found: %@" = "Non se puido eliminar %@ dos repositorios atopados: %@";
+"Couldn't clear the list of repositories found: %@" = "Non se puido limpar a lista de repositorios atopados: %@";
 "Check the global hook status before changing it." = "Comproba o estado do hook global antes de cambialo.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ non se engadiu e saíu da lista: o repositorio do cartafol cambiou desde que Git o rexistrou.";
 "%@ was not added and left the list: the folder is not available." = "%@ non se engadiu e saíu da lista: o cartafol non está dispoñíbel.";
@@ -186,7 +186,7 @@
 /* Language settings */
 "Language" = "Idioma";
 "System default" = "Predefinido do sistema";
-"The new language applies after the app restarts." = "O novo idioma aplícase cando a aplicación reinicia.";
+"The new language applies after the app restarts." = "O novo idioma aplícase cando a aplicación se reinicia.";
 "Restart now" = "Reiniciar agora";
 "Restarting…" = "Reiniciando…";
 "Couldn't restart: %@" = "Non se puido reiniciar: %@";
@@ -204,7 +204,7 @@
 "No copies with duplicate files found." = "Non se atoparon copias con ficheiros duplicados.";
 "Search for copies canceled · %@" = "Busca de copias cancelada · %@";
 "Comparing copies of %@ · %lld of %lld" = "Comparando as copias de %@ · %lld de %lld";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool analizará estes cartafoles de novo e substituirá as copias idénticas elexíbeis por clons independentes. Cada cartafol segue funcionando pola súa conta, e os datos de .hg e .svn non se tocan. O lote non se pode desfacer.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool analizará estes cartafoles de novo e substituirá as copias idénticas elixíbeis por clons independentes. Cada cartafol segue funcionando pola súa conta, e os datos de .hg e .svn non se tocan. O lote non se pode desfacer.";
 
 /* Folders to look in */
 "Configuration" = "Configuración";

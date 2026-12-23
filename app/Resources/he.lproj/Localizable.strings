@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "קבצים: %@ · תיקיות: %@";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "המאגר השתנה. יש להסיר את התיקייה ולהוסיף אותה שוב.";
+"The repository changed. Remove the folder from the list and add it again." = "המאגר השתנה. יש להסיר את התיקייה מהרשימה ולהוסיף אותה שוב.";
 "No worktrees available." = "אין עצי עבודה זמינים.";
 "The process ended without a report (code %lld)." = "התהליך הסתיים ללא דוח (קוד %lld).";
 "The repository in the folder changed since Git registered it." = "המאגר שבתיקייה השתנה מאז ש־Git רשם אותו.";
 "Couldn't read the repositories found: %@" = "לא ניתן לקרוא את המאגרים שנמצאו: %@";
 "Couldn't remove %@ from the repositories found: %@" = "לא ניתן להסיר את %@ מרשימת המאגרים שנמצאו: %@";
-"Couldn't clear the repositories found: %@" = "לא ניתן לנקות את רשימת המאגרים שנמצאו: %@";
+"Couldn't clear the list of repositories found: %@" = "לא ניתן לנקות את רשימת המאגרים שנמצאו: %@";
 "Check the global hook status before changing it." = "יש לבדוק את מצב ההוק הגלובלי לפני שינויו.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "המאגר %@ לא נוסף והוסר מהרשימה כי המאגר שבתיקייה השתנה מאז ש־Git רשם אותו.";
 "%@ was not added and left the list: the folder is not available." = "המאגר %@ לא נוסף והוסר מהרשימה כי התיקייה אינה זמינה.";

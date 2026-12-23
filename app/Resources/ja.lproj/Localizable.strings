@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ファイル · %@フォルダ";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "リポジトリが変更されました。フォルダを取り除いてから、もう一度追加してください。";
+"The repository changed. Remove the folder from the list and add it again." = "リポジトリが変更されました。フォルダをリストから取り除いてから、もう一度追加してください。";
 "No worktrees available." = "利用できるワークツリーがありません。";
 "The process ended without a report (code %lld)." = "プロセスがレポートを出力せずに終了しました（コード%lld）。";
 "The repository in the folder changed since Git registered it." = "Gitが登録した後に、フォルダ内のリポジトリが変更されました。";
 "Couldn't read the repositories found: %@" = "検出されたリポジトリを読み込めませんでした: %@";
 "Couldn't remove %@ from the repositories found: %@" = "検出されたリポジトリから%@を取り除けませんでした: %@";
-"Couldn't clear the repositories found: %@" = "検出されたリポジトリを消去できませんでした: %@";
+"Couldn't clear the list of repositories found: %@" = "検出されたリポジトリのリストを消去できませんでした: %@";
 "Check the global hook status before changing it." = "変更する前に、グローバルフックの状態を確認してください。";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@は追加されず、リストから取り除かれました: Gitが登録した後に、フォルダ内のリポジトリが変更されました。";
 "%@ was not added and left the list: the folder is not available." = "%@は追加されず、リストから取り除かれました: フォルダを利用できません。";

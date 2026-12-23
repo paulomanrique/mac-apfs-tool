@@ -85,7 +85,7 @@
 "Continue" = "Kompli";
 "Done" = "Lest";
 "Deduplicate on APFS?" = "Tiddeduplika fuq APFS?";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool se janalizza mill-ġdid dawn il-folders u jissostitwixxi kopji identiċi eliġibbli bi kloni indipendenti. Dan jinkludi fajls injorati mill-Git. Il-lott ma jistax jitneħħa lura.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool se janalizza mill-ġdid dawn il-folders u jissostitwixxi kopji identiċi eliġibbli bi kloni indipendenti. Dan jinkludi fajls injorati mill-Git. Il-lott ma jistax jitreġġa' lura.";
 "%@ · %@ in duplicates · partial analysis" = "%@ · %@ f'duplikati · analiżi parzjali";
 "%@ · %@ in duplicates" = "%@ · %@ f'duplikati";
 "The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "L-analiżi ta' qabel kienet parzjali. Id-deduplikazzjoni terġa' taqra kull folder u tieqaf jekk xi oġġett jibqa' ma jinqarax jew jinbidel.";
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ fajls · %@ folders";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Ir-repożitorju nbidel. Neħħi l-folder u żidu mill-ġdid.";
+"The repository changed. Remove the folder from the list and add it again." = "Ir-repożitorju nbidel. Neħħi l-folder mil-lista u żidu mill-ġdid.";
 "No worktrees available." = "L-ebda worktree disponibbli.";
 "The process ended without a report (code %lld)." = "Il-proċess intemm mingħajr rapport (kodiċi %lld).";
 "The repository in the folder changed since Git registered it." = "Ir-repożitorju fil-folder inbidel minn meta l-Git irreġistrah.";
 "Couldn't read the repositories found: %@" = "Ma setgħux jinqraw ir-repożitorji misjuba: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Ma setax jitneħħa %@ mir-repożitorji misjuba: %@";
-"Couldn't clear the repositories found: %@" = "Ma setax jitnaddfu r-repożitorji misjuba: %@";
+"Couldn't clear the list of repositories found: %@" = "Il-lista tar-repożitorji misjuba ma setgħetx titnaddaf: %@";
 "Check the global hook status before changing it." = "Iċċekkja l-istat tal-hook globali qabel ma tbiddlu.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ ma żdiedx u ħalla l-lista: ir-repożitorju fil-folder inbidel minn meta l-Git irreġistrah.";
 "%@ was not added and left the list: the folder is not available." = "%@ ma żdiedx u ħalla l-lista: il-folder mhux disponibbli.";
@@ -153,7 +153,7 @@
 "Checking the global Git hook…" = "Qed jiċċekkja l-hook globali tal-Git…";
 "Finding worktrees for %@…" = "Qed isib il-worktrees ta' %@…";
 "Registering %@ with the global hook…" = "Qed jirreġistra %@ mal-hook globali…";
-"Turning on the global Git hook…" = "Qed ixgħel il-hook globali tal-Git…";
+"Turning on the global Git hook…" = "Qed jixgħel il-hook globali tal-Git…";
 "Removing the global Git hook…" = "Qed ineħħi l-hook globali tal-Git…";
 "Repairing the global Git hook…" = "Qed isewwi l-hook globali tal-Git…";
 "Checking %@…" = "Qed jiċċekkja %@…";
@@ -204,7 +204,7 @@
 "No copies with duplicate files found." = "Ma nstabet l-ebda kopja b'fajls duplikati.";
 "Search for copies canceled · %@" = "It-tfittxija għal kopji ġiet ikkanċellata · %@";
 "Comparing copies of %@ · %lld of %lld" = "Qed iqabbel il-kopji ta' %@ · %lld minn %lld";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool se janalizza mill-ġdid dawn il-folders u jissostitwixxi kopji identiċi eliġibbli bi kloni indipendenti. Kull folder jibqa' jaħdem waħdu, u d-data .hg u .svn ma tintmessx. Il-lott ma jistax jitneħħa lura.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool se janalizza mill-ġdid dawn il-folders u jissostitwixxi kopji identiċi eliġibbli bi kloni indipendenti. Kull folder jibqa' jaħdem waħdu, u d-data .hg u .svn ma tintmessx. Il-lott ma jistax jitreġġa' lura.";
 
 /* Folders to look in */
 "Configuration" = "Konfigurazzjoni";
@@ -231,4 +231,4 @@
 "Deduplication stopped. Look again to measure these folders." = "Id-deduplikazzjoni waqfet. Fittex mill-ġdid biex tkejjel dawn il-folders.";
 "Looking in %@…" = "Qed ifittex f'%@…";
 "Search canceled · %@" = "It-tfittxija ġiet ikkanċellata · %@";
-"Adding one from outside your folders also shares its node_modules and vendor automatically." = "Iż-żieda ta' waħda minn barra l-folders tiegħek taqsam ukoll in-node_modules u l-vendor tagħha awtomatikament.";
+"Adding one from outside your folders also shares its node_modules and vendor automatically." = "Iż-żieda ta' wieħed minn barra l-folders tiegħek taqsam ukoll in-node_modules u l-vendor tiegħu awtomatikament.";

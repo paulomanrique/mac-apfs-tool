@@ -6,6 +6,9 @@ cd "$(dirname "$0")"
 # Runs the app in each language given: by default English, Brazilian Portuguese
 # and Arabic, which lays the window out from right to left.
 [ $# -gt 0 ] || set -- en pt-BR ar
+for language in "$@"; do
+  [ -d "app/Resources/$language.lproj" ] || { echo "test.sh: no app/Resources/$language.lproj" >&2; exit 2; }
+done
 
 # The language files first: they are cheap to check, and a wrong one would make
 # the runs below fail for a confusing reason.

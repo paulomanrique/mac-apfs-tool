@@ -17,7 +17,7 @@
 			<key>two</key>
 			<string>Níorbh fhéidir dhá mhír a anailísiú</string>
 			<key>few</key>
-			<string>Níorbh fhéidir %2$@ mír a anailísiú</string>
+			<string>Níorbh fhéidir %2$@ mhír a anailísiú</string>
 			<key>many</key>
 			<string>Níorbh fhéidir %2$@ mír a anailísiú</string>
 			<key>other</key>
@@ -105,7 +105,7 @@
 			<key>two</key>
 			<string>dhá chlón cruthaithe</string>
 			<key>few</key>
-			<string>%3$lld clón cruthaithe</string>
+			<string>%3$lld chlón cruthaithe</string>
 			<key>many</key>
 			<string>%3$lld gclón cruthaithe</string>
 			<key>other</key>
@@ -151,7 +151,7 @@
 			<key>few</key>
 			<string>%1$lld athsholáthar deimhnithe</string>
 			<key>many</key>
-			<string>%1$lld athsholáthar deimhnithe</string>
+			<string>%1$lld n-athsholáthar deimhnithe</string>
 			<key>other</key>
 			<string>%1$lld athsholáthar deimhnithe</string>
 		</dict>
@@ -169,15 +169,15 @@
 			<key>zero</key>
 			<string>Níor athsholáthraíodh comhaid</string>
 			<key>one</key>
-			<string>comhad amháin athsholáthairthe</string>
+			<string>comhad amháin athsholáthraithe</string>
 			<key>two</key>
-			<string>dhá chomhad athsholáthairthe</string>
+			<string>dhá chomhad athsholáthraithe</string>
 			<key>few</key>
-			<string>%lld comhad athsholáthairthe</string>
+			<string>%lld chomhad athsholáthraithe</string>
 			<key>many</key>
-			<string>%lld gcomhad athsholáthairthe</string>
+			<string>%lld gcomhad athsholáthraithe</string>
 			<key>other</key>
-			<string>%lld comhad athsholáthairthe</string>
+			<string>%lld comhad athsholáthraithe</string>
 		</dict>
 	</dict>
 	<key>%lld skipped</key>
@@ -239,7 +239,7 @@
 			<key>two</key>
 			<string>dhá ghrúpa cóipeanna</string>
 			<key>few</key>
-			<string>%lld grúpa cóipeanna</string>
+			<string>%lld ghrúpa cóipeanna</string>
 			<key>many</key>
 			<string>%lld ngrúpa cóipeanna</string>
 			<key>other</key>
@@ -261,7 +261,7 @@
 			<key>two</key>
 			<string>dhá ghrúpa spleáchas</string>
 			<key>few</key>
-			<string>%lld grúpa spleáchas</string>
+			<string>%lld ghrúpa spleáchas</string>
 			<key>many</key>
 			<string>%lld ngrúpa spleáchas</string>
 			<key>other</key>
@@ -279,15 +279,15 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>ceann amháin ar tugadh neamhaird de</string>
+			<string>ceann amháin a ndearnadh neamhaird de</string>
 			<key>two</key>
-			<string>dhá cheann ar tugadh neamhaird díobh</string>
+			<string>dhá cheann a ndearnadh neamhaird díobh</string>
 			<key>few</key>
-			<string>%lld ar tugadh neamhaird díobh</string>
+			<string>%lld a ndearnadh neamhaird díobh</string>
 			<key>many</key>
-			<string>%lld ar tugadh neamhaird díobh</string>
+			<string>%lld a ndearnadh neamhaird díobh</string>
 			<key>other</key>
-			<string>%lld ar tugadh neamhaird díobh</string>
+			<string>%lld a ndearnadh neamhaird díobh</string>
 		</dict>
 	</dict>
 </dict>

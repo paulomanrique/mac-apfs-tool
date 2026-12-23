@@ -2,16 +2,16 @@
 "Canceling…" = "Ana sokewa…";
 "Cancel" = "Soke";
 "Stop the analysis. Previous results are kept." = "Tsayar da nazarin. Za a riƙe sakamakon da suka gabata.";
-"Candidates reviewed" = "'Yan takarar da aka duba";
+"Candidates reviewed" = "Abubuwan da aka duba";
 "Step progress" = "Ci gaban mataki";
-"Preparing replacements…" = "Ana shirya maye gurbin…";
+"Preparing replacements…" = "Ana shirya maye gurbi…";
 "Finding worktrees and checking the repository…" = "Ana neman worktree da duba ma'ajiyar…";
 "Details" = "Cikakkun bayanai";
 "Dismiss result" = "Rufe sakamakon";
-"Estimated APFS savings" = "Tattalin arzikin APFS da aka kiyasta";
+"Estimated APFS savings" = "Tanadin fili na APFS da aka kiyasta";
 "in duplicates" = "a cikin kwafi iri ɗaya";
 "·  %@ logical" = "·  %@ na hankali";
-"Logical bytes shared between the analyzed files. Physical savings and the eligible total may differ." = "Bytes na hankali da aka raba tsakanin fayilolin da aka yi nazari a kansu. Tattalin arziki na zahiri da jimlar da ta dace na iya bambanta.";
+"Logical bytes shared between the analyzed files. Physical savings and the eligible total may differ." = "Bytes na hankali da aka raba tsakanin fayilolin da aka yi nazari a kansu. Tanadi na zahiri da jimlar da ta cancanta na iya bambanta.";
 "Forget" = "Manta";
 
 /* Dashboard */
@@ -23,21 +23,21 @@
 "Show in Finder" = "Nuna a Finder";
 "Hooks active" = "Hook suna aiki";
 "Hooks" = "Hook";
-"Deduplicating…" = "Ana cire kwafi…";
+"Deduplicating…" = "Ana cire maimaici…";
 "Analyzing…" = "Ana nazari…";
-"Deduplicate" = "Cire kwafi";
+"Deduplicate" = "Cire maimaici";
 "Partial analysis · %@" = "Nazarin wani yanki · %@";
 "Worktree unavailable · %@" = "Babu worktree · %@";
 "%@ of duplicate data can be shared using APFS clones." = "Ana iya raba %@ na bayanan kwafi ta amfani da clone na APFS.";
 "Dismiss" = "Rufe";
 "Refresh analysis" = "Sabunta nazarin";
-"Deduplicate pending" = "Cire kwafin da ke jiran aiki";
+"Deduplicate pending" = "Cire maimaicin da ke jiran aiki";
 "Partial totals · %lld of %lld repositories have an analysis" = "Jimlar wani yanki · ma'ajiyoyi %lld cikin %lld suna da nazari";
 "Partial totals · %@" = "Jimlar wani yanki · %@";
 "Repository / Worktree" = "Ma'ajiya / Worktree";
 "Size" = "Girma";
 "Worktrees" = "Worktree";
-"Savings" = "Tattalin arziki";
+"Savings" = "Tanadi";
 "Potential" = "Iya yiwuwa";
 "Estimates use logical bytes. The space freed may vary with APFS metadata and snapshots." = "Kiyasin yana amfani da bytes na hankali. Filin da za a saki na iya bambanta bisa ga metadata da snapshot na APFS.";
 "Keep track of your worktrees" = "Bi diddigin worktree ɗinka";
@@ -54,11 +54,11 @@
 "Unknown state" = "Yanayin da ba a sani ba";
 "The hook is installed, but hook.%@.enabled=false in your Git configuration keeps it off." = "An shigar da hook ɗin, amma hook.%@.enabled=false a cikin saitinka na Git yana riƙe shi a kashe.";
 "The hook is installed, but a Git setting with enabled=false keeps it off." = "An shigar da hook ɗin, amma wani saitin Git da enabled=false yana riƙe shi a kashe.";
-"A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Hook guda ɗaya yana shafar kowace ma'ajiya. Idan wani kayan aiki ya ƙirƙiri worktree, ana raba fayilolinsa kafin Git ya gama, don haka ƙirƙirar ta ɗauki ɗan lokaci. Checkout da haɗewa suna sabunta app ɗin kawai. Ma'ajiyoyin da ba ka ƙara ba tukuna ana jera su a wannan Mac ɗin kawai.";
+"A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Hook guda ɗaya yana shafar kowace ma'ajiya. Idan wani kayan aiki ya ƙirƙiri worktree, ana raba fayilolinta kafin Git ya gama, don haka ƙirƙirarta tana ɗaukar ɗan ƙarin lokaci. Checkout da haɗewa suna sabunta app ɗin kawai. Ma'ajiyoyin da ba ka ƙara ba tukuna ana jera su a wannan Mac ɗin kawai.";
 "New worktrees share their files before Git finishes creating them. Checkouts and merges only refresh the app." = "Sababbin worktree suna raba fayilolinsu kafin Git ya gama ƙirƙirar su. Checkout da haɗewa suna sabunta app ɗin kawai.";
 "The hook file doesn't match this app or was removed. Repair it to restore it." = "Fayil ɗin hook bai dace da wannan app ɗin ba ko an cire shi. Gyara shi don mayar da shi.";
 "Requires Git with named hooks (2.54 or newer). Use the per-repository hooks below." = "Yana buƙatar Git mai hook masu suna (2.54 ko sabuwa). Yi amfani da hook na kowace ma'ajiya da ke ƙasa.";
-"Global Git hook" = "Hook na Git na duniya baki ɗaya";
+"Global Git hook" = "Hook na Git na duniya";
 "Writes an include.path line to" = "Yana rubuta layin include.path zuwa";
 "Turn on for all repositories" = "Kunna ga duk ma'ajiyoyi";
 "Remove" = "Cire";
@@ -68,7 +68,7 @@
 "Clear" = "Share";
 "Clear the list. Repositories come back when Git uses them again." = "Share jerin. Ma'ajiyoyi za su dawo idan Git ya sake amfani da su.";
 "Add" = "Ƙara";
-"Ignore" = "Yi watsi da";
+"Ignore" = "Yi watsi";
 "and %lld more" = "da wasu %lld";
 "Turn on Git hooks" = "Kunna hook na Git";
 "2 of 2" = "2 cikin 2";
@@ -84,31 +84,31 @@
 "Close" = "Rufe";
 "Continue" = "Ci gaba";
 "Done" = "An gama";
-"Deduplicate on APFS?" = "A cire kwafi a APFS?";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool zai sake nazarin waɗannan manyan fayilolin kuma ya maye gurbin kwafin da suka yi kama ɗaya da suka dace da clone masu zaman kansu. Wannan ya haɗa da fayilolin da Git ya yi watsi da su. Ba za a iya soke wannan rukunin ba.";
+"Deduplicate on APFS?" = "A cire maimaici a APFS?";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "mac-apfs-tool zai sake nazarin waɗannan manyan fayilolin, ya kuma sanya clone masu zaman kansu a madadin kwafin iri ɗaya da suka cancanta. Wannan ya haɗa da fayilolin da Git ya yi watsi da su. Ba za a iya janye canje-canjen wannan rukunin ba.";
 "%@ · %@ in duplicates · partial analysis" = "%@ · %@ a cikin kwafi · nazarin wani yanki";
 "%@ · %@ in duplicates" = "%@ · %@ a cikin kwafi";
-"The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "Nazarin da ya gabata na wani yanki ne. Cire kwafin yana sake karanta kowace babbar fayil kuma yana tsayawa idan wani abu bai iya karantawa ko ya canza.";
+"The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "Nazarin da ya gabata na wani yanki ne. Cire maimaici yana sake karanta kowane babban fayil kuma yana tsayawa idan har yanzu ba a iya karanta wani abu ba ko kuma ya canza.";
 "Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "Rufe editoci, build, rumbun bayanai da kayan aikin daidaitawa. Rubuce-rubucen da aka yi a lokaci guda na iya ɓacewa.";
-"Nothing is writing to the folders above." = "Babu abin da yake rubutawa a manyan fayilolin da ke sama.";
-"Deduplicate now" = "Cire kwafi yanzu";
+"Nothing is writing to the folders above." = "Babu wani shiri da ke rubutu a manyan fayilolin da ke sama.";
+"Deduplicate now" = "Cire maimaici yanzu";
 
 /* Store: labels */
 "Installed" = "An shigar";
 "Not installed" = "Ba a shigar ba";
 "Incomplete" = "Bai cika ba";
 "Existing hooks kept" = "An riƙe hook da suke nan";
-"Custom core.hooksPath" = "core.hooksPath na keɓance";
+"Custom core.hooksPath" = "core.hooksPath na musamman";
 "Reinstall needed" = "Ana buƙatar sake shigarwa";
 "Local hooks: installed" = "Hook na wuri: an shigar";
 "Local hooks: not installed" = "Hook na wuri: ba a shigar ba";
 "Local hooks: incomplete" = "Hook na wuri: bai cika ba";
 "Local hooks: existing hooks kept" = "Hook na wuri: an riƙe hook da suke nan";
-"Local hooks: custom core.hooksPath" = "Hook na wuri: core.hooksPath na keɓance";
+"Local hooks: custom core.hooksPath" = "Hook na wuri: core.hooksPath na musamman";
 "Local hooks: reinstall needed" = "Hook na wuri: ana buƙatar sake shigarwa";
-"Covered by the global hook" = "Hook na duniya ya shafa shi";
+"Covered by the global hook" = "Yana ƙarƙashin hook na duniya";
 "Excluded from the global hook" = "An keɓe shi daga hook na duniya";
-"Disabled in the repository configuration" = "A kashe a saitika na ma'ajiyar";
+"Disabled in the repository configuration" = "A kashe a saitin ma'ajiyar";
 "Partial coverage in worktrees" = "Shafar wani yanki a worktree";
 "Outside the global hook" = "A wajen hook na duniya";
 "Global hook needs repair" = "Hook na duniya yana buƙatar gyara";
@@ -120,7 +120,7 @@
 "Grouping by size" = "Ana haɗa su bisa ga girma";
 "Checking APFS clones" = "Ana duba clone na APFS";
 "Reading the start of files" = "Ana karanta farkon fayiloli";
-"Calculating hashes" = "Ana ƙidaya hash";
+"Calculating hashes" = "Ana lissafin hash";
 "Comparing contents" = "Ana kwatanta abin da ke ciki";
 "Summarizing results" = "Ana taƙaita sakamakon";
 "Analyzing files" = "Ana nazarin fayiloli";
@@ -137,16 +137,16 @@
 "%@ files · %@ folders" = "Fayiloli %@ · manyan fayiloli %@";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Ma'ajiyar ta canza. Cire babbar fayil ɗin kuma a sake ƙara ta.";
+"The repository changed. Remove the folder from the list and add it again." = "Ma'ajiyar ta canza. Cire babban fayil ɗin daga jerin kuma a sake ƙara shi.";
 "No worktrees available." = "Babu worktree da ake da su.";
 "The process ended without a report (code %lld)." = "Tsarin ya ƙare ba tare da rahoto ba (lamba %lld).";
-"The repository in the folder changed since Git registered it." = "ma'ajiyar da ke babbar fayil ɗin ta canza tun da Git ya yi mata rajista.";
+"The repository in the folder changed since Git registered it." = "Ma'ajiyar da ke babban fayil ɗin ta canza tun da Git ya yi mata rajista.";
 "Couldn't read the repositories found: %@" = "An kasa karanta ma'ajiyoyin da aka samu: %@";
 "Couldn't remove %@ from the repositories found: %@" = "An kasa cire %@ daga ma'ajiyoyin da aka samu: %@";
-"Couldn't clear the repositories found: %@" = "An kasa share ma'ajiyoyin da aka samu: %@";
+"Couldn't clear the list of repositories found: %@" = "An kasa share jerin ma'ajiyoyin da aka samu: %@";
 "Check the global hook status before changing it." = "Duba yanayin hook na duniya kafin canza shi.";
-"%@ was not added and left the list: the repository in the folder changed since Git registered it." = "Ba a ƙara %@ ba kuma ta bar jerin: ma'ajiyar da ke babbar fayil ɗin ta canza tun da Git ya yi mata rajista.";
-"%@ was not added and left the list: the folder is not available." = "Ba a ƙara %@ ba kuma ta bar jerin: babu babbar fayil ɗin.";
+"%@ was not added and left the list: the repository in the folder changed since Git registered it." = "Ba a ƙara %@ ba kuma ta bar jerin: ma'ajiyar da ke babban fayil ɗin ta canza tun da Git ya yi mata rajista.";
+"%@ was not added and left the list: the folder is not available." = "Ba a ƙara %@ ba kuma ta bar jerin: babu babban fayil ɗin.";
 "%@ was not added: %@" = "Ba a ƙara %@ ba: %@";
 
 /* Store: picker and busy */
@@ -162,8 +162,8 @@
 "Installing hooks for %@…" = "Ana shigar da hook na %@…";
 "Removing hooks from %@…" = "Ana cire hook daga %@…";
 "Checking hooks for %@…" = "Ana duba hook na %@…";
-"Deduplicating %@ · Repository %lld of %lld" = "Ana cire kwafin %@ · Ma'ajiya %lld cikin %lld";
-"Deduplicating %@" = "Ana cire kwafin %@";
+"Deduplicating %@ · Repository %lld of %lld" = "Ana cire maimaici a %@ · Ma'ajiya %lld cikin %lld";
+"Deduplicating %@" = "Ana cire maimaici a %@";
 "Analyzing %@ · Repository %lld of %lld" = "Ana nazarin %@ · Ma'ajiya %lld cikin %lld";
 "Analyzing %@" = "Ana nazarin %@";
 
@@ -174,18 +174,18 @@
 "%@ · Global hook · %@" = "%@ · Hook na duniya · %@";
 "%@ · Hooks · %@" = "%@ · Hook · %@";
 "Final check failed · %@" = "Dubawar ƙarshe ta gaza · %@";
-"Deduplication interrupted · %@" = "An katse cire kwafin · %@";
+"Deduplication interrupted · %@" = "An katse cire maimaici · %@";
 "Analysis canceled · %@ · %@" = "An soke nazarin · %@ · %@";
 "less than 1 s" = "ƙasa da daƙiƙa 1";
 "%lld s" = "daƙiƙa %lld";
-"Deduplication complete · %@" = "An gama cire kwafin · %@";
+"Deduplication complete · %@" = "An gama cire maimaici · %@";
 "%@ · %@ · Total time: %@" = "%@ · %@ · Jimlar lokaci: %@";
 "Analysis complete · %@ · %@" = "An gama nazarin · %@ · %@";
 "Analysis failed for %lld of %lld · %@" = "Nazarin ya gaza ga %lld cikin %lld · %@";
 
 /* Language settings */
 "Language" = "Harshe";
-"System default" = "Tsarin asali";
+"System default" = "Harshen tsarin";
 "The new language applies after the app restarts." = "Sabon harshen zai yi aiki bayan app ɗin ya sake farawa.";
 "Restart now" = "Sake fara yanzu";
 "Restarting…" = "Ana sake farawa…";
@@ -195,19 +195,19 @@
 "Other duplicated files" = "Sauran fayilolin kwafi";
 "Look again" = "Sake nema";
 "can be shared using APFS clones" = "ana iya raba su ta amfani da clone na APFS";
-"Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kwafin wani aiki da ba worktree na Git ba ne, kamar checkout na Mercurial da aka kwafa zuwa wata babbar fayil, da manyan fayilolin node_modules ko vendor da aka shigar fiye da sau ɗaya.";
+"Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kwafin wani aiki da ba worktree na Git ba ne, kamar checkout na Mercurial da aka kwafa zuwa wani babban fayil, da manyan fayilolin node_modules ko vendor da aka shigar fiye da sau ɗaya.";
 "Share node_modules and vendor automatically" = "Raba node_modules da vendor ta atomatik";
-"While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Yayin da app ɗin ke buɗe, yana duba cikin waɗannan manyan fayilolin kuma yana raba sababbi ko waɗanda aka sabunta cikin dogaro bayan minti 5 babu canji. Ba a taɓa raba fayilolin aikin ta atomatik ba.";
+"While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Yayin da app ɗin ke buɗe, yana duba cikin waɗannan manyan fayilolin kuma yana raba sababbin dogaro ko waɗanda aka sabunta bayan minti 5 ba tare da canji ba. Ba a taɓa raba fayilolin aikin ta atomatik ba.";
 "Checking dependency folders…" = "Ana duba manyan fayilolin dogaro…";
 "Sharing %@" = "Ana raba %@";
 "Dependencies shared automatically · %@ · %@" = "An raba dogaron ta atomatik · %@ · %@";
 "No copies with duplicate files found." = "Ba a samu kwafi masu fayilolin kwafi ba.";
 "Search for copies canceled · %@" = "An soke neman kwafi · %@";
 "Comparing copies of %@ · %lld of %lld" = "Ana kwatanta kwafin %@ · %lld cikin %lld";
-"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool zai sake nazarin waɗannan manyan fayilolin kuma ya maye gurbin kwafin da suka yi kama ɗaya da suka dace da clone masu zaman kansu. Kowace babbar fayil za ta ci gaba da aiki ita kaɗai, kuma ba za a taɓa bayanan .hg da .svn ba. Ba za a iya soke wannan rukunin ba.";
+"mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "mac-apfs-tool zai sake nazarin waɗannan manyan fayilolin, ya kuma sanya clone masu zaman kansu a madadin kwafin iri ɗaya da suka cancanta. Kowane babban fayil zai ci gaba da aiki shi kaɗai, kuma ba za a taɓa bayanan .hg da .svn ba. Ba za a iya janye canje-canjen wannan rukunin ba.";
 
 /* Folders to look in */
-"Configuration" = "Saitika";
+"Configuration" = "Saiti";
 "Folders" = "Manyan fayiloli";
 "Folders…" = "Manyan fayiloli…";
 "Add folders" = "Ƙara manyan fayiloli";
@@ -219,16 +219,16 @@
 "Nothing found" = "Ba a samu komai ba";
 "Repositories found" = "Ma'ajiyoyin da aka samu";
 "Analyze" = "Yi nazari";
-"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "Ƙara manyan fayiloli gwargwadon yadda kake so. mac-apfs-tool yana nema a ciki ma'ajiyoyin Git tare da worktree ɗinsu, kwafin ayyuka da dogaron da aka maimaita.";
-"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "mac-apfs-tool yana nema a waɗannan manyan fayilolin ma'ajiyoyin Git tare da worktree ɗinsu, kwafin ayyuka da dogaron da aka maimaita.";
+"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "Ƙara manyan fayiloli gwargwadon yadda kake so. mac-apfs-tool yana neman ma'ajiyoyin Git tare da worktree ɗinsu, kwafin ayyuka da dogaron da aka maimaita a cikinsu.";
+"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "mac-apfs-tool yana neman ma'ajiyoyin Git tare da worktree ɗinsu, kwafin ayyuka da dogaron da aka maimaita a cikin waɗannan manyan fayilolin.";
 "Choose as many folders as you like. mac-apfs-tool finds the repositories and copies inside them." = "Zaɓi manyan fayiloli gwargwadon yadda kake so. mac-apfs-tool yana samun ma'ajiyoyi da kwafin da ke cikinsu.";
 "Choose the folders to look in." = "Zaɓi manyan fayilolin da za a nema a ciki.";
 "No Git repositories found in your folders." = "Ba a samu ma'ajiyoyin Git a manyan fayilolinka ba.";
-"Stop looking in this folder. Keeps your files and hooks." = "Daina nema a wannan babbar fayil ɗin. Zai riƙe fayilolinka da hook ɗinka.";
+"Stop looking in this folder. Keeps your files and hooks." = "Daina nema a wannan babban fayil ɗin. Zai riƙe fayilolinka da hook ɗinka.";
 "Ignore this repository. Keeps your files and hooks." = "Yi watsi da wannan ma'ajiyar. Zai riƙe fayilolinka da hook ɗinka.";
-"Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place." = "Ana riƙe hook da suke nan da na keɓance. Cire babbar fayil yana bar fayilolinta da hook da aka shigar a wurinsu.";
-"Some items in this folder couldn't be read, so something may be missing." = "Wasu abubuwa a wannan babbar fayil ɗin ba su iya karantawa ba, don haka wani abu na iya ɓacewa.";
-"Deduplication stopped. Look again to measure these folders." = "Cire kwafin ya tsaya. Sake nema don auna waɗannan manyan fayilolin.";
+"Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place." = "Ana riƙe hook da suke nan da na musamman. Cire babban fayil yana barin fayilolinsa da hook da aka shigar a wurinsu.";
+"Some items in this folder couldn't be read, so something may be missing." = "Ba a iya karanta wasu abubuwa a wannan babban fayil ɗin ba, don haka mai yiwuwa akwai abin da bai fito ba.";
+"Deduplication stopped. Look again to measure these folders." = "Cire maimaici ya tsaya. Sake nema don auna waɗannan manyan fayilolin.";
 "Looking in %@…" = "Ana nema a %@…";
 "Search canceled · %@" = "An soke neman · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Ƙara ɗaya daga wajen manyan fayilolinka yana kuma raba node_modules da vendor ɗinta ta atomatik.";

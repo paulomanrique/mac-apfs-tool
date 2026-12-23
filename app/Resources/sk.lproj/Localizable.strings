@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ súborov · %@ priečinkov";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Repozitár sa zmenil. Odstráňte priečinok a znova ho pridajte.";
+"The repository changed. Remove the folder from the list and add it again." = "Repozitár sa zmenil. Odstráňte priečinok zo zoznamu a znova ho pridajte.";
 "No worktrees available." = "Nie sú dostupné žiadne worktrees.";
 "The process ended without a report (code %lld)." = "Proces skončil bez hlásenia (kód %lld).";
 "The repository in the folder changed since Git registered it." = "Repozitár v priečinku sa zmenil od času, keď ho Git zaregistroval.";
 "Couldn't read the repositories found: %@" = "Nepodarilo sa prečítať nájdené repozitáre: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Nepodarilo sa odstrániť %@ z nájdených repozitárov: %@";
-"Couldn't clear the repositories found: %@" = "Nepodarilo sa vymazať nájdené repozitáre: %@";
+"Couldn't clear the list of repositories found: %@" = "Nepodarilo sa vymazať zoznam nájdených repozitárov: %@";
 "Check the global hook status before changing it." = "Skontrolujte stav globálneho hooka pred jeho zmenou.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ nebol pridaný a bol odstránený zo zoznamu: repozitár v priečinku sa zmenil od času, keď ho Git zaregistroval.";
 "%@ was not added and left the list: the folder is not available." = "%@ nebol pridaný a bol odstránený zo zoznamu: priečinok nie je dostupný.";

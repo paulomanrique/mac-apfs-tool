@@ -2,7 +2,7 @@
 "Canceling…" = "Yn canslo…";
 "Cancel" = "Canslo";
 "Stop the analysis. Previous results are kept." = "Atal y dadansoddiad. Cedwir y canlyniadau blaenorol.";
-"Candidates reviewed" = "Ymgeiswyr wedi'u hadolygu";
+"Candidates reviewed" = "Eitemau wedi'u hadolygu";
 "Step progress" = "Cynnydd y cam";
 "Preparing replacements…" = "Yn paratoi amnewidiadau…";
 "Finding worktrees and checking the repository…" = "Yn dod o hyd i worktrees ac yn gwirio'r storfa…";
@@ -28,7 +28,7 @@
 "Deduplicate" = "Dad-ddyblygu";
 "Partial analysis · %@" = "Dadansoddiad rhannol · %@";
 "Worktree unavailable · %@" = "Worktree ddim ar gael · %@";
-"%@ of duplicate data can be shared using APFS clones." = "Gall %@ o ddata dyblyg rannu storfa gan ddefnyddio clonau APFS.";
+"%@ of duplicate data can be shared using APFS clones." = "Gellir rhannu %@ o ddata dyblyg gan ddefnyddio clonau APFS.";
 "Dismiss" = "Diystyru";
 "Refresh analysis" = "Adnewyddu'r dadansoddiad";
 "Deduplicate pending" = "Dad-ddyblygu'r rhai sy'n aros";
@@ -39,7 +39,7 @@
 "Worktrees" = "Worktrees";
 "Savings" = "Arbedion";
 "Potential" = "Potensial";
-"Estimates use logical bytes. The space freed may vary with APFS metadata and snapshots." = "Mae amcangyfrifon yn defnyddio beitiau rhesymegol. Gall y gofod a ryddheir amrywio yn ôl metadata a cipluniau APFS.";
+"Estimates use logical bytes. The space freed may vary with APFS metadata and snapshots." = "Mae amcangyfrifon yn defnyddio beitiau rhesymegol. Gall y gofod a ryddheir amrywio yn ôl metadata a chipluniau APFS.";
 "Keep track of your worktrees" = "Cadw golwg ar eich worktrees";
 
 /* Setup panels */
@@ -47,14 +47,14 @@
 "Couldn't check" = "Methwyd gwirio";
 "Active for all repositories" = "Yn weithredol i bob storfa";
 "Off" = "I ffwrdd";
-"Needs repair" = "Angen ei trwsio";
+"Needs repair" = "Angen ei drwsio";
 "Disabled in your Git configuration" = "Wedi'i analluogi yn eich cyfluniad Git";
 "Existing configuration kept" = "Y cyfluniad presennol wedi'i gadw";
 "Unavailable in this Git version" = "Dim ar gael yn y fersiwn Git hon";
 "Unknown state" = "Cyflwr anhysbys";
 "The hook is installed, but hook.%@.enabled=false in your Git configuration keeps it off." = "Mae'r hook wedi'i osod, ond mae hook.%@.enabled=false yn eich cyfluniad Git yn ei gadw i ffwrdd.";
 "The hook is installed, but a Git setting with enabled=false keeps it off." = "Mae'r hook wedi'i osod, ond mae gosodiad Git ag enabled=false yn ei gadw i ffwrdd.";
-"A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Mae un hook yn cwmpasu pob storfa. Pan fydd unrhyw offeryn yn creu worktree, rennir ei ffeiliau cyn i Git orffen, felly mae'n cymryd ychydig yn hirach i'w greu. Mae checkouts a chyfuniadau'n adnewyddu'r ap yn unig. Rhestrir storfeydd nad ydych wedi'u hychwanegu eto ar y Mac hwn yn unig.";
+"A single hook covers every repository. When any tool creates a worktree, its files are shared before Git finishes, so creating it takes a little longer. Checkouts and merges only refresh the app. Repositories you haven't added yet are listed on this Mac only." = "Mae un hook yn cwmpasu pob storfa. Pan fydd unrhyw offeryn yn creu worktree, rennir ei ffeiliau cyn i Git orffen, felly mae'n cymryd ychydig yn hirach i'w chreu. Mae checkouts a chyfuniadau'n adnewyddu'r ap yn unig. Rhestrir storfeydd nad ydych wedi'u hychwanegu eto ar y Mac hwn yn unig.";
 "New worktrees share their files before Git finishes creating them. Checkouts and merges only refresh the app." = "Mae worktrees newydd yn rhannu eu ffeiliau cyn i Git orffen eu creu. Mae checkouts a chyfuniadau'n adnewyddu'r ap yn unig.";
 "The hook file doesn't match this app or was removed. Repair it to restore it." = "Nid yw ffeil yr hook yn cyfateb i'r ap hwn neu cafodd ei thynnu. Trwsiwch hi i'w hadfer.";
 "Requires Git with named hooks (2.54 or newer). Use the per-repository hooks below." = "Mae angen Git â hooks wedi'u henwi (2.54 neu'n fwy newydd). Defnyddiwch y hooks fesul storfa isod.";
@@ -89,7 +89,7 @@
 "%@ · %@ in duplicates · partial analysis" = "%@ · %@ mewn dyblygiadau · dadansoddiad rhannol";
 "%@ · %@ in duplicates" = "%@ · %@ mewn dyblygiadau";
 "The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "Roedd y dadansoddiad blaenorol yn rhannol. Mae dad-ddyblygu'n ailddarllen pob ffolder ac yn stopio os yw eitem yn dal yn annarllenadwy neu'n newid.";
-"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "Caewch olygyddion, adeiladau, cronfeydd data ac offer cydamseru. Gall ysgrifeniadau cydamserol gael eu colli.";
+"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "Caewch olygyddion, cronfeydd data ac offer cydamseru, ac ataliwch brosesau adeiladu meddalwedd. Gall ysgrifeniadau cydamserol gael eu colli.";
 "Nothing is writing to the folders above." = "Nid oes dim yn ysgrifennu i'r ffolderi uchod.";
 "Deduplicate now" = "Dad-ddyblygu nawr";
 
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ ffeil · %@ ffolder";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Newidiodd y storfa. Tynnwch y ffolder ac ychwanegwch hi eto.";
+"The repository changed. Remove the folder from the list and add it again." = "Newidiodd y storfa. Tynnwch y ffolder o'r rhestr ac ychwanegwch hi eto.";
 "No worktrees available." = "Dim worktrees ar gael.";
 "The process ended without a report (code %lld)." = "Daeth y broses i ben heb adroddiad (cod %lld).";
 "The repository in the folder changed since Git registered it." = "Newidiodd y storfa yn y ffolder ers i Git ei chofrestru.";
 "Couldn't read the repositories found: %@" = "Methwyd darllen y storfeydd a ddarganfuwyd: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Methwyd tynnu %@ o'r storfeydd a ddarganfuwyd: %@";
-"Couldn't clear the repositories found: %@" = "Methwyd clirio'r storfeydd a ddarganfuwyd: %@";
+"Couldn't clear the list of repositories found: %@" = "Methwyd clirio'r rhestr o storfeydd a ddarganfuwyd: %@";
 "Check the global hook status before changing it." = "Gwiriwch statws yr hook byd-eang cyn ei newid.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "Ni ychwanegwyd %@ a gadawodd y rhestr: newidiodd y storfa yn y ffolder ers i Git ei chofrestru.";
 "%@ was not added and left the list: the folder is not available." = "Ni ychwanegwyd %@ a gadawodd y rhestr: nid yw'r ffolder ar gael.";

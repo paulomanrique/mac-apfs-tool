@@ -2,7 +2,7 @@
 "Canceling…" = "منسوخ کیا جا رہا ہے…";
 "Cancel" = "منسوخ کریں";
 "Stop the analysis. Previous results are kept." = "تجزیہ روکیں۔ پچھلے نتائج برقرار رہیں گے۔";
-"Candidates reviewed" = "جائزہ لیے گئے امیدوار";
+"Candidates reviewed" = "جائزہ لیے گئے آئٹمز";
 "Step progress" = "مرحلے کی پیش رفت";
 "Preparing replacements…" = "تبدیلیاں تیار کی جا رہی ہیں…";
 "Finding worktrees and checking the repository…" = "\U200Fworktree تلاش کی جا رہی ہیں اور repository کی جانچ ہو رہی ہے…";
@@ -23,16 +23,16 @@
 "Show in Finder" = "\U200FFinder میں دکھائیں";
 "Hooks active" = "\U200FHooks فعال ہیں";
 "Hooks" = "Hooks";
-"Deduplicating…" = "نقلیں ختم کی جا رہی ہیں…";
+"Deduplicating…" = "تکرار ختم کی جا رہی ہے…";
 "Analyzing…" = "تجزیہ ہو رہا ہے…";
-"Deduplicate" = "نقلیں ختم کریں";
+"Deduplicate" = "تکرار ختم کریں";
 "Partial analysis · %@" = "جزوی تجزیہ · %@";
 "Worktree unavailable · %@" = "\U200FWorktree دستیاب نہیں · %@";
 "%@ of duplicate data can be shared using APFS clones." = "نقل ڈیٹا کا %@ APFS clones استعمال کر کے مشترکہ کیا جا سکتا ہے۔";
 "Dismiss" = "بند کریں";
 "Refresh analysis" = "تجزیہ تازہ کریں";
-"Deduplicate pending" = "زیر التواء نقلیں ختم کریں";
-"Partial totals · %lld of %lld repositories have an analysis" = "جزوی مجموعے · %lld میں سے %lld repositories کا تجزیہ موجود ہے";
+"Deduplicate pending" = "زیر التواء کی تکرار ختم کریں";
+"Partial totals · %lld of %lld repositories have an analysis" = "جزوی مجموعے · %2$lld میں سے %1$lld repositories کا تجزیہ موجود ہے";
 "Partial totals · %@" = "جزوی مجموعے · %@";
 "Repository / Worktree" = "Repository / Worktree";
 "Size" = "سائز";
@@ -84,14 +84,14 @@
 "Close" = "بند کریں";
 "Continue" = "جاری رکھیں";
 "Done" = "ہو گیا";
-"Deduplicate on APFS?" = "\U200FAPFS پر نقلیں ختم کریں؟";
+"Deduplicate on APFS?" = "\U200FAPFS پر تکرار ختم کریں؟";
 "mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. This includes files ignored by Git. The batch can't be undone." = "\U200Fmac-apfs-tool ان فولڈرز کا دوبارہ تجزیہ کرے گا اور اہل یکساں نقلوں کو خود مختار clones سے بدل دے گا۔ اس میں Git کی نظر انداز کردہ فائلیں بھی شامل ہیں۔ یہ عمل واپس نہیں ہو سکتا۔";
 "%@ · %@ in duplicates · partial analysis" = "\U200F%@ · نقلوں میں %@ · جزوی تجزیہ";
 "%@ · %@ in duplicates" = "\U200F%@ · نقلوں میں %@";
-"The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "پچھلا تجزیہ جزوی تھا۔ نقلیں ختم کرنے کا عمل ہر فولڈر دوبارہ پڑھتا ہے اور اگر کوئی آئٹم اب بھی ناقابل مطالعہ ہو یا بدل جائے تو رک جاتا ہے۔";
-"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "ایڈیٹرز، builds، ڈیٹا بیس اور sync ٹولز بند کریں۔ بیک وقت تحریریں ضائع ہو سکتی ہیں۔";
-"Nothing is writing to the folders above." = "اوپر والے فولڈرز میں کچھ نہیں لکھ رہا۔";
-"Deduplicate now" = "ابھی نقلیں ختم کریں";
+"The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "پچھلا تجزیہ جزوی تھا۔ تکرار ختم کرنے کا عمل ہر فولڈر دوبارہ پڑھتا ہے اور اگر کوئی آئٹم اب بھی پڑھا نہ جا سکے یا بدل جائے تو رک جاتا ہے۔";
+"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "ایڈیٹرز، builds، ڈیٹا بیس اور sync ٹولز بند کریں۔ اس دوران لکھا گیا ڈیٹا ضائع ہو سکتا ہے۔";
+"Nothing is writing to the folders above." = "کوئی بھی پروگرام اوپر والے فولڈرز میں نہیں لکھ رہا۔";
+"Deduplicate now" = "ابھی تکرار ختم کریں";
 
 /* Store: labels */
 "Installed" = "نصب شدہ";
@@ -99,13 +99,13 @@
 "Incomplete" = "نامکمل";
 "Existing hooks kept" = "موجودہ hooks برقرار";
 "Custom core.hooksPath" = "حسب ضرورت core.hooksPath";
-"Reinstall needed" = "دوبارہ نصب درکار";
+"Reinstall needed" = "دوبارہ تنصیب درکار";
 "Local hooks: installed" = "مقامی hooks: نصب شدہ";
 "Local hooks: not installed" = "مقامی hooks: نصب نہیں";
 "Local hooks: incomplete" = "مقامی hooks: نامکمل";
 "Local hooks: existing hooks kept" = "مقامی hooks: موجودہ hooks برقرار";
 "Local hooks: custom core.hooksPath" = "مقامی hooks: حسب ضرورت core.hooksPath";
-"Local hooks: reinstall needed" = "مقامی hooks: دوبارہ نصب درکار";
+"Local hooks: reinstall needed" = "مقامی hooks: دوبارہ تنصیب درکار";
 "Covered by the global hook" = "عالمی hook کے تحت";
 "Excluded from the global hook" = "عالمی hook سے خارج";
 "Disabled in the repository configuration" = "\U200FRepository کی ترتیب میں غیر فعال";
@@ -126,24 +126,24 @@
 "Analyzing files" = "فائلوں کا تجزیہ";
 "3 of 3 · Final check · %@" = "3 میں سے 3 · حتمی جانچ · %@";
 "1 of 3 · %@" = "3 میں سے 1 · %@";
-"%@ of %@ files" = "\U200F%@ فائلوں میں سے %@";
-"%@ of %@ comparisons" = "\U200F%@ موازنوں میں سے %@";
-"%@ of %@ reads" = "\U200F%@ مطالعوں میں سے %@";
-"%@ · %@ of %@" = "\U200F%@ · %@ میں سے %@";
-"%@ of %@" = "\U200F%@ میں سے %@";
+"%@ of %@ files" = "\U200F%2$@ فائلوں میں سے %1$@";
+"%@ of %@ comparisons" = "\U200F%2$@ موازنوں میں سے %1$@";
+"%@ of %@ reads" = "\U200F%2$@ ریڈ آپریشنز میں سے %1$@";
+"%@ · %@ of %@" = "\U200F%1$@ · %3$@ میں سے %2$@";
+"%@ of %@" = "\U200F%2$@ میں سے %1$@";
 "%@ duplicate groups" = "\U200F%@ نقل گروپ";
 "%@ comparisons started" = "\U200F%@ موازنے شروع";
-"%@ reads started" = "\U200F%@ مطالعے شروع";
+"%@ reads started" = "\U200F%@ ریڈ آپریشنز شروع";
 "%@ files · %@ folders" = "\U200F%@ فائلیں · %@ فولڈرز";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "\U200FRepository بدل گئی ہے۔ فولڈر ہٹا کر دوبارہ شامل کریں۔";
+"The repository changed. Remove the folder from the list and add it again." = "\U200FRepository بدل گئی ہے۔ فولڈر کو فہرست سے ہٹا کر دوبارہ شامل کریں۔";
 "No worktrees available." = "کوئی worktree دستیاب نہیں۔";
 "The process ended without a report (code %lld)." = "عمل بغیر رپورٹ کے ختم ہوا (کوڈ %lld)۔";
 "The repository in the folder changed since Git registered it." = "فولڈر میں repository اس وقت سے بدل گئی ہے جب Git نے اسے رجسٹر کیا تھا۔";
 "Couldn't read the repositories found: %@" = "ملی ہوئی repositories پڑھی نہیں جا سکیں: %@";
 "Couldn't remove %@ from the repositories found: %@" = "ملی ہوئی repositories سے %@ ہٹایا نہیں جا سکا: %@";
-"Couldn't clear the repositories found: %@" = "ملی ہوئی repositories صاف نہیں ہو سکیں: %@";
+"Couldn't clear the list of repositories found: %@" = "ملی ہوئی repositories کی فہرست صاف نہیں ہو سکی: %@";
 "Check the global hook status before changing it." = "عالمی hook بدلنے سے پہلے اس کی حالت جانچیں۔";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "\U200F%@ شامل نہیں ہوا اور فہرست سے نکل گیا: فولڈر میں repository اس وقت سے بدل گئی ہے جب Git نے اسے رجسٹر کیا تھا۔";
 "%@ was not added and left the list: the folder is not available." = "\U200F%@ شامل نہیں ہوا اور فہرست سے نکل گیا: فولڈر دستیاب نہیں۔";
@@ -162,9 +162,9 @@
 "Installing hooks for %@…" = "\U200F%@ کے لیے hooks نصب ہو رہے ہیں…";
 "Removing hooks from %@…" = "\U200F%@ سے hooks ہٹائے جا رہے ہیں…";
 "Checking hooks for %@…" = "\U200F%@ کے hooks جانچے جا رہے ہیں…";
-"Deduplicating %@ · Repository %lld of %lld" = "\U200F%@ کی نقلیں ختم ہو رہی ہیں · Repository %lld میں سے %lld";
-"Deduplicating %@" = "\U200F%@ کی نقلیں ختم ہو رہی ہیں";
-"Analyzing %@ · Repository %lld of %lld" = "\U200F%@ کا تجزیہ ہو رہا ہے · Repository %lld میں سے %lld";
+"Deduplicating %@ · Repository %lld of %lld" = "\U200F%1$@ میں تکرار ختم کی جا رہی ہے · Repository %3$lld میں سے %2$lld";
+"Deduplicating %@" = "\U200F%@ میں تکرار ختم کی جا رہی ہے";
+"Analyzing %@ · Repository %lld of %lld" = "\U200F%1$@ کا تجزیہ ہو رہا ہے · Repository %3$lld میں سے %2$lld";
 "Analyzing %@" = "\U200F%@ کا تجزیہ ہو رہا ہے";
 
 /* Store: activity */
@@ -172,16 +172,16 @@
 "Global hook removed" = "عالمی hook ہٹا دیا گیا";
 "Global hook repaired" = "عالمی hook مرمت ہو گیا";
 "%@ · Global hook · %@" = "\U200F%@ · عالمی hook · %@";
-"%@ · Hooks · %@" = "%@ · Hooks · %@";
+"%@ · Hooks · %@" = "\U200F%@ · Hooks · %@";
 "Final check failed · %@" = "حتمی جانچ ناکام · %@";
-"Deduplication interrupted · %@" = "نقلیں ختم کرنے میں رکاوٹ · %@";
+"Deduplication interrupted · %@" = "تکرار ختم کرنے کا عمل درمیان میں رک گیا · %@";
 "Analysis canceled · %@ · %@" = "تجزیہ منسوخ · %@ · %@";
 "less than 1 s" = "1 سیکنڈ سے کم";
 "%lld s" = "\U200F%lld سیکنڈ";
-"Deduplication complete · %@" = "نقلیں ختم کرنا مکمل · %@";
+"Deduplication complete · %@" = "تکرار ختم کرنے کا عمل مکمل · %@";
 "%@ · %@ · Total time: %@" = "\U200F%@ · %@ · کل وقت: %@";
 "Analysis complete · %@ · %@" = "تجزیہ مکمل · %@ · %@";
-"Analysis failed for %lld of %lld · %@" = "\U200F%lld میں سے %lld کا تجزیہ ناکام · %@";
+"Analysis failed for %lld of %lld · %@" = "\U200F%2$lld میں سے %1$lld کا تجزیہ ناکام · %3$@";
 
 /* Language settings */
 "Language" = "زبان";
@@ -197,13 +197,13 @@
 "can be shared using APFS clones" = "\U200FAPFS clones استعمال کر کے مشترکہ کیا جا سکتا ہے";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "کسی پروجیکٹ کی نقلیں جو Git worktrees نہیں ہیں، جیسے Mercurial checkout جو دوسرے فولڈر میں نقل ہو، اور node_modules یا vendor فولڈرز جو ایک سے زیادہ بار نصب ہوں۔";
 "Share node_modules and vendor automatically" = "\U200Fnode_modules اور vendor خودکار طور پر مشترکہ کریں";
-"While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "ایپ کھلی رہتے ہوئے، ان فولڈرز کے اندر دیکھتا ہے اور 5 منٹ بغیر تبدیلی کے بعد نئی یا تازہ dependencies مشترکہ کرتا ہے۔ پروجیکٹ فائلیں کبھی خودکار طور پر مشترکہ نہیں ہوتیں۔";
+"While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "جب تک ایپ کھلی ہو، یہ ان فولڈرز کے اندر دیکھتی ہے اور 5 منٹ تک کوئی تبدیلی نہ ہونے پر نئی یا اپ ڈیٹ شدہ dependencies مشترکہ کرتی ہے۔ پروجیکٹ فائلیں کبھی خودکار طور پر مشترکہ نہیں ہوتیں۔";
 "Checking dependency folders…" = "\U200FDependency فولڈرز جانچے جا رہے ہیں…";
 "Sharing %@" = "\U200F%@ مشترکہ ہو رہا ہے";
 "Dependencies shared automatically · %@ · %@" = "\U200FDependencies خودکار طور پر مشترکہ · %@ · %@";
 "No copies with duplicate files found." = "نقل فائلوں والی کوئی نقل نہیں ملی۔";
 "Search for copies canceled · %@" = "نقلوں کی تلاش منسوخ · %@";
-"Comparing copies of %@ · %lld of %lld" = "\U200F%@ کی نقلوں کا موازنہ · %lld میں سے %lld";
+"Comparing copies of %@ · %lld of %lld" = "\U200F%1$@ کی نقلوں کا موازنہ · %3$lld میں سے %2$lld";
 "mac-apfs-tool will analyze these folders again and replace eligible identical copies with independent clones. Each folder keeps working on its own, and .hg and .svn data isn't touched. The batch can't be undone." = "\U200Fmac-apfs-tool ان فولڈرز کا دوبارہ تجزیہ کرے گا اور اہل یکساں نقلوں کو خود مختار clones سے بدل دے گا۔ ہر فولڈر خود کام کرتا رہے گا، اور .hg اور .svn ڈیٹا کو نہیں چھوا جائے گا۔ یہ عمل واپس نہیں ہو سکتا۔";
 
 /* Folders to look in */
@@ -219,8 +219,8 @@
 "Nothing found" = "کچھ نہیں ملا";
 "Repositories found" = "ملی ہوئی repositories";
 "Analyze" = "تجزیہ کریں";
-"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "جتنے فولڈرز چاہیں شامل کریں۔ mac-apfs-tool ان کے اندر Git repositories ان کی worktrees کے ساتھ، پروجیکٹس کی نقلیں اور دہرائی dependencies تلاش کرتا ہے۔";
-"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "\U200Fmac-apfs-tool ان فولڈرز میں Git repositories ان کی worktrees کے ساتھ، پروجیکٹس کی نقلیں اور دہرائی dependencies تلاش کرتا ہے۔";
+"Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies." = "جتنے فولڈرز چاہیں شامل کریں۔ mac-apfs-tool ان کے اندر Git repositories ان کی worktrees کے ساتھ، پروجیکٹس کی نقلیں اور دہرائی گئی dependencies تلاش کرتا ہے۔";
+"mac-apfs-tool looks in these folders for Git repositories with their worktrees, copies of projects and repeated dependencies." = "\U200Fmac-apfs-tool ان فولڈرز میں Git repositories ان کی worktrees کے ساتھ، پروجیکٹس کی نقلیں اور دہرائی گئی dependencies تلاش کرتا ہے۔";
 "Choose as many folders as you like. mac-apfs-tool finds the repositories and copies inside them." = "جتنے فولڈرز چاہیں منتخب کریں۔ mac-apfs-tool ان کے اندر repositories اور نقلیں تلاش کرتا ہے۔";
 "Choose the folders to look in." = "تلاش کے لیے فولڈرز منتخب کریں۔";
 "No Git repositories found in your folders." = "آپ کے فولڈرز میں کوئی Git repository نہیں ملی۔";
@@ -228,7 +228,7 @@
 "Ignore this repository. Keeps your files and hooks." = "اس repository کو نظر انداز کریں۔ آپ کی فائلیں اور hooks برقرار رہیں گے۔";
 "Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place." = "موجودہ اور حسب ضرورت hooks برقرار رہتے ہیں۔ فولڈر ہٹانے سے اس کی فائلیں اور نصب hooks اپنی جگہ رہتے ہیں۔";
 "Some items in this folder couldn't be read, so something may be missing." = "اس فولڈر میں کچھ آئٹمز پڑھے نہیں جا سکے، اس لیے کچھ غائب ہو سکتا ہے۔";
-"Deduplication stopped. Look again to measure these folders." = "نقلیں ختم کرنا رک گیا۔ ان فولڈرز کی پیمائش کے لیے دوبارہ تلاش کریں۔";
+"Deduplication stopped. Look again to measure these folders." = "تکرار ختم کرنے کا عمل رک گیا۔ ان فولڈرز کی پیمائش کے لیے دوبارہ تلاش کریں۔";
 "Looking in %@…" = "\U200F%@ میں تلاش…";
 "Search canceled · %@" = "تلاش منسوخ · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "آپ کے فولڈرز سے باہر سے کوئی شامل کرنے سے اس کے node_modules اور vendor بھی خودکار طور پر مشترکہ ہو جاتے ہیں۔";

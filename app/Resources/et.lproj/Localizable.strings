@@ -28,7 +28,7 @@
 "Deduplicate" = "Deduplitseeri";
 "Partial analysis · %@" = "Osaline analüüs · %@";
 "Worktree unavailable · %@" = "Worktree pole saadaval · %@";
-"%@ of duplicate data can be shared using APFS clones." = "%@ duplikaatandmeid saab jagada APFS-i kloonidega.";
+"%@ of duplicate data can be shared using APFS clones." = "%@ duplikaatandmeid saab jagada APFS-i kloonide abil.";
 "Dismiss" = "Sulge";
 "Refresh analysis" = "Värskenda analüüsi";
 "Deduplicate pending" = "Deduplitseeri ootel olevad";
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ faili · %@ kausta";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Hoidla on muutunud. Eemalda kaust ja lisa see uuesti.";
+"The repository changed. Remove the folder from the list and add it again." = "Hoidla on muutunud. Eemalda kaust loendist ja lisa see uuesti.";
 "No worktrees available." = "Worktree'sid pole saadaval.";
 "The process ended without a report (code %lld)." = "Protsess lõppes ilma aruandeta (kood %lld).";
 "The repository in the folder changed since Git registered it." = "kaustas olev hoidla on muutunud pärast seda, kui Git selle registreeris.";
 "Couldn't read the repositories found: %@" = "Leitud hoidlaid ei saanud lugeda: %@";
 "Couldn't remove %@ from the repositories found: %@" = "%@ eemaldamine leitud hoidlatest ebaõnnestus: %@";
-"Couldn't clear the repositories found: %@" = "Leitud hoidlate tühjendamine ebaõnnestus: %@";
+"Couldn't clear the list of repositories found: %@" = "Leitud hoidlate loendi tühjendamine ebaõnnestus: %@";
 "Check the global hook status before changing it." = "Kontrolli üldise hook'i olekut enne selle muutmist.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ ei lisatud ja see lahkus loendist: kaustas olev hoidla on muutunud pärast seda, kui Git selle registreeris.";
 "%@ was not added and left the list: the folder is not available." = "%@ ei lisatud ja see lahkus loendist: kaust pole saadaval.";
@@ -194,7 +194,7 @@
 /* Copies outside Git */
 "Other duplicated files" = "Muud duplikaatfailid";
 "Look again" = "Otsi uuesti";
-"can be shared using APFS clones" = "saab jagada APFS-i kloonidega";
+"can be shared using APFS clones" = "saab jagada APFS-i kloonide abil";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Projekti koopiad, mis pole Giti worktree'd, näiteks teise kausta kopeeritud Mercuriali checkout, ning mitu korda paigaldatud node_modules või vendor kaustad.";
 "Share node_modules and vendor automatically" = "Jaga node_modules ja vendor automaatselt";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Kuni rakendus on avatud, jälgib neid kaustu ja jagab uusi või uuendatud sõltuvusi pärast 5 minutit ilma muudatusteta. Projekti faile ei jagata kunagi automaatselt.";
@@ -229,6 +229,6 @@
 "Existing and custom hooks are kept. Removing a folder leaves its files and installed hooks in place." = "Olemasolevad ja kohandatud hook'id säilitatakse. Kausta eemaldamine jätab selle failid ja paigaldatud hook'id oma kohale.";
 "Some items in this folder couldn't be read, so something may be missing." = "Mõnda selle kausta üksust ei saanud lugeda, nii et midagi võib puudu olla.";
 "Deduplication stopped. Look again to measure these folders." = "Deduplitseerimine peatus. Otsi uuesti, et neid kaustu mõõta.";
-"Looking in %@…" = "%@ otsimine…";
+"Looking in %@…" = "Otsimine kaustas %@…";
 "Search canceled · %@" = "Otsing tühistatud · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Väljastpoolt sinu kaustu lisamine jagab automaatselt ka selle node_modules ja vendor kaustu.";

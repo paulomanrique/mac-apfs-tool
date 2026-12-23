@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ files · %@ folders";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "The repository changed. Remove the folder and add it again.";
+"The repository changed. Remove the folder from the list and add it again." = "The repository changed. Remove the folder from the list and add it again.";
 "No worktrees available." = "No worktrees available.";
 "The process ended without a report (code %lld)." = "The process ended without a report (code %lld).";
 "The repository in the folder changed since Git registered it." = "The repository in the folder changed since Git registered it.";
 "Couldn't read the repositories found: %@" = "Couldn't read the repositories found: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Couldn't remove %@ from the repositories found: %@";
-"Couldn't clear the repositories found: %@" = "Couldn't clear the repositories found: %@";
+"Couldn't clear the list of repositories found: %@" = "Couldn't clear the list of repositories found: %@";
 "Check the global hook status before changing it." = "Check the global hook status before changing it.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ was not added and left the list: the repository in the folder changed since Git registered it.";
 "%@ was not added and left the list: the folder is not available." = "%@ was not added and left the list: the folder is not available.";

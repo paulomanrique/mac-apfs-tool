@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "Soubory: %@ · Složky: %@";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Repozitář se změnil. Odeberte složku a přidejte ji znovu.";
+"The repository changed. Remove the folder from the list and add it again." = "Repozitář se změnil. Odeberte složku ze seznamu a přidejte ji znovu.";
 "No worktrees available." = "Žádné worktree nejsou k dispozici.";
 "The process ended without a report (code %lld)." = "Proces skončil bez hlášení (kód %lld).";
 "The repository in the folder changed since Git registered it." = "Repozitář ve složce se od registrace Gitem změnil.";
 "Couldn't read the repositories found: %@" = "Nalezené repozitáře nelze načíst: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Položku %@ nelze odebrat z nalezených repozitářů: %@";
-"Couldn't clear the repositories found: %@" = "Seznam nalezených repozitářů nelze vymazat: %@";
+"Couldn't clear the list of repositories found: %@" = "Seznam nalezených repozitářů nelze vymazat: %@";
 "Check the global hook status before changing it." = "Před změnou globálního hooku zkontrolujte jeho stav.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "Položka %@ nebyla přidána a zmizela ze seznamu: repozitář ve složce se od registrace Gitem změnil.";
 "%@ was not added and left the list: the folder is not available." = "Položka %@ nebyla přidána a zmizela ze seznamu: složka není k dispozici.";

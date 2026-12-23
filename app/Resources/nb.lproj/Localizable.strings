@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ filer · %@ mapper";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Repoet er endret. Fjern mappen og legg den til på nytt.";
+"The repository changed. Remove the folder from the list and add it again." = "Repoet er endret. Fjern mappen fra listen og legg den til på nytt.";
 "No worktrees available." = "Ingen tilgjengelige worktrees.";
 "The process ended without a report (code %lld)." = "Prosessen ble avsluttet uten rapport (kode %lld).";
 "The repository in the folder changed since Git registered it." = "Repoet i mappen er endret siden Git registrerte det.";
 "Couldn't read the repositories found: %@" = "Kunne ikke lese repoene som ble funnet: %@";
 "Couldn't remove %@ from the repositories found: %@" = "Kunne ikke fjerne %@ fra repoene som ble funnet: %@";
-"Couldn't clear the repositories found: %@" = "Kunne ikke tømme listen over repoer som ble funnet: %@";
+"Couldn't clear the list of repositories found: %@" = "Kunne ikke tømme listen over repoer som ble funnet: %@";
 "Check the global hook status before changing it." = "Kontroller statusen for den globale hooken før du endrer den.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ ble ikke lagt til og er fjernet fra listen: Repoet i mappen er endret siden Git registrerte det.";
 "%@ was not added and left the list: the folder is not available." = "%@ ble ikke lagt til og er fjernet fra listen: Mappen er ikke tilgjengelig.";

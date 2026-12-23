@@ -109,9 +109,9 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>lld</string>
 			<key>one</key>
-			<string>an tabbatar da maye gurbinsu %1$lld</string>
+			<string>an tabbatar da maye gurbi %1$lld</string>
 			<key>other</key>
-			<string>an tabbatar da maye gurbinsu %1$lld</string>
+			<string>an tabbatar da maye gurbi %1$lld</string>
 		</dict>
 	</dict>
 	<key>%lld files replaced</key>

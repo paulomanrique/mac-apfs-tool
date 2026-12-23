@@ -89,7 +89,7 @@
 "%@ · %@ in duplicates · partial analysis" = "%@ · %@ v dvojnikih · delna analiza";
 "%@ · %@ in duplicates" = "%@ · %@ v dvojnikih";
 "The previous analysis was partial. Deduplication rereads every folder and stops if any item is still unreadable or changes." = "Prejšnja analiza je bila delna. Dedupliciranje znova prebere vsako mapo in se ustavi, če je kateri koli element še vedno neberljiv ali se spremeni.";
-"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "Zaprite urejevalnike, gradnje, baze podatkov in orodja za sinhronizacijo. Sočasni zapisi se lahko izgubijo.";
+"Close editors, builds, databases and sync tools. Concurrent writes may be lost." = "Zaprite urejevalnike, baze podatkov in orodja za sinhronizacijo ter ustavite gradnjo programov. Sočasni zapisi se lahko izgubijo.";
 "Nothing is writing to the folders above." = "V zgornje mape nič ne piše.";
 "Deduplicate now" = "Dedupliciraj zdaj";
 
@@ -137,13 +137,13 @@
 "%@ files · %@ folders" = "%@ datotek · %@ map";
 
 /* Store: errors */
-"The repository changed. Remove the folder and add it again." = "Repozitorij se je spremenil. Odstranite mapo in jo znova dodajte.";
+"The repository changed. Remove the folder from the list and add it again." = "Repozitorij se je spremenil. Odstranite mapo s seznama in jo znova dodajte.";
 "No worktrees available." = "Na voljo ni nobenih worktreejev.";
 "The process ended without a report (code %lld)." = "Postopek se je končal brez poročila (koda %lld).";
 "The repository in the folder changed since Git registered it." = "Repozitorij v mapi se je spremenil, odkar ga je Git registriral.";
 "Couldn't read the repositories found: %@" = "Najdenih repozitorijev ni bilo mogoče prebrati: %@";
 "Couldn't remove %@ from the repositories found: %@" = "%@ ni bilo mogoče odstraniti iz najdenih repozitorijev: %@";
-"Couldn't clear the repositories found: %@" = "Najdenih repozitorijev ni bilo mogoče počistiti: %@";
+"Couldn't clear the list of repositories found: %@" = "Seznama najdenih repozitorijev ni bilo mogoče počistiti: %@";
 "Check the global hook status before changing it." = "Pred spremembo preverite stanje globalnega hooka.";
 "%@ was not added and left the list: the repository in the folder changed since Git registered it." = "%@ ni bil dodan in je izpadel s seznama: repozitorij v mapi se je spremenil, odkar ga je Git registriral.";
 "%@ was not added and left the list: the folder is not available." = "%@ ni bil dodan in je izpadel s seznama: mapa ni na voljo.";
