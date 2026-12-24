@@ -1869,15 +1869,17 @@ final class Store: ObservableObject {
                         let scan = try await native.request(["copies", "scan"] + roots, as: CopyGroup.self, cancel: token) {
                             self.progress = $0
                         }
-                        // Someone started changing them during the analysis.
-                        if scan.totals.potential > 0 { await watch?.catchUp() }
-                        if !roots.allSatisfy({ folderEvents.unchanged($0, since: before) }) {
+                        // Someone started changing them during the analysis. Without
+                        // the answer of the watch nothing says they are quiet.
+                        let known = scan.totals.potential == 0 ? true : await watch?.catchUp() ?? false
+                        if token.isCancelled || Task.isCancelled { throw ScanCancelled() }
+                        if !known || !roots.allSatisfy({ folderEvents.unchanged($0, since: before) }) {
                             retry = true
                             continue
                         }
                         if scan.totals.potential > 0 {
                             // From here on files are exchanged: never cancellable.
-                            if token.isCancelled || !autoShare || quitting { throw ScanCancelled() }
+                            if token.isCancelled || Task.isCancelled || !autoShare || quitting { throw ScanCancelled() }
                             canCancel = false
                             deduplicating = true
                             defer {
@@ -2009,6 +2011,8 @@ final class Store: ObservableObject {
                 failures[roots[0]] = error.localizedDescription
             }
         }
+        // With no group to measure nothing above looked.
+        if stopped() { return cancelled() }
         copies = measured.sorted { $0.totals.potential > $1.totals.potential }
         copyRoots = stamps
         copyErrors = failures

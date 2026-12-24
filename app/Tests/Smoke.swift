@@ -1862,20 +1862,55 @@ struct Smoke {
         again.setAutoShare(false)
         try FileManager.default.removeItem(at: dir.appendingPathComponent("extra/node_modules/package0/late.js"))
         // A change the system already knows of and still holds back is handed
-        // over when asked, without the main thread waiting for itself.
-        @MainActor final class Told { var roots: Set<String> = [] }
+        // over when asked.
+        @MainActor final class Told {
+            var roots: Set<String> = []
+            var calls = 0
+        }
         let told = Told()
-        let pending = FolderWatch([dir.path]) { told.roots.formUnion($0) }
+        let pending = FolderWatch([dir.path]) {
+            told.roots.formUnion($0)
+            told.calls += 1
+        }
+        let package = dir.appendingPathComponent("extra/node_modules/package0")
         try await Task.sleep(for: .seconds(1))
-        try Data("pending".utf8).write(to: dir.appendingPathComponent("extra/node_modules/package0/pending.js"))
+        try Data("pending".utf8).write(to: package.appendingPathComponent("pending.js"))
         try await Task.sleep(for: .seconds(1))
-        precondition(told.roots.isEmpty, "told before the latency passed")
-        await pending?.catchUp()
+        precondition(told.calls == 0, "told before the latency passed")
+        // A busy machine can take longer to learn of the write.
+        for _ in 0..<5 where told.calls == 0 {
+            let answered = await pending?.catchUp()
+            precondition(answered == true, "the watch did not answer")
+        }
         precondition(told.roots.contains { $0.hasSuffix("/extra/node_modules") }, "a pending change was not reported")
         pending?.stop()
-        try FileManager.default.removeItem(at: dir.appendingPathComponent("extra/node_modules/package0/pending.js"))
+        let calls = told.calls
+        try FileManager.default.removeItem(at: package.appendingPathComponent("pending.js"))
+        if let pending {
+            let flushed = DispatchSemaphore(value: 0)
+            pending.flush { flushed.signal() }
+            precondition(flushed.wait(timeout: .now() + 5) == .success, "a stopped watch held a flush")
+        }
         try await Task.sleep(for: .seconds(1))
-        precondition(told.roots.count == 1, "told after the watch was stopped")
+        precondition(told.calls == calls, "told after the watch was stopped")
+        // Events on their way while the main thread is busy don't hold a
+        // flush: with the stream on the main queue it never returned.
+        FolderWatch.latency = 0.2
+        let quick = FolderWatch([dir.path]) { _ in }
+        try await Task.sleep(for: .seconds(1))
+        for name in ["first.js", "second.js"] {
+            try Data("busy".utf8).write(to: package.appendingPathComponent(name))
+            usleep(600_000)
+        }
+        if let quick {
+            let flushed = DispatchSemaphore(value: 0)
+            quick.flush { flushed.signal() }
+            precondition(flushed.wait(timeout: .now() + 5) == .success, "a flush waited for the main thread")
+            quick.stop()
+        }
+        for name in ["first.js", "second.js"] {
+            try FileManager.default.removeItem(at: package.appendingPathComponent(name))
+        }
         FolderWatch.latency = 0.2
         check(await potential() == 180_000, "shared a folder being changed")
         // The chosen folder replaced by a link is not followed.

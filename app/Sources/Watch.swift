@@ -109,36 +109,66 @@ final class FolderWatch {
         return "/" + parts[...i].joined(separator: "/")
     }
 
-    // Returns once what happened before the call was reported. The system needs
-    // a moment to learn of a change, and holds it back for `latency` unless
-    // asked; what it then sends takes one more moment to reach the main queue.
-    @MainActor func catchUp() async {
-        try? await Task.sleep(for: .milliseconds(300))
-        let events = events
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            // Never on the main thread: see `Events`.
-            DispatchQueue.global(qos: .userInitiated).async {
-                events.flush()
-                done.resume()
-            }
+    // Whether what happened before the call was reported. The system needs a
+    // moment to learn of a change, and holds it back for `latency` unless
+    // asked; what it then sends takes one more moment to reach the callback.
+    // False when the answer did not come or the task was canceled: nothing
+    // tells then that the folders are quiet.
+    @MainActor func catchUp() async -> Bool {
+        guard await Self.pause(300), await flushed(within: 5), await Self.pause(200) else { return false }
+        // Whatever the callback had started is told before this returns.
+        await withCheckedContinuation { (told: CheckedContinuation<Void, Never>) in
+            events.afterCallbacks { told.resume() }
         }
-        try? await Task.sleep(for: .milliseconds(200))
+        return !Task.isCancelled
     }
 
-    func stop() { events.stop() }
+    @MainActor private static func pause(_ milliseconds: Int) async -> Bool {
+        (try? await Task.sleep(for: .milliseconds(milliseconds))) != nil
+    }
 
-    deinit { stop() }
+    @MainActor private func flushed(within seconds: Double) async -> Bool {
+        await withCheckedContinuation { (answer: CheckedContinuation<Bool, Never>) in
+            let once = Once(answer)
+            flush { DispatchQueue.main.async { MainActor.assumeIsolated { once.finish(true) } } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated { once.finish(false) } }
+        }
+    }
+
+    // Asks for what the system holds back. `done` runs off the main thread
+    // once it was handed over; none of it waits for the main queue.
+    func flush(_ done: @escaping @Sendable () -> Void) { events.flush(done) }
+
+    // Nothing is told from here on.
+    @MainActor func stop() { events.close() }
+
+    // Dropped without `stop`, it may still tell what was already on its way.
+    deinit { events.release() }
+}
+
+// The first of two answers wins.
+@MainActor private final class Once {
+    private var answer: CheckedContinuation<Bool, Never>?
+    init(_ answer: CheckedContinuation<Bool, Never>) { self.answer = answer }
+    func finish(_ value: Bool) {
+        answer?.resume(returning: value)
+        answer = nil
+    }
 }
 
 // The stream and what its callback reaches. The events arrive on a queue of
-// their own and are passed on to the main one. A flush waits for an answer that
-// comes through the stream's queue, so with the main queue there a flush from
-// the main thread never returned once something was pending.
+// their own and are passed on to the main one, and the stream is flushed and
+// released on another. A flush waits for an answer that comes through the
+// stream's queue: with the main queue there, a flush from the main thread never
+// returned once events were on their way. The main thread waits for none of
+// this, so even a flush that stalls leaves the window alone.
 private final class Events: @unchecked Sendable {
-    private let lock = NSLock()
+    // Only `control` touches it once the watch exists.
     private var stream: FSEventStreamRef?
-    private let queue = DispatchQueue(label: "mac-apfs-tool.folder-watch")
+    private let queue = DispatchQueue(label: "mac-apfs-tool.folder-watch.events")
+    private let control = DispatchQueue(label: "mac-apfs-tool.folder-watch.control")
     private let changed: @MainActor @Sendable (Set<String>) -> Void
+    @MainActor private var open = true
 
     init?(_ folders: [String], latency: Double, changed: @escaping @MainActor @Sendable (Set<String>) -> Void) {
         self.changed = changed
@@ -151,8 +181,7 @@ private final class Events: @unchecked Sendable {
             // Too many events to list: anything below may have changed.
             let lost = (0..<count).contains { flags[$0] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 }
             guard lost || !roots.isEmpty else { return }
-            // Held from here on: `stop` waits for this callback before the
-            // object can go.
+            // Held from here on: the release waits for this callback.
             let events = Unmanaged<Events>.fromOpaque(info).takeUnretainedValue()
             DispatchQueue.main.async { MainActor.assumeIsolated { events.report(lost ? [] : roots) } }
         }, &context, folders as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags)
@@ -166,32 +195,38 @@ private final class Events: @unchecked Sendable {
         self.stream = stream
     }
 
-    // Nothing is told once the watch was stopped.
     @MainActor private func report(_ roots: Set<String>) {
-        lock.lock()
-        let watching = stream != nil
-        lock.unlock()
-        if watching { changed(roots) }
+        if open { changed(roots) }
     }
 
-    // Blocks until the system handed over what it knows. Not for the main
-    // thread, nor for the stream's queue.
-    func flush() {
-        lock.lock()
-        defer { lock.unlock() }
-        if let stream { FSEventStreamFlushSync(stream) }
+    @MainActor func close() {
+        open = false
+        release()
     }
 
-    func stop() {
-        lock.lock()
-        let stream = self.stream
-        self.stream = nil
-        lock.unlock()
-        guard let stream else { return }
-        FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
-        // A callback already running ends here.
-        queue.sync {}
-        FSEventStreamRelease(stream)
+    func flush(_ done: @escaping @Sendable () -> Void) {
+        control.async { [self] in
+            if let stream { FSEventStreamFlushSync(stream) }
+            done()
+        }
+    }
+
+    // `done` runs on the main queue after everything a callback that already
+    // started has put there.
+    func afterCallbacks(_ done: @escaping @Sendable () -> Void) {
+        queue.async { DispatchQueue.main.async(execute: done) }
+    }
+
+    // After a flush still running, and kept alive until it is done.
+    func release() {
+        control.async { [self] in
+            guard let stream else { return }
+            self.stream = nil
+            FSEventStreamStop(stream)
+            FSEventStreamInvalidate(stream)
+            // A callback already running ends here.
+            queue.sync {}
+            FSEventStreamRelease(stream)
+        }
     }
 }
