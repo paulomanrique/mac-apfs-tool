@@ -383,6 +383,11 @@ struct Smoke {
         model.choice = .language("pt-BR")
         precondition(model.needsRestart && stored() == ["pt-BR"])
         try render(LanguageSettings(language: model, store: store), "settings-restart", NSSize(width: 440, height: 190))
+        // The same choice as a menu on the header of the app's own configuration.
+        try render(Setup(store: store, wizard: false, language: model), "language-menu-restart", NSSize(width: 560, height: 660))
+        try render(Setup(store: store, wizard: true, language: model), "language-menu-wizard", NSSize(width: 560, height: 620))
+        model.choice = .system
+        try render(Setup(store: store, wizard: false, language: model), "language-menu", NSSize(width: 560, height: 600))
         model.choice = .system
         precondition(!model.needsRestart && stored() == nil)
         // A launch already in English or Portuguese reads its own saved choice.

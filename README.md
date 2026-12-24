@@ -19,7 +19,8 @@ unzip it and move it to Applications. It is signed and notarized, and needs
 macOS 14 or later on Apple silicon. The command-line tool is inside the app, at
 `mac-apfs-tool.app/Contents/MacOS/mac-apfs-tool`.
 
-The interface is in [48 languages](#translations) (Settings > Language).
+The interface is in [48 languages](#translations): pick one in the menu at the
+top of its Configuration.
 Add as many folders as you like in its Configuration. The app finds the Git
 repositories in them, with their registered worktrees even outside those
 folders, copies of projects outside Git and repeated dependencies. Independent

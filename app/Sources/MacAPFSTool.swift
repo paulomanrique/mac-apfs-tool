@@ -23,7 +23,7 @@ struct MacAPFSTool: App {
     @StateObject private var language = LanguageModel()
     var body: some Scene {
         Window("mac-apfs-tool", id: "mac-apfs-tool") {
-            Dashboard(store: store).followsLanguageDirection()
+            Dashboard(store: store, language: language).followsLanguageDirection()
                 .task {
                     delegate.store = store
                     let previous = UserDefaults.standard.persistentDomain(forName: "io.github.paulomanrique.grove")

@@ -91,6 +91,10 @@ final class LanguageModel: ObservableObject {
         launched = setting.choice
         choice = launched
     }
+
+    func restart(_ store: Store) async {
+        restartFailure = await Relaunch.now(store)
+    }
 }
 
 enum Relaunch {
@@ -129,6 +133,74 @@ enum Relaunch {
     }
 }
 
+// The choices of both pickers: the system's language, then every language of
+// the app.
+struct LanguageOptions: View {
+    var body: some View {
+        Text("System default").tag(LanguageChoice.system)
+        Divider()
+        ForEach(LanguageChoice.available, id: \.code) { language in
+            Text(verbatim: language.name).tag(LanguageChoice.language(language.code))
+        }
+    }
+}
+
+// The picker inside the app's own windows: a menu that shows the language in
+// use, so it can be found whatever language the app happens to be in.
+struct LanguageMenu: View {
+    @ObservedObject var language: LanguageModel
+
+    private var current: String {
+        switch language.choice {
+        case .system: String(localized: "System default")
+        case .language(let code): LanguageChoice.name(of: code)
+        }
+    }
+
+    var body: some View {
+        Menu {
+            Picker("Language", selection: $language.choice) { LanguageOptions() }
+                .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "globe")
+                Text(verbatim: current)
+                // The style below replaces the system's own menu arrow.
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color.muted)
+            }
+        }
+        .menuStyle(.button).buttonStyle(ActionStyle())
+        .fixedSize().help("Language")
+    }
+}
+
+// Shown under the menu once the choice differs from the language in use.
+struct LanguageRestart: View {
+    @ObservedObject var language: LanguageModel
+    // A running deduplication must not be cut short by a restart.
+    @ObservedObject var store: Store
+
+    var body: some View {
+        if language.needsRestart {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text("The new language applies after the app restarts.")
+                        .foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Restart now") { Task { await language.restart(store) } }
+                        .buttonStyle(ActionStyle()).disabled(store.busy != nil)
+                }
+                if let failure = language.restartFailure {
+                    Text(failure).font(.caption).foregroundStyle(Color.amber)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }.padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
+                .background(Color.white.opacity(0.055), in: .rect(cornerRadius: 12))
+        }
+    }
+}
+
 struct LanguageSettings: View {
     @ObservedObject var language: LanguageModel
     // A running deduplication must not be cut short by a restart.
@@ -136,18 +208,12 @@ struct LanguageSettings: View {
 
     var body: some View {
         Form {
-            Picker("Language", selection: $language.choice) {
-                Text("System default").tag(LanguageChoice.system)
-                Divider()
-                ForEach(LanguageChoice.available, id: \.code) { language in
-                    Text(verbatim: language.name).tag(LanguageChoice.language(language.code))
-                }
-            }
+            Picker("Language", selection: $language.choice) { LanguageOptions() }
             if language.needsRestart {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("The new language applies after the app restarts.")
                         .foregroundStyle(.secondary)
-                    Button("Restart now") { Task { language.restartFailure = await Relaunch.now(store) } }
+                    Button("Restart now") { Task { await language.restart(store) } }
                         .disabled(store.busy != nil)
                     if let failure = language.restartFailure {
                         Text(failure).font(.caption).foregroundStyle(Color.amber)

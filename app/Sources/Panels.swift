@@ -257,13 +257,16 @@ struct FoldersSection: View {
 struct Setup: View {
     @ObservedObject var store: Store
     let wizard: Bool
+    // The language menu on the header; without it the header has none.
+    private let language: LanguageModel?
     @LocalState private var second: Bool
     // Height of the scrolling list. Only tests pass it, to render all of it.
     private let listHeight: CGFloat?
 
-    init(store: Store, wizard: Bool, second: Bool = false, listHeight: CGFloat? = nil) {
+    init(store: Store, wizard: Bool, language: LanguageModel? = nil, second: Bool = false, listHeight: CGFloat? = nil) {
         self.store = store
         self.wizard = wizard
+        self.language = language
         self.listHeight = listHeight
         _second = LocalState(initialValue: second)
     }
@@ -278,10 +281,12 @@ struct Setup: View {
             HStack {
                 Sprout().frame(width: 40,height: 40)
                 (folders ? Text("Choose folders") : wizard ? Text("Turn on Git hooks") : Text("Configuration"))
-                    .font(.system(size: 23, weight: .bold))
+                    .font(.system(size: 23, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 if wizard { (second ? Text("2 of 2") : Text("1 of 2")).foregroundStyle(Color.muted) }
+                if let language { LanguageMenu(language: language).disabled(store.busy != nil) }
             }
+            if let language { LanguageRestart(language: language, store: store) }
             (folders
                  ? Text("Add as many folders as you like. mac-apfs-tool looks inside for Git repositories with their worktrees, copies of projects and repeated dependencies.")
                  : wizard

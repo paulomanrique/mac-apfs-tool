@@ -181,6 +181,7 @@ struct OfferCard: View {
 
 struct Dashboard: View {
     @ObservedObject var store: Store
+    var language: LanguageModel?
     private var ready: [Repo] { store.visible.filter { store.lastScan[$0.id] != nil } }
     private var pending: [Repo] { ready.filter { $0.totals.potential > 0 } }
     private var omitted: Int { ready.map(\.omitted).reduce(0, +) }
@@ -270,8 +271,8 @@ struct Dashboard: View {
                 switch panel {
                 case .confirm(let repos): Confirmation(store: store, repos: repos)
                 case .confirmCopies(let group): Confirmation(store: store, copies: group)
-                case .welcome: Setup(store: store, wizard: true)
-                case .settings: Setup(store: store, wizard: false)
+                case .welcome: Setup(store: store, wizard: true, language: language)
+                case .settings: Setup(store: store, wizard: false, language: language)
                 }
             }
     }
