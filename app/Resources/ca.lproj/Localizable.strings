@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Altres fitxers duplicats";
-"Look again" = "Torna a cercar";
-"can be shared using APFS clones" = "es poden compartir amb clons APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Còpies d'un projecte que no són worktrees del Git, com un checkout del Mercurial copiat a una altra carpeta, i carpetes node_modules o vendor instal·lades més d'una vegada.";
 "Share node_modules and vendor automatically" = "Comparteix node_modules i vendor automàticament";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Mentre l'app està oberta, mira dins d'aquestes carpetes i comparteix les dependències noves o actualitzades després de 5 minuts sense canvis. Els fitxers del projecte no es comparteixen mai automàticament.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Configuració";
 "Folders" = "Carpetes";
-"Folders…" = "Carpetes…";
 "Add folders" = "Afegeix carpetes";
 "Add folders…" = "Afegeix carpetes…";
 "Choose folders" = "Tria carpetes";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "S'està cercant a %@…";
 "Search canceled · %@" = "Cerca cancel·lada · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Si n'afegeixes un de fora de les teves carpetes, també se'n comparteixen automàticament els node_modules i vendor.";
+
+/* Overview */
+"Analyze your folders" = "Analitza les carpetes";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool mesura quant espai poden compartir els fitxers idèntics. L'anàlisi només llegeix els fitxers i s'executa quan la demanes.";
+"Unique data" = "Dades úniques";
+"Last analysis: %@" = "Darrera anàlisi: %@";

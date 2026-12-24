@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Autres fichiers en double";
-"Look again" = "Relancer la recherche";
-"can be shared using APFS clones" = "peuvent être mutualisés à l’aide de clones APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Copies d’un projet qui ne sont pas des worktrees Git, comme un checkout Mercurial copié dans un autre dossier, et dossiers node_modules ou vendor installés plusieurs fois.";
 "Share node_modules and vendor automatically" = "Mutualiser automatiquement node_modules et vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Tant que l’app est ouverte, elle surveille ces dossiers et mutualise les dépendances nouvelles ou mises à jour après 5 minutes sans modification. Les fichiers du projet ne sont jamais mutualisés automatiquement.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Configuration";
 "Folders" = "Dossiers";
-"Folders…" = "Dossiers…";
 "Add folders" = "Ajouter des dossiers";
 "Add folders…" = "Ajouter des dossiers…";
 "Choose folders" = "Choisir des dossiers";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Recherche dans %@…";
 "Search canceled · %@" = "Recherche annulée · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Si vous ajoutez un dépôt situé en dehors de vos dossiers, ses dossiers node_modules et vendor seront eux aussi mutualisés automatiquement.";
+
+/* Overview */
+"Analyze your folders" = "Analysez vos dossiers";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool mesure l’espace que les fichiers identiques peuvent partager. L’analyse ne fait que lire vos fichiers et ne se lance qu’à votre demande.";
+"Unique data" = "Données uniques";
+"Last analysis: %@" = "Dernière analyse : %@";

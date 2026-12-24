@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "अन्य डुप्लिकेट फ़ाइलें";
-"Look again" = "फिर देखें";
-"can be shared using APFS clones" = "के लिए APFS क्लोन की मदद से डिस्क पर एक ही जगह इस्तेमाल की जा सकती है";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "प्रोजेक्ट की ऐसी कॉपियाँ जो Git worktree नहीं हैं, जैसे किसी दूसरे फ़ोल्डर में कॉपी किया गया Mercurial checkout, और एक से ज़्यादा बार इंस्टॉल किए गए node_modules या vendor फ़ोल्डर।";
 "Share node_modules and vendor automatically" = "node_modules और vendor के लिए डिस्क की जगह अपने आप साझा करें";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "जब तक ऐप खुला रहता है, यह इन फ़ोल्डर पर नज़र रखता है। 5 मिनट तक कोई बदलाव न होने पर नई या अपडेट की गई डिपेंडेंसी डिस्क पर एक ही जगह इस्तेमाल करने लगती हैं। प्रोजेक्ट फ़ाइलों के लिए डिस्क की जगह कभी भी अपने आप साझा नहीं होती।";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "कॉन्फ़िगरेशन";
 "Folders" = "फ़ोल्डर";
-"Folders…" = "फ़ोल्डर…";
 "Add folders" = "फ़ोल्डर जोड़ें";
 "Add folders…" = "फ़ोल्डर जोड़ें…";
 "Choose folders" = "फ़ोल्डर चुनें";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "%@ में खोज हो रही है…";
 "Search canceled · %@" = "खोज रद्द की गई · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "अगर आप अपने फ़ोल्डर के बाहर से कोई रिपॉज़िटरी जोड़ते हैं, तो उसके node_modules और vendor के लिए भी डिस्क की जगह अपने आप साझा होगी।";
+
+/* Overview */
+"Analyze your folders" = "अपने फ़ोल्डर का विश्लेषण करें";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool मापता है कि एक जैसी फ़ाइलें कितनी जगह साझा कर सकती हैं। विश्लेषण आपकी फ़ाइलों को सिर्फ़ पढ़ता है और तभी चलता है जब आप कहें।";
+"Unique data" = "बिना डुप्लिकेट वाला डेटा";
+"Last analysis: %@" = "पिछला विश्लेषण: %@";

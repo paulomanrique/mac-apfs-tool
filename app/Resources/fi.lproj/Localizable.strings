@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Muut kaksoiskappaleet";
-"Look again" = "Etsi uudelleen";
-"can be shared using APFS clones" = "voidaan jakaa APFS-kloonien avulla";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Projektin kopiot, jotka eivät ole Git-worktreitä, kuten toiseen kansioon kopioitu Mercurial-checkout, sekä useaan kertaan asennetut node_modules- tai vendor-kansiot.";
 "Share node_modules and vendor automatically" = "Jaa node_modules ja vendor automaattisesti";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Kun appi on auki, se tarkkailee näiden kansioiden sisältöä ja jakaa uudet tai päivitetyt riippuvuudet, kun ne ovat olleet muuttumatta 5 minuuttia. Projektitiedostoja ei koskaan jaeta automaattisesti.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Asetukset";
 "Folders" = "Kansiot";
-"Folders…" = "Kansiot…";
 "Add folders" = "Lisää kansioita";
 "Add folders…" = "Lisää kansioita…";
 "Choose folders" = "Valitse kansiot";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Etsitään kansiosta %@…";
 "Search canceled · %@" = "Etsintä kumottu · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Jos lisäät repositorion kansioidesi ulkopuolelta, myös sen node_modules ja vendor jaetaan automaattisesti.";
+
+/* Overview */
+"Analyze your folders" = "Analysoi kansiosi";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool mittaa, kuinka paljon tilaa identtiset tiedostot voivat jakaa. Analyysi vain lukee tiedostojasi, ja se käynnistyy, kun pyydät.";
+"Unique data" = "Ainutkertainen data";
+"Last analysis: %@" = "Viimeisin analyysi: %@";

@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Aðrar tvíteknar skrár";
-"Look again" = "Leita aftur";
-"can be shared using APFS clones" = "er hægt að deila með því að nota APFS-klóna";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Afrit af verkefni sem eru ekki Git-worktrees, svo sem Mercurial-checkout afritað í aðra möppu, og node_modules- eða vendor-möppur uppsettar oftar en einu sinni.";
 "Share node_modules and vendor automatically" = "Deila node_modules og vendor sjálfkrafa";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Á meðan appið er opið lítur það í þessar möppur og deilir nýjum eða uppfærðum háðum pökkum eftir 5 mínútur án breytinga. Verkefnisskrám er aldrei deilt sjálfkrafa.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Stillingar";
 "Folders" = "Möppur";
-"Folders…" = "Möppur…";
 "Add folders" = "Bæta við möppum";
 "Add folders…" = "Bæta við möppum…";
 "Choose folders" = "Veldu möppur";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Leitar í %@…";
 "Search canceled · %@" = "Leit hætt · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Að bæta við einni utan möppanna þinna deilir einnig node_modules og vendor hennar sjálfkrafa.";
+
+/* Overview */
+"Analyze your folders" = "Greina möppurnar þínar";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool mælir hve miklu plássi eins skrár geta deilt. Greiningin les aðeins skrárnar þínar og keyrir þegar þú biður um það.";
+"Unique data" = "Einkvæm gögn";
+"Last analysis: %@" = "Síðasta greining: %@";

@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Bikoiztutako beste fitxategi batzuk";
-"Look again" = "Bilatu berriro";
-"can be shared using APFS clones" = "parteka daitezke APFS klonen bidez";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Git-eko worktree-ak ez diren proiektu-kopiak, hala nola beste karpeta batera kopiatutako Mercurial-eko checkout bat, eta behin baino gehiagotan instalatutako node_modules edo vendor karpetak.";
 "Share node_modules and vendor automatically" = "Partekatu node_modules eta vendor automatikoki";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Aplikazioa irekita dagoen bitartean, karpeta hauen edukia zaintzen du. 5 minutuz aldaketarik ez badago, mendekotasun berriak edo eguneratuak partekatzen ditu. Proiektuko fitxategiak ez dira inoiz automatikoki partekatzen.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfigurazioa";
 "Folders" = "Karpetak";
-"Folders…" = "Karpetak…";
 "Add folders" = "Gehitu karpetak";
 "Add folders…" = "Gehitu karpetak…";
 "Choose folders" = "Aukeratu karpetak";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Hemen bilatzen: %@…";
 "Search canceled · %@" = "Bilaketa bertan behera utzi da · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Zure karpetetatik kanpoko biltegi bat gehitzean, haren node_modules eta vendor karpetak ere automatikoki partekatzen dira.";
+
+/* Overview */
+"Analyze your folders" = "Aztertu zure karpetak";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool aplikazioak fitxategi berdinek zenbat leku parteka dezaketen neurtzen du. Analisiak zure fitxategiak irakurri besterik ez du egiten, eta zuk eskatzen duzunean abiarazten da.";
+"Unique data" = "Datu bakarrak";
+"Last analysis: %@" = "Azken analisia: %@";

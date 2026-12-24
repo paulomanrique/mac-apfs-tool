@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "File duplikat lainnya";
-"Look again" = "Cari lagi";
-"can be shared using APFS clones" = "dapat dibagi menggunakan clone APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Salinan proyek yang bukan worktree Git, seperti checkout Mercurial yang disalin ke folder lain, serta folder node_modules atau vendor yang diinstal lebih dari sekali.";
 "Share node_modules and vendor automatically" = "Bagi node_modules dan vendor secara otomatis";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Selama app terbuka, memantau isi folder ini dan membagi dependensi baru atau yang diperbarui setelah 5 menit tanpa perubahan. File proyek tidak pernah dibagi secara otomatis.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfigurasi";
 "Folders" = "Folder";
-"Folders…" = "Folder…";
 "Add folders" = "Tambah folder";
 "Add folders…" = "Tambah folder…";
 "Choose folders" = "Pilih folder";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Mencari di %@…";
 "Search canceled · %@" = "Pencarian dibatalkan · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Menambahkan repositori dari luar folder Anda juga akan membagi node_modules dan vendor miliknya secara otomatis.";
+
+/* Overview */
+"Analyze your folders" = "Analisis folder Anda";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool mengukur berapa banyak ruang yang dapat dibagi oleh file yang identik. Analisis hanya membaca file Anda dan berjalan saat Anda memintanya.";
+"Unique data" = "Data unik";
+"Last analysis: %@" = "Analisis terakhir: %@";

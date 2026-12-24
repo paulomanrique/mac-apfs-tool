@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-struct Totals: Decodable, Sendable {
+struct Totals: Codable, Sendable {
     var size: Int64 = 0
     var shared: Int64 = 0
     var potential: Int64 = 0
@@ -219,7 +219,7 @@ struct FoundCopies: Decodable, Sendable {
     let skipped: Int
 }
 
-struct CopyTree: Decodable, Identifiable, Sendable {
+struct CopyTree: Codable, Identifiable, Sendable {
     let path: String
     let totals: Totals
     var id: String { path }
@@ -232,7 +232,7 @@ struct CopyTree: Decodable, Identifiable, Sendable {
 }
 
 // `copies scan` and `copies dedup`: one group with its measurements.
-struct CopyGroup: Decodable, Identifiable, Sendable {
+struct CopyGroup: Codable, Identifiable, Sendable {
     let scope: String
     let trees: [CopyTree]
     let replaced: Int
@@ -241,6 +241,38 @@ struct CopyGroup: Decodable, Identifiable, Sendable {
     var id: String { roots.joined(separator: "\n") }
     var name: String { trees.first?.name ?? "" }
     var totals: Totals { trees.map(\.totals).reduce(Totals(), +) }
+    // node_modules or vendor folders, not copies of a project.
+    var dependencies: Bool { ["node_modules", "vendor"].contains((roots.first.map { $0 as NSString })?.lastPathComponent ?? "") }
+}
+
+// The numbers of the last analysis, kept so the next launch can show them
+// without measuring anything.
+struct KeptAnalysis: Codable {
+    struct Measured: Codable {
+        var date: Date
+        var omitted: Int
+        var trees: [String: Totals]
+    }
+    // By common directory.
+    var repos: [String: Measured] = [:]
+    var copies: [CopyGroup] = []
+    var copyErrors: [String: String] = [:]
+    var copiesChecked: Date?
+    var copiesSearched: [String] = []
+}
+
+// One chosen folder on the Overview, with what it holds. `folder` is nil for
+// repositories that are in none of them.
+struct FolderGroup: Identifiable {
+    let folder: String?
+    var repos: [Repo] = []
+    var copies: [CopyGroup] = []
+    // Keys of the copy errors that belong here.
+    var errors: [String] = []
+    var totals = Totals()
+    // Some of it has numbers.
+    var measured = false
+    var id: String { folder ?? "" }
 }
 
 struct DiscoveryList: Decodable, Sendable {
@@ -701,7 +733,8 @@ final class Store: ObservableObject {
     @Published private(set) var folders: [String]
     // What the last search found in each folder; none before it ends.
     @Published var findings: [String: Findings] = [:]
-    // Something was found that has not been measured yet.
+    // Something was found that has not been measured yet. Nothing measures it
+    // until the user asks.
     private(set) var needsAnalysis = false
     // Copies outside Git: the groups the last complete search measured, and what
     // it could not read, by path.
@@ -845,17 +878,116 @@ final class Store: ObservableObject {
         } else {
             // The status decides whether add() tracks each repository.
             await loadGlobal()
-            // Known repositories show at once, and stay if the search is canceled.
-            await add(paths)
+            // Known repositories show at once, with the numbers of the last
+            // analysis. Nothing is searched or measured: that waits for the
+            // user. One deleted since then leaves with the next search.
+            await add(paths.filter { !Self.missing($0) })
+            restoreAnalysis()
             await loadDiscovered()
-            await scan()
         }
     }
 
-    // Looks in every folder again and measures all of it.
+    // Looks in every folder again and measures all of it. Only the user starts it.
     func scan() async {
-        guard await search(folders) else { return }
+        // Repositories added one by one need no folder to be measured.
+        if !folders.isEmpty { guard await search(folders) else { return } }
         await analyze(repos)
+    }
+
+    // MARK: The last analysis, between launches
+
+    private static let keptKey = "lastAnalysis"
+
+    // Saves what is measured now. Called whenever the numbers change.
+    private func keepAnalysis() {
+        var kept = KeptAnalysis()
+        for repo in repos {
+            guard let date = lastScan[repo.id] else { continue }
+            var trees: [String: Totals] = [:]
+            for tree in repo.trees { if let totals = tree.totals { trees[tree.path] = totals } }
+            kept.repos[repo.id] = .init(date: date, omitted: repo.omitted, trees: trees)
+        }
+        kept.copies = copies
+        kept.copyErrors = copyErrors
+        kept.copiesChecked = copiesChecked
+        kept.copiesSearched = copiesSearched.sorted()
+        if let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: Self.keptKey) }
+    }
+
+    // Puts the kept numbers on the repositories and copies that still exist.
+    // A worktree created since then has none and waits for the next analysis.
+    private func restoreAnalysis() {
+        guard let data = defaults.data(forKey: Self.keptKey),
+              let kept = try? JSONDecoder().decode(KeptAnalysis.self, from: data) else { return }
+        for i in repos.indices {
+            let repo = repos[i]
+            guard lastScan[repo.id] == nil, let old = kept.repos[repo.id],
+                  repo.trees.first.map({ old.trees[$0.path] != nil }) == true else { continue }
+            repos[i].trees = repo.trees.map {
+                Tree(path: $0.path, branch: $0.branch, totals: $0.totals ?? old.trees[$0.path])
+            }
+            repos[i].omitted = old.omitted
+            lastScan[repo.id] = old.date
+            // What Git did while the app was closed starts no measurement.
+            events[repo.id] = repo.event
+        }
+        guard copies.isEmpty, copiesChecked == nil else { return }
+        func chosen(_ path: String) -> Bool { folders.contains { Self.inside(path, $0) } }
+        copies = kept.copies.filter { group in
+            !group.roots.isEmpty && group.roots.allSatisfy { !Self.missing($0) }
+                && folders.contains { folder in group.roots.allSatisfy { Self.inside($0, folder) } }
+        }
+        copyErrors = kept.copyErrors.filter { chosen($0.key) }
+        copiesChecked = kept.copiesChecked
+        copiesSearched = Set(kept.copiesSearched).intersection(folders)
+    }
+
+    // When the numbers on screen were measured: the oldest of them.
+    var analyzedSince: Date? {
+        (repos.compactMap { lastScan[$0.id] } + [copiesChecked].compactMap { $0 }).min()
+    }
+
+    // MARK: Overview
+
+    // Everything shown, under the innermost chosen folder that holds it. A
+    // repository counts with all its worktrees, wherever they are. A copy that
+    // is inside a worktree is already in the repository's numbers, so only the
+    // others add to the totals.
+    var overview: [FolderGroup] {
+        var groups = folders.map { FolderGroup(folder: $0) }
+        var outside = FolderGroup(folder: nil)
+        func home(_ paths: [String]) -> Int? {
+            groups.indices.filter { i in paths.allSatisfy { Self.inside($0, folders[i]) } }
+                .max { folders[$0].utf8.count < folders[$1].utf8.count }
+        }
+        for repo in repos {
+            let found = groups.indices.first { i in
+                findings[folders[i]]?.repositories.contains { $0.common == repo.common } == true
+            }
+            let index = home([repo.path]) ?? found ?? repo.trees.lazy.compactMap { home([$0.path]) }.first
+            let measured = lastScan[repo.id] != nil
+            func place(_ group: inout FolderGroup) {
+                group.repos.append(repo)
+                if measured {
+                    group.totals = group.totals + repo.totals
+                    group.measured = true
+                }
+            }
+            if let index { place(&groups[index]) } else { place(&outside) }
+        }
+        let trees = repos.flatMap { $0.trees.map(\.path) }
+        for group in copies {
+            guard let index = home(group.roots) ?? group.roots.first.flatMap({ home([$0]) }) else { continue }
+            groups[index].copies.append(group)
+            groups[index].measured = true
+            for copy in group.trees where !trees.contains(where: { Self.inside(copy.path, $0) }) {
+                groups[index].totals = groups[index].totals + copy.totals
+            }
+        }
+        for key in copyErrors.keys.sorted() {
+            if let index = home([key]) { groups[index].errors.append(key) }
+        }
+        return groups + (outside.repos.isEmpty ? [] : [outside])
     }
 
     // Measures the repositories (those never measured, unless told which), then
@@ -942,6 +1074,7 @@ final class Store: ObservableObject {
         copyErrors = copyErrors.filter { kept($0.key) }
         if gone.contains(where: { $0.roots.contains(where: kept) }) { needsAnalysis = true }
         if folders.isEmpty { copiesChecked = nil }
+        keepAnalysis()
     }
 
     // What one folder holds. `repo find` lists one root per repository (a lone
@@ -1230,6 +1363,7 @@ final class Store: ObservableObject {
         }
         paths.removeAll { $0 == path }
         errors[path] = nil
+        if untrack != nil { keepAnalysis() }
         return untrack
     }
 
@@ -1706,16 +1840,10 @@ final class Store: ObservableObject {
             guard let i = copies.firstIndex(where: { $0.id == group.id }) else { continue }
             if let fresh { copies[i] = fresh } else { copies.remove(at: i) }
         }
+        if !written.isEmpty { keepAnalysis() }
     }
 
     // MARK: Copies outside Git
-
-    // Looks in every folder again and measures the copies, with only the
-    // repositories that are new.
-    func findCopies() async {
-        guard await search(folders) else { return }
-        await analyze()
-    }
 
     // Measures the groups the search found by name. Read-only and cancellable; a
     // canceled one keeps the previous results.
@@ -1783,6 +1911,7 @@ final class Store: ObservableObject {
         copyErrors = failures
         copiesChecked = Date()
         copiesSearched = Set(folders.filter { findings[$0] != nil })
+        keepAnalysis()
     }
 
     // Chosen folders may overlap, and the inner one sees only part of a group:
@@ -1819,6 +1948,7 @@ final class Store: ObservableObject {
             activeCopies = nil
             progress = nil
             deduplicating = false
+            keepAnalysis()
         }
         do {
             let response = try await native.request(["copies", "dedup", "--offline", group.scope] + group.roots,
@@ -1908,6 +2038,7 @@ final class Store: ObservableObject {
             batch = nil
             canCancel = false
             cancelling = false
+            keepAnalysis()
         }
         var cancelledRepo: Repo?
         var replacements = 0
@@ -1990,10 +2121,11 @@ final class Store: ObservableObject {
             : String(localized: "Analysis failed for \(failures) of \(list.count) · \(time)")
     }
 
+    // A hook's signal refreshes a repository whose numbers are on screen.
+    // Whatever was never measured waits for the user to ask.
     func checkEvents() async {
         guard busy == nil, panel == nil else { return }
-        if needsAnalysis { return await analyze() }
-        let changed = repos.filter { $0.event != events[$0.id] }
+        let changed = repos.filter { lastScan[$0.id] != nil && $0.event != events[$0.id] }
         if !changed.isEmpty { await refresh(changed) }
     }
 }

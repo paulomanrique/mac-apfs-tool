@@ -272,9 +272,11 @@ struct Setup: View {
     }
 
     private var folders: Bool { wizard && !second }
-    private func finish() {
+    // Only the guide's Analyze button measures. Closing it or leaving the
+    // configuration starts nothing: what is new waits on the Overview.
+    private func finish(analyze: Bool = false) {
         store.panel = nil
-        if store.needsAnalysis { Task { await store.analyze() } }
+        if analyze { Task { await store.analyze() } }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
@@ -380,7 +382,7 @@ struct Setup: View {
                 }
                 Spacer()
                 Button(folders ? String(localized: "Continue") : wizard ? String(localized: "Analyze") : String(localized: "Done")) {
-                    if folders { second = true } else { finish() }
+                    if folders { second = true } else { finish(analyze: wizard) }
                 }.buttonStyle(ActionStyle(primary: true)).disabled(folders && store.folders.isEmpty)
                     .keyboardShortcut(.defaultAction)
             }.disabled(store.busy != nil)

@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "其他重复文件";
-"Look again" = "重新查找";
-"can be shared using APFS clones" = "可通过 APFS 克隆共享";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "不属于 Git worktree 的项目副本（例如拷贝到其他文件夹的 Mercurial 检出），以及多次安装的 node_modules 或 vendor 文件夹。";
 "Share node_modules and vendor automatically" = "自动共享 node_modules 和 vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "App 打开时，会查看这些文件夹，并在新增或更新的依赖项 5 分钟内没有更改后将其共享。项目文件绝不会自动共享。";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "配置";
 "Folders" = "文件夹";
-"Folders…" = "文件夹…";
 "Add folders" = "添加文件夹";
 "Add folders…" = "添加文件夹…";
 "Choose folders" = "选取文件夹";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "正在 %@ 中查找…";
 "Search canceled · %@" = "搜索已取消 · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "如果添加你的文件夹之外的仓库，其 node_modules 和 vendor 也会自动共享。";
+
+/* Overview */
+"Analyze your folders" = "分析你的文件夹";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool 会测量相同的文件可以共享多少空间。分析只会读取你的文件，并且只在你要求时运行。";
+"Unique data" = "非重复数据";
+"Last analysis: %@" = "上次分析：%@";

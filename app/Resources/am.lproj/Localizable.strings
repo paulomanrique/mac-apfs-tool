@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "ሌሎች የተባዙ ፋይሎች";
-"Look again" = "እንደገና ፈልግ";
-"can be shared using APFS clones" = "በAPFS cloneዎች ሊጋራ ይችላል";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "የGit worktree ያልሆኑ የፕሮጀክት ቅጂዎች፣ ለምሳሌ ወደ ሌላ አቃፊ የተቀዳ የMercurial checkout፣ እንዲሁም ከአንድ ጊዜ በላይ የተጫኑ የnode_modules ወይም የvendor አቃፊዎች።";
 "Share node_modules and vendor automatically" = "node_modules እና vendorን በራስ-ሰር አጋራ";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "መተግበሪያው ክፍት ሆኖ ሳለ በእነዚህ አቃፊዎች ውስጥ ይመለከታል፤ አዲስ ወይም የተዘመኑ dependencyዎችንም ለ5 ደቂቃዎች ለውጥ ሳይኖር ሲቆይ ያጋራል። የፕሮጀክት ፋይሎች በፍጹም በራስ-ሰር አይጋሩም።";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "ውቅር";
 "Folders" = "አቃፊዎች";
-"Folders…" = "አቃፊዎች…";
 "Add folders" = "አቃፊዎችን አክል";
 "Add folders…" = "አቃፊዎችን አክል…";
 "Choose folders" = "አቃፊዎችን ምረጥ";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "በ%@ ውስጥ በመፈለግ ላይ…";
 "Search canceled · %@" = "ፍለጋው ተሰርዟል · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "ከአቃፊዎችዎ ውጭ ያለ ሪፖዚቶሪ ሲያክሉ የእሱ node_modules እና vendorም በራስ-ሰር ይጋራሉ።";
+
+/* Overview */
+"Analyze your folders" = "አቃፊዎችዎን ይተንትኑ";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool ተመሳሳይ ፋይሎች ምን ያህል ቦታ ሊጋሩ እንደሚችሉ ይለካል። ትንታኔው ፋይሎችዎን የሚያነበው ብቻ ነው፤ የሚጀምረውም እርስዎ ሲጠይቁ ነው።";
+"Unique data" = "ያልተባዛ ውሂብ";
+"Last analysis: %@" = "የመጨረሻ ትንታኔ፦ %@";

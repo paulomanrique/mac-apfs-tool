@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Kiti pasikartojantys failai";
-"Look again" = "Ieškoti dar kartą";
-"can be shared using APFS clones" = "galima laikyti bendroje disko vietoje naudojant APFS klonus";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Projektų kopijos, kurios nėra „Git worktree“, pvz., į kitą aplanką nukopijuotas „Mercurial checkout“, ir kelis kartus įdiegti node_modules arba vendor aplankai.";
 "Share node_modules and vendor automatically" = "Automatiškai naudoti bendrą disko vietą aplankams node_modules ir vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Kol programa atidaryta, ji stebi šiuos aplankus. Jei 5 minutes niekas nesikeičia, naujos ar atnaujintos priklausomybės pradeda naudoti bendrą disko vietą. Projektų failams bendros disko vietos naudojimas niekada neįjungiamas automatiškai.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfigūracija";
 "Folders" = "Aplankai";
-"Folders…" = "Aplankai…";
 "Add folders" = "Pridėti aplankų";
 "Add folders…" = "Pridėti aplankų…";
 "Choose folders" = "Pasirinkti aplankus";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Ieškoma aplanke %@…";
 "Search canceled · %@" = "Paieška atšaukta · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Pridėjus saugyklą iš vietos už jūsų pasirinktų aplankų ribų, jos node_modules ir vendor aplankai taip pat automatiškai naudos bendrą disko vietą.";
+
+/* Overview */
+"Analyze your folders" = "Analizuokite savo aplankus";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "„mac-apfs-tool“ išmatuoja, kiek vietos gali bendrai naudoti vienodi failai. Analizė jūsų failus tik skaito ir paleidžiama tada, kai to paprašote.";
+"Unique data" = "Unikalūs duomenys";
+"Last analysis: %@" = "Paskutinė analizė: %@";

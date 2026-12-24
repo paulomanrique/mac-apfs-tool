@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Druge podvojene datoteke";
-"Look again" = "Poglej znova";
-"can be shared using APFS clones" = "si jih je mogoče deliti s kloni APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kopije projekta, ki niso Git worktreeji, na primer Mercurial checkout, kopiran v drugo mapo, ter mape node_modules ali vendor, nameščene več kot enkrat.";
 "Share node_modules and vendor automatically" = "Samodejno deli node_modules in vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Medtem ko je aplikacija odprta, pregleduje te mape in po 5 minutah brez sprememb deli nove ali posodobljene odvisnosti. Projektne datoteke se nikoli ne delijo samodejno.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfiguracija";
 "Folders" = "Mape";
-"Folders…" = "Mape…";
 "Add folders" = "Dodaj mape";
 "Add folders…" = "Dodaj mape…";
 "Choose folders" = "Izberi mape";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Iskanje v %@…";
 "Search canceled · %@" = "Iskanje preklicano · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Če dodate enega od zunaj svojih map, se samodejno delita tudi njegova node_modules in vendor.";
+
+/* Overview */
+"Analyze your folders" = "Analizirajte svoje mape";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool izmeri, koliko prostora si lahko delijo enake datoteke. Analiza vaše datoteke samo bere in se zažene, ko to zahtevate.";
+"Unique data" = "Edinstveni podatki";
+"Last analysis: %@" = "Zadnja analiza: %@";

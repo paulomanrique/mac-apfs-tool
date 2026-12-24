@@ -185,20 +185,31 @@ struct Dashboard: View {
     private var ready: [Repo] { store.visible.filter { store.lastScan[$0.id] != nil } }
     private var pending: [Repo] { ready.filter { $0.totals.potential > 0 } }
     private var omitted: Int { ready.map(\.omitted).reduce(0, +) }
+    // The Overview has numbers to show.
+    private var measured: Bool { !store.repos.allSatisfy { store.lastScan[$0.id] == nil } || !store.copies.isEmpty }
     var body: some View {
         HStack(spacing: 0) {
             Sidebar(store: store)
             VStack(alignment: .leading, spacing: 17) {
                 HStack(spacing: 12) {
-                    Text("Worktrees").font(.system(size: 30, weight: .bold))
+                    (store.selected == nil ? Text("Overview") : Text("Worktrees")).font(.system(size: 30, weight: .bold))
                     Spacer()
-                    Button { Task { await store.refresh(store.visible) } } label: {
-                        Image(systemName: "arrow.clockwise").font(.title3)
-                    }.buttonStyle(ActionStyle()).help("Refresh analysis").keyboardShortcut("r")
-                        .disabled(store.busy != nil || store.visible.isEmpty)
-                    Button { store.panel = .confirm(pending) } label: {
-                        Label("Deduplicate pending", systemImage: "square.3.layers.3d")
-                    }.buttonStyle(ActionStyle(primary: true)).disabled(store.busy != nil || pending.isEmpty)
+                    if store.selected != nil {
+                        Button { Task { await store.refresh(store.visible) } } label: {
+                            Image(systemName: "arrow.clockwise").font(.title3)
+                        }.buttonStyle(ActionStyle()).help("Refresh analysis").keyboardShortcut("r")
+                            .disabled(store.busy != nil || store.visible.isEmpty)
+                    } else if measured {
+                        // Without numbers the large button below is the one to press.
+                        Button { Task { await store.scan() } } label: {
+                            Label("Analyze", systemImage: "arrow.clockwise")
+                        }.buttonStyle(ActionStyle()).keyboardShortcut("r").disabled(store.busy != nil)
+                    }
+                    if store.selected != nil || measured {
+                        Button { store.panel = .confirm(pending) } label: {
+                            Label("Deduplicate pending", systemImage: "square.3.layers.3d")
+                        }.buttonStyle(ActionStyle(primary: true)).disabled(store.busy != nil || pending.isEmpty)
+                    }
                 }
                 if store.busy != nil {
                     ActivityBanner(store: store)
@@ -225,13 +236,24 @@ struct Dashboard: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         Issues(store: store, excluding: store.busy == nil && store.lastActivity == nil ? store.result?.failedPath : nil)
-                        if !store.visible.isEmpty {
-                            if !ready.isEmpty {
-                                Hero(totals: ready.map(\.totals).reduce(Totals(), +)).padding(.vertical, 9)
-                                if ready.count != store.visible.count {
-                                    Text("Partial totals · \(ready.count) of \(store.visible.count) repositories have an analysis")
-                                        .foregroundStyle(Color.muted).font(.caption)
+                        if store.selected == nil {
+                            if store.folders.isEmpty && store.repos.isEmpty {
+                                if store.busy == nil {
+                                    VStack(spacing: 14) {
+                                        Layers().frame(width: 320,height: 175)
+                                        Text("Keep track of your worktrees").font(.title2.bold())
+                                        Text("Choose the folders to look in.").foregroundStyle(Color.muted)
+                                        Button("Add folders") { store.panel = .welcome }
+                                            .buttonStyle(ActionStyle(primary: true))
+                                    }.frame(maxWidth:.infinity).padding(.top,54)
                                 }
+                            } else {
+                                OverviewList(store: store)
+                            }
+                        } else if !store.visible.isEmpty {
+                            if !ready.isEmpty {
+                                Hero(totals: ready.map(\.totals).reduce(Totals(), +), since: ready.compactMap { store.lastScan[$0.id] }.min())
+                                    .padding(.vertical, 9)
                                 if omitted > 0 {
                                     Text("Partial totals · \(omittedPhrase(omitted))")
                                         .foregroundStyle(Color.muted).font(.caption)
@@ -248,20 +270,7 @@ struct Dashboard: View {
                             ForEach(store.visible) { repo in GroupView(store: store, repo: repo) }
                             Text("Estimates use logical bytes. The space freed may vary with APFS metadata and snapshots.")
                                 .foregroundStyle(Color.muted).font(.caption).padding(.vertical, 14)
-                        } else if store.busy == nil {
-                            VStack(spacing: 14) {
-                                Layers().frame(width: 320,height: 175)
-                                Text("Keep track of your worktrees").font(.title2.bold())
-                                if store.folders.isEmpty {
-                                    Text("Choose the folders to look in.").foregroundStyle(Color.muted)
-                                } else {
-                                    Text("No Git repositories found in your folders.").foregroundStyle(Color.muted)
-                                }
-                                Button("Add folders") { store.panel = store.folders.isEmpty ? .welcome : .settings }
-                                    .buttonStyle(ActionStyle(primary: true))
-                            }.frame(maxWidth:.infinity).padding(.top,54)
                         }
-                        if store.selected == nil && !store.folders.isEmpty { CopiesSection(store: store) }
                     }.padding(.horizontal, 2)
                 }
             }.padding(.horizontal, 27).padding(.top, 37).padding(.bottom, 8)

@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Fajls duplikati oħra";
-"Look again" = "Fittex mill-ġdid";
-"can be shared using APFS clones" = "jistgħu jinqasmu permezz ta' kloni APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kopji ta' proġett li mhumiex worktrees tal-Git, bħal checkout ta' Mercurial ikkupjat f'folder ieħor, u folders node_modules jew vendor installati aktar minn darba.";
 "Share node_modules and vendor automatically" = "Aqsam node_modules u vendor awtomatikament";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Waqt li l-app tkun miftuħa, tħares f'dawn il-folders u taqsam dipendenzi ġodda jew aġġornati wara 5 minuti mingħajr bidliet. Il-fajls tal-proġett qatt ma jinqasmu awtomatikament.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfigurazzjoni";
 "Folders" = "Folders";
-"Folders…" = "Folders…";
 "Add folders" = "Żid folders";
 "Add folders…" = "Żid folders…";
 "Choose folders" = "Agħżel folders";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Qed ifittex f'%@…";
 "Search canceled · %@" = "It-tfittxija ġiet ikkanċellata · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Iż-żieda ta' wieħed minn barra l-folders tiegħek taqsam ukoll in-node_modules u l-vendor tiegħu awtomatikament.";
+
+/* Overview */
+"Analyze your folders" = "Analizza l-folders tiegħek";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool ikejjel kemm spazju jistgħu jaqsmu l-fajls identiċi. L-analiżi taqra biss il-fajls tiegħek, u taħdem meta titlobha.";
+"Unique data" = "Data unika";
+"Last analysis: %@" = "L-aħħar analiżi: %@";

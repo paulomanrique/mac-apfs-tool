@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Άλλα διπλότυπα αρχεία";
-"Look again" = "Νέα αναζήτηση";
-"can be shared using APFS clones" = "μπορούν να αποθηκευτούν μία μόνο φορά με κλώνους APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Αντίγραφα έργων που δεν είναι worktree του Git, όπως ένα checkout του Mercurial που αντιγράφηκε σε άλλον φάκελο, και φάκελοι node_modules ή vendor που εγκαταστάθηκαν περισσότερες από μία φορές.";
 "Share node_modules and vendor automatically" = "Αυτόματη χρήση κοινού χώρου για node_modules και vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Όσο η εφαρμογή είναι ανοιχτή, παρακολουθεί αυτούς τους φακέλους. Μετά από 5 λεπτά χωρίς αλλαγές, οι νέες ή ενημερωμένες εξαρτήσεις αρχίζουν να χρησιμοποιούν κοινό χώρο. Τα αρχεία του έργου δεν χρησιμοποιούν ποτέ κοινό χώρο αυτόματα.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Διαμόρφωση";
 "Folders" = "Φάκελοι";
-"Folders…" = "Φάκελοι…";
 "Add folders" = "Προσθήκη φακέλων";
 "Add folders…" = "Προσθήκη φακέλων…";
 "Choose folders" = "Επιλογή φακέλων";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Αναζήτηση στο %@…";
 "Search canceled · %@" = "Η αναζήτηση ακυρώθηκε · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Αν προσθέσετε αποθετήριο εκτός των φακέλων σας, οι φάκελοί του node_modules και vendor θα χρησιμοποιούν κι αυτοί αυτόματα κοινό χώρο.";
+
+/* Overview */
+"Analyze your folders" = "Ανάλυση των φακέλων σας";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "Το mac-apfs-tool μετρά πόσο χώρο μπορούν να μοιραστούν τα πανομοιότυπα αρχεία. Η ανάλυση μόνο διαβάζει τα αρχεία σας και εκτελείται όταν το ζητήσετε.";
+"Unique data" = "Μοναδικά δεδομένα";
+"Last analysis: %@" = "Τελευταία ανάλυση: %@";

@@ -36,8 +36,10 @@ sign without notarizing.
 2. Optionally enable the [global Git hook](#global-git-hook) once, or install
    hooks for each repository.
 3. **Analyze** reads the local files, including untracked and
-   Git-ignored files such as dependencies. Use the sidebar to filter results.
-   Refresh after edits outside Git or after adding or removing worktrees.
+   Git-ignored files such as dependencies. Nothing is measured before you press
+   it, at the end of the guide or on the [Overview](#overview). Use the sidebar
+   to filter results. Analyze again after edits outside Git or after adding or
+   removing worktrees.
 4. **Deduplicate** targets the repository and its listed worktrees.
    **Deduplicate pending** targets the visible repositories with candidates.
    Check the complete list and the [offline safeguards](../docs/cli.md#consolidate-existing-copies-offline).
@@ -62,11 +64,11 @@ Each search of a folder finds:
   `copies deps`, up to five and eight levels deep.
 
 The row of a folder says what was found, or that some items could not be read.
-Adding a folder searches it at once; closing the screen measures what is new.
-The app searches every folder again at launch, so repositories cloned or deleted
-since then are picked up, and **Search again** does it at any time. A search is
-read-only and can be cancelled, which changes nothing. Loose files that repeat
-in unrelated folders are not looked for.
+Adding a folder searches it at once and measures nothing: what is new waits on
+the Overview. **Analyze** there searches every folder again, so repositories
+cloned or deleted since the last time are picked up, and **Search again** only
+searches. A search is read-only and can be cancelled, which changes nothing.
+Loose files that repeat in unrelated folders are not looked for.
 
 The minus button of a folder takes away what was found only in it. The minus
 button of a repository ignores that one: searches leave it out until its folder
@@ -78,6 +80,33 @@ Earlier versions kept repositories and folders of copies in separate lists. The
 first launch joins them, and brings back repositories ignored inside those
 folders. Automatic sharing is turned off if the joined list has folders it was not
 accepted for.
+
+## Overview
+
+The app measures when you ask, not when it opens. Until the first analysis the
+Overview shows one large **Analyze** button over the folders you chose. It
+searches every folder and measures all of it, read-only, and can be cancelled.
+
+With numbers, the top card consolidates everything: the estimated savings, the
+duplicates still to share, and a bar that splits the logical size into
+**Savings** (already shared), **Potential** (could be shared) and **Unique
+data**. Below it, each chosen folder is a group with its own totals and the same
+bar, drawn to the scale of the largest folder so the bars compare the folders
+too. A group lists the repositories and the [other duplicated
+files](#other-duplicated-files) found in that folder; an item inside two chosen
+folders is listed under the inner one. A repository counts with all its
+worktrees, wherever they are, and one in none of the folders goes to a last
+group, **Repositories**. A copy inside a worktree is already in the
+repository's numbers and is not added twice.
+
+The numbers of the last analysis are kept in the app's preferences, so the next
+launch shows them at once, with **Last analysis** saying how old the oldest one
+is, and measures nothing. A worktree created since then waits for the next
+analysis. **Analyze** in the header runs it again.
+
+Only two things run without a click: a repository whose numbers are on screen
+is measured again when its Git hook signals a checkout or merge, and the opt-in
+[automatic sharing](#other-duplicated-files) of dependency folders.
 
 ## Upgrading from Grove
 
@@ -103,8 +132,8 @@ an interruption. It stays available after automatic scans until dismissed,
 another consolidation starts or the app quits. A failed scan is excluded
 from the displayed totals.
 
-**Cancel** is offered for read-only refreshes (launch, hook events, the
-refresh button, the first scan after setup), from the moment they start. It
+**Cancel** is offered for read-only refreshes (**Analyze**, hook events, the
+refresh button of a repository), from the moment they start. It
 sends SIGTERM to the running scan, which writes nothing, and the button reads
 **Canceling…** until the process has exited. No further repository is
 launched and a result that finishes after the request is discarded. Cancelling
@@ -137,9 +166,10 @@ are current estimates. Snapshots and partial block sharing affect physical
 allocation. No historical savings counter is maintained.
 
 Hooks only signal checkout and merge events. mac-apfs-tool checks the local marker
-every four seconds while open and idle, and scans registered repositories
-on launch. There is no background daemon. A failed scan can be retried with
-the refresh button. See the [CLI protocol](../docs/cli.md#repositories-and-git-hooks)
+every four seconds while open and idle, and measures again a repository whose
+numbers are on screen. One never analyzed waits for **Analyze**, and nothing is
+scanned on launch. There is no background daemon. A failed scan can be retried
+with **Analyze** or the refresh button of the repository. See the [CLI protocol](../docs/cli.md#repositories-and-git-hooks)
 for hook conflicts and integration with custom hook managers.
 
 ## Global Git hook
@@ -231,12 +261,12 @@ marked as seen quietly.
 
 ## Other duplicated files
 
-The overview also lists copies of a project that are not Git worktrees, such as
-a Mercurial checkout copied to another folder, and `node_modules` or Composer
-`vendor` folders installed more than once, found in the
-[configured folders](#folders). It runs `copies scan` on each group found and
-shows the estimated savings per copy. **Look again** searches the folders and
-measures the groups again. Dependencies
+Each folder's group on the [Overview](#overview) also lists copies of a project
+that are not Git worktrees, such as a Mercurial checkout copied to another
+folder, and `node_modules` or Composer `vendor` folders installed more than
+once, found in the [configured folders](#folders). **Analyze** runs
+`copies scan` on each group found and shows the estimated savings per copy.
+Dependencies
 inside a copied project are measured with the project; when a folder outside it
 has the same ones, one of the copies stands for them all. Dependencies inside a
 Git worktree also count in that repository's totals. The first folder of a
@@ -332,8 +362,9 @@ executable in `target/`: English, Brazilian Portuguese and Arabic, or the
 languages named on the command line (`./test.sh de ja`). The renders end in the
 language code (`-pt-BR.png`), and each assertion on app text uses the localized
 string of that run. One text with a number is tried in every language with
-several numbers in each run, as a sample of the plural forms. The test also covers the language
-setting in a temporary preferences domain (never the real one), the restart's
+several numbers in each run, as a sample of the plural forms. Every store of the test keeps its preferences in a file under the temporary
+folder, so a run leaves nothing in `~/Library/Preferences`. The test also covers the language
+setting in one of those files (never the real domain), the restart's
 configuration (a new instance; nothing is relaunched) and that every CLI call
 carries `MAC_APFS_TOOL_LANG`. The one check of CLI wording (the note about a
 hook file that is not the app's) sets `MAC_APFS_TOOL_LANG=pt-BR` for that call,

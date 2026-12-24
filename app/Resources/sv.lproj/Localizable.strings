@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Andra dubblerade filer";
-"Look again" = "Sök igen";
-"can be shared using APFS clones" = "kan delas med APFS-kloner";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kopior av ett projekt som inte är Git-worktrees, till exempel en Mercurial-utcheckning som kopierats till en annan mapp, samt node_modules- eller vendor-mappar som installerats mer än en gång.";
 "Share node_modules and vendor automatically" = "Dela node_modules och vendor automatiskt";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "När appen är öppen söker den i de här mapparna och delar nya eller uppdaterade beroenden efter 5 minuter utan ändringar. Projektfiler delas aldrig automatiskt.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfiguration";
 "Folders" = "Mappar";
-"Folders…" = "Mappar…";
 "Add folders" = "Lägg till mappar";
 "Add folders…" = "Lägg till mappar…";
 "Choose folders" = "Välj mappar";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Söker i %@…";
 "Search canceled · %@" = "Sökningen avbröts · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Om du lägger till ett repo utanför dina mappar delas även dess node_modules och vendor automatiskt.";
+
+/* Overview */
+"Analyze your folders" = "Analysera dina mappar";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool mäter hur mycket utrymme identiska filer kan dela. Analysen läser bara dina filer och körs när du ber om det.";
+"Unique data" = "Unika data";
+"Last analysis: %@" = "Senaste analys: %@";

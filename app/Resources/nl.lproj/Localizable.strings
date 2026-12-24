@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Andere dubbele bestanden";
-"Look again" = "Zoek opnieuw";
-"can be shared using APFS clones" = "kan worden gedeeld met APFS-clones";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kopieën van een project die geen Git-worktrees zijn, zoals een Mercurial-checkout die naar een andere map is gekopieerd, en node_modules- of vendor-mappen die meer dan eens zijn geïnstalleerd.";
 "Share node_modules and vendor automatically" = "Deel node_modules en vendor automatisch";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Zolang de app open is, wordt in deze mappen gekeken en worden nieuwe of bijgewerkte afhankelijkheden gedeeld na 5 minuten zonder wijzigingen. Projectbestanden worden nooit automatisch gedeeld.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Configuratie";
 "Folders" = "Mappen";
-"Folders…" = "Mappen…";
 "Add folders" = "Voeg mappen toe";
 "Add folders…" = "Voeg mappen toe…";
 "Choose folders" = "Kies mappen";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Zoeken in %@…";
 "Search canceled · %@" = "Zoeken geannuleerd · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Als je er een van buiten je mappen toevoegt, worden node_modules en vendor daarvan ook automatisch gedeeld.";
+
+/* Overview */
+"Analyze your folders" = "Analyseer je mappen";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool meet hoeveel ruimte identieke bestanden kunnen delen. De analyse leest je bestanden alleen en wordt uitgevoerd wanneer je erom vraagt.";
+"Unique data" = "Unieke gegevens";
+"Last analysis: %@" = "Laatste analyse: %@";

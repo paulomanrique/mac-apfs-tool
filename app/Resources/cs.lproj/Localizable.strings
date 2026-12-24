@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Další duplicitní soubory";
-"Look again" = "Hledat znovu";
-"can be shared using APFS clones" = "lze sdílet pomocí klonů APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kopie projektu, které nejsou worktree Gitu, například checkout Mercurialu zkopírovaný do jiné složky, a složky node_modules nebo vendor nainstalované vícekrát.";
 "Share node_modules and vendor automatically" = "Automaticky sdílet node_modules a vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Když je aplikace otevřená, sleduje obsah těchto složek a nové nebo aktualizované závislosti začne sdílet po 5 minutách beze změn. Soubory projektu se nikdy nesdílejí automaticky.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfigurace";
 "Folders" = "Složky";
-"Folders…" = "Složky…";
 "Add folders" = "Přidat složky";
 "Add folders…" = "Přidat složky…";
 "Choose folders" = "Vyberte složky";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Hledání v %@…";
 "Search canceled · %@" = "Hledání zrušeno · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Pokud přidáte repozitář mimo své složky, budou se automaticky sdílet i jeho node_modules a vendor.";
+
+/* Overview */
+"Analyze your folders" = "Analyzujte své složky";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool měří, kolik místa mohou sdílet identické soubory. Analýza soubory pouze čte a spustí se, až o ni požádáte.";
+"Unique data" = "Jedinečná data";
+"Last analysis: %@" = "Poslední analýza: %@";

@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Muud duplikaatfailid";
-"Look again" = "Otsi uuesti";
-"can be shared using APFS clones" = "saab jagada APFS-i kloonide abil";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Projekti koopiad, mis pole Giti worktree'd, näiteks teise kausta kopeeritud Mercuriali checkout, ning mitu korda paigaldatud node_modules või vendor kaustad.";
 "Share node_modules and vendor automatically" = "Jaga node_modules ja vendor automaatselt";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Kuni rakendus on avatud, jälgib neid kaustu ja jagab uusi või uuendatud sõltuvusi pärast 5 minutit ilma muudatusteta. Projekti faile ei jagata kunagi automaatselt.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfiguratsioon";
 "Folders" = "Kaustad";
-"Folders…" = "Kaustad…";
 "Add folders" = "Lisa kaustu";
 "Add folders…" = "Lisa kaustu…";
 "Choose folders" = "Vali kaustad";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Otsimine kaustas %@…";
 "Search canceled · %@" = "Otsing tühistatud · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Väljastpoolt sinu kaustu lisamine jagab automaatselt ka selle node_modules ja vendor kaustu.";
+
+/* Overview */
+"Analyze your folders" = "Analüüsi oma kaustu";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool mõõdab, kui palju ruumi saavad identsed failid jagada. Analüüs ainult loeb sinu faile ja käivitub siis, kui sa seda soovid.";
+"Unique data" = "Unikaalsed andmed";
+"Last analysis: %@" = "Viimane analüüs: %@";

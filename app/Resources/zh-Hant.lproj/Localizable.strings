@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "其他重複的檔案";
-"Look again" = "重新尋找";
-"can be shared using APFS clones" = "可透過 APFS clone 共用";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "不屬於 Git worktree 的專案副本，例如拷貝到另一個檔案夾的 Mercurial checkout，以及重複安裝的 node_modules 或 vendor 檔案夾。";
 "Share node_modules and vendor automatically" = "自動共用 node_modules 和 vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "App 開啟時，會查看這些檔案夾，並在新增或更新的相依套件 5 分鐘沒有變更後加以共用。專案檔案絕不會自動共用。";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "設定";
 "Folders" = "檔案夾";
-"Folders…" = "檔案夾…";
 "Add folders" = "加入檔案夾";
 "Add folders…" = "加入檔案夾…";
 "Choose folders" = "選擇檔案夾";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "正在搜尋 %@…";
 "Search canceled · %@" = "已取消搜尋 · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "如果加入你的檔案夾以外的版本庫，也會自動共用其 node_modules 和 vendor。";
+
+/* Overview */
+"Analyze your folders" = "分析你的檔案夾";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool 會測量相同的檔案可以共用多少空間。分析只會讀取你的檔案，而且只在你要求時執行。";
+"Unique data" = "非重複資料";
+"Last analysis: %@" = "上次分析：%@";

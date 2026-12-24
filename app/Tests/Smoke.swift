@@ -183,7 +183,9 @@ struct Smoke {
         precondition(Bundle.main.preferredLocalizations.first == requested,
                      "asked for \(requested), the bundle resolved \(Bundle.main.preferredLocalizations)")
         try schemaChecks()
-        let suite = "mac-apfs-tool-test-" + UUID().uuidString
+        try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: preferences) }
+        let suite = suiteName("test")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let tool = URL(fileURLWithPath: "target/release/mac-apfs-tool.app/Contents/MacOS/mac-apfs-tool")
@@ -226,7 +228,17 @@ struct Smoke {
         restored.importRepositories([])
         await restored.start()
         precondition(restored.repos.count == 2 && restored.repos[0].trees.count == 3)
-        precondition(restored.repos[0].totals.potential > 0)
+        // Launch shows what is known and measures nothing, hook markers or not:
+        // that waits for the user.
+        await restored.checkEvents()
+        precondition(restored.lastScan.isEmpty && restored.repos.allSatisfy { !$0.measured } && restored.busy == nil,
+                     "something was measured without being asked")
+        precondition(restored.overview.map(\.folder) == [canonicalPath(root), lone.path]
+                     && restored.overview[0].repos.count == 2 && !restored.overview[0].measured)
+        try render(Dashboard(store: restored), "overview-start", NSSize(width: 1080, height: 710))
+        await restored.scan()
+        precondition(restored.repos[0].totals.potential > 0 && restored.lastScan.count == 2)
+        precondition(restored.overview[0].measured && restored.overview[0].totals.size == restored.repos.map(\.totals.size).reduce(0, +))
         // Launch reads the global hook status first; nothing is installed here.
         precondition(restored.globalHook?.state == .missing && restored.globalError == nil)
         precondition(restored.repos.allSatisfy { $0.global == .off })
@@ -338,6 +350,9 @@ struct Smoke {
         let codes = LanguageChoice.available.map(\.code)
         precondition(codes.count > 1 && Set(codes).count == codes.count && codes.contains("en") && codes.contains("pt-BR"))
         precondition(Set(LanguageChoice.available.map(\.name)).count == codes.count)
+        // The app's bundle lists each language twice, for its folder and for the
+        // Info.plist entry. This binary has no Info.plist, so the list is doubled here.
+        precondition(LanguageChoice.choices(codes + ["Base"] + codes).map(\.code) == codes)
         precondition(LanguageChoice.name(of: "en") == "English" && LanguageChoice.name(of: "pt-BR") == "Português (Brasil)")
         for code in codes {
             let bundle = Bundle(path: Bundle.main.path(forResource: code, ofType: "lproj")!)!
@@ -352,7 +367,7 @@ struct Smoke {
 
         // The setting lives in the domain it is given, never the real preferences;
         // the launch argument does not leak into it.
-        let suite = "mac-apfs-tool-language-" + UUID().uuidString
+        let suite = suiteName("language")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let setting = LanguageSetting(defaults: defaults, domain: suite)
@@ -433,6 +448,15 @@ struct Smoke {
         return realpath(path, &buffer) != nil ? String(cString: buffer) : path
     }
 
+    // The preferences of every test: a suite named by a path is stored in that
+    // file, so none of them reaches the Library. Removed when the run ends.
+    static let preferences = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("mac-apfs-tool-preferences-" + UUID().uuidString)
+
+    static func suiteName(_ kind: String) -> String {
+        preferences.appendingPathComponent(kind + "-" + UUID().uuidString).path
+    }
+
     // A fresh, canonical (/var -> /private/var) temporary directory.
     static func tempDir(_ prefix: String) throws -> URL {
         let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(prefix + UUID().uuidString)
@@ -506,7 +530,7 @@ struct Smoke {
         defer { try? FileManager.default.removeItem(at: base) }
         let environment = try isolated(base)
         let config = environment["GIT_CONFIG_GLOBAL"]!
-        let suite = "mac-apfs-tool-global-" + UUID().uuidString
+        let suite = suiteName("global")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         // The CLI answers in the language it is told. This run pins Portuguese for
@@ -667,7 +691,7 @@ struct Smoke {
     // The hook is already installed (by an earlier run or another window) when
     // these stores start: coverage must never show without the marker.
     @MainActor static func trackingChecks(tool: URL, environment: [String: String], echo: String) async throws {
-        let suite = "mac-apfs-tool-tracking-" + UUID().uuidString
+        let suite = suiteName("tracking")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let native = Native(tool: tool, environment: environment)
@@ -687,6 +711,11 @@ struct Smoke {
         let signal = try await marker()
         precondition(early.errors.isEmpty && early.repos.count == 1 && early.repos[0].global == .covered)
         precondition(FileManager.default.fileExists(atPath: signal), "coverage without a marker")
+        // Analyze measures a repository added on its own, with no folder chosen.
+        precondition(early.folders.isEmpty && early.lastScan.isEmpty)
+        await early.scan()
+        precondition(early.lastScan.count == 1 && early.repos[0].measured && early.overview.map(\.folder) == [nil],
+                     "Analyze did nothing without a folder")
 
         // A repository added before the status arrived is registered when it does.
         _ = try await native.run(["hooks", "untrack", echo])
@@ -735,7 +764,7 @@ struct Smoke {
         let found = ["atlas-web", "orbit-api", "lumen-docs", "tide-kit"].map {
             Discovery(root: "/projects/" + $0, common: "/projects/\($0)/.git")
         }
-        let suite = "mac-apfs-tool-logic-" + UUID().uuidString
+        let suite = suiteName("logic")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(["/projects/tide-kit/.git/"], forKey: "ignoredDiscoveries")
@@ -950,7 +979,7 @@ struct Smoke {
         esac
         """)
         try Data().write(to: locked)
-        let suite = "mac-apfs-tool-queue-" + UUID().uuidString
+        let suite = suiteName("queue")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = Store(native: Native(tool: tool), defaults: defaults)
@@ -1052,7 +1081,7 @@ struct Smoke {
             store.globalHook = try decoder.decode(GlobalHook.self, from: Data(hookJSON("installed").utf8))
             return store
         }
-        let suite = "mac-apfs-tool-adopt-" + UUID().uuidString
+        let suite = suiteName("adopt")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1179,7 +1208,7 @@ struct Smoke {
     }
 
     @MainActor static func globalRenders(tool: URL) throws {
-        let suite = "mac-apfs-tool-render-" + UUID().uuidString
+        let suite = suiteName("render")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         // The sheet is about 590 pt tall with its default list; the `-full` renders
@@ -1289,7 +1318,7 @@ struct Smoke {
         var suites: [String] = []
         defer { suites.forEach { UserDefaults.standard.removePersistentDomain(forName: $0) } }
         func preferences() -> UserDefaults {
-            suites.append("mac-apfs-tool-folders-" + UUID().uuidString)
+            suites.append(suiteName("folders"))
             return UserDefaults(suiteName: suites.last!)!
         }
         func repository(_ path: String) throws -> String {
@@ -1314,8 +1343,10 @@ struct Smoke {
         store.autoloadSetup = false
         await store.addFolders([work, trees])
         precondition(store.repos.map(\.path).sorted() == [three, one, two].sorted() && store.errors.isEmpty)
-        // Closing the screen measures what is new, once.
+        // Closing the screen measures nothing: what is new waits to be asked for.
         await store.checkEvents()
+        precondition(store.lastScan.isEmpty && store.needsAnalysis && store.copiesChecked == nil)
+        await store.analyze()
         precondition(store.lastScan.count == 3 && !store.needsAnalysis && store.copiesChecked != nil)
 
         // Ignored: the next searches leave it out, also after a restart, until
@@ -1326,6 +1357,10 @@ struct Smoke {
         let restarted = Store(native: native, defaults: defaults)
         await restarted.start()
         precondition(restarted.panel == nil && restarted.repos.count == 2)
+        // The numbers of the last analysis come back, with nothing measured again.
+        precondition(restarted.lastScan == store.lastScan && restarted.repos.allSatisfy(\.measured), "the last analysis was not kept")
+        precondition(restarted.repos.map(\.totals.size).sorted() == store.repos.map(\.totals.size).sorted()
+                     && restarted.copiesChecked == store.copiesChecked && restarted.analyzedSince != nil)
         await store.addFolders([work])
         precondition(store.repos.count == 3 && store.ignored.isEmpty && store.folders == [work, trees])
         // Also one whose main folder is elsewhere.
@@ -1338,6 +1373,9 @@ struct Smoke {
         try FileManager.default.removeItem(atPath: two)
         let next = Store(native: native, defaults: defaults)
         await next.start()
+        // The launch shows what it knew, without the one that is gone.
+        precondition(next.repos.map(\.path).sorted() == [three, one].sorted() && next.errors.isEmpty, "\(next.errors)")
+        await next.scan()
         precondition(next.repos.map(\.path).sorted() == [three, four, one].sorted() && next.errors.isEmpty, "\(next.errors)")
         precondition(next.lastScan.count == 3)
 
@@ -1434,7 +1472,7 @@ struct Smoke {
     @MainActor static func copyChecks(tool: URL, environment: [String: String]) async throws {
         let dir = try tempDir("mac-apfs-tool-copies-")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let suite = "mac-apfs-tool-copies-" + UUID().uuidString
+        let suite = suiteName("copies")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let log = dir.appendingPathComponent("log"), fake = dir.appendingPathComponent("fake")
@@ -1484,11 +1522,11 @@ struct Smoke {
         """)
         let store = Store(native: Native(tool: fake), defaults: defaults)
         try render(Dashboard(store: store), "copies-empty", NSSize(width: 980, height: 720))
-        await store.findCopies()
+        await store.scan()
         precondition(store.copiesChecked == nil && !FileManager.default.fileExists(atPath: log.path))
         await store.addFolders(["/projects", "/projects/tickets", "/projects"])
         precondition(store.copies.isEmpty && store.findings["/projects"]?.copies.count == 3)
-        await store.findCopies()
+        await store.scan()
         precondition(store.folders == ["/projects", "/projects/tickets"])
         precondition(defaults.stringArray(forKey: "folders") == store.folders)
         // One group: the overlapping one is not repeated, the one without equal
@@ -1504,6 +1542,24 @@ struct Smoke {
         store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("atlas-web").utf8))]
         store.lastScan = [store.repos[0].id: Date()]
         try render(Dashboard(store: store), "copies", NSSize(width: 1080, height: 980))
+        // Each folder holds what is inside it, the inner one first; a group that
+        // spans both belongs to the outer one. Everything counts once.
+        var overview = store.overview
+        precondition(overview.map(\.folder) == ["/projects", "/projects/tickets"])
+        precondition(overview[0].repos.count == 1 && overview[0].copies.count == 1 && overview[0].measured)
+        precondition(overview[1].repos.isEmpty && overview[1].copies.isEmpty && !overview[1].measured)
+        precondition(overview[0].totals.size == 482_000_000 + 3 * 940_000_000
+                     && overview[0].totals.potential == 156_000_000 + 1_540_000_000)
+        // A copy inside a worktree is already in the repository's numbers.
+        store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("atlas-web", trees: ["/projects/atlas-web", "/projects/shop"]).utf8))]
+        overview = store.overview
+        precondition(overview[0].totals.size == 2 * 482_000_000 + 2 * 940_000_000
+                     && overview[0].totals.potential == 2 * 156_000_000 + 1_540_000_000)
+        // A repository in none of the folders has a group of its own.
+        store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("far", trees: ["/elsewhere/far"]).utf8))]
+        store.lastScan = [store.repos[0].id: Date()]
+        precondition(store.overview.map(\.folder) == ["/projects", "/projects/tickets", nil] && store.overview[2].repos.count == 1)
+        try render(Dashboard(store: store), "overview-outside", NSSize(width: 1080, height: 980))
         try render(Confirmation(store: store, copies: store.copies[0]), "copies-confirm", NSSize(width: 560, height: 520))
         store.repos = []
 
@@ -1513,34 +1569,34 @@ struct Smoke {
 
         // The inner folder first: its part of the group must not hide the rest.
         // A partial analysis without savings is shown, not called "no copies".
-        let suite2 = "mac-apfs-tool-copies-" + UUID().uuidString
+        let suite2 = suiteName("copies")
         let defaults2 = UserDefaults(suiteName: suite2)!
         defer { defaults2.removePersistentDomain(forName: suite2) }
         let reversed = Store(native: Native(tool: fake), defaults: defaults2)
         await reversed.addFolders(["/empty"])
-        await reversed.findCopies()
+        await reversed.scan()
         precondition(reversed.copies.isEmpty && reversed.searchedEveryFolder)
         await reversed.addFolders(["/projects/tickets", "/projects", "/partial"])
         try file("hang", "")
-        let stopped = Task { @MainActor in await reversed.findCopies() }
+        let stopped = Task { @MainActor in await reversed.scan() }
         check(await waitFor { FileManager.default.fileExists(atPath: dir.appendingPathComponent("hanging").path) }, "the scan never started")
         reversed.cancelRefresh()
         await stopped.value
         precondition(reversed.copiesChecked != nil && !reversed.searchedEveryFolder, "a folder never searched was called empty")
         try FileManager.default.removeItem(at: dir.appendingPathComponent("hang"))
         try FileManager.default.removeItem(at: dir.appendingPathComponent("hanging"))
-        await reversed.findCopies()
+        await reversed.scan()
         precondition(reversed.searchedEveryFolder)
         await reversed.search(["/empty"])
         precondition(!reversed.searchedEveryFolder, "searched again but not measured")
-        await reversed.findCopies()
+        await reversed.scan()
         precondition(reversed.copies.map(\.roots) == [trees.map(\.path), ["/projects/partial-a", "/projects/partial-b"]])
         precondition(reversed.copies[1].omitted == 3)
 
         // Cancelled while measuring: the child is gone and the results stay.
         try file("hang", "")
         let checked = store.copiesChecked
-        let search = Task { @MainActor in await store.findCopies() }
+        let search = Task { @MainActor in await store.scan() }
         check(await waitFor { FileManager.default.fileExists(atPath: dir.appendingPathComponent("hanging").path) }, "the scan never started")
         precondition(store.canCancel && store.busy != nil)
         store.cancelRefresh()
@@ -1572,18 +1628,28 @@ struct Smoke {
             try FileManager.default.createDirectory(at: root.appendingPathComponent(".hg"), withIntermediateDirectories: true)
             for i in 0..<9 { try Data(repeating: UInt8(65 + i), count: 20_000).write(to: root.appendingPathComponent("page\(i).php")) }
         }
-        let other = "mac-apfs-tool-copies-" + UUID().uuidString
+        let other = suiteName("copies")
         let fresh = UserDefaults(suiteName: other)!
         defer { fresh.removePersistentDomain(forName: other) }
         let live = Store(native: Native(tool: tool, environment: environment), defaults: fresh)
         await live.addFolders([real.path])
-        await live.findCopies()
+        await live.scan()
         precondition(live.copyErrors.isEmpty, "\(live.copyErrors)")
         precondition(live.copies.count == 1 && live.copies[0].totals.potential == 180_000)
         precondition(live.copies[0].trees.map(\.name) == ["shop", "SHOP-101"])
         await live.deduplicateCopies(live.copies[0])
         precondition(live.result?.failed == false && live.copies[0].replaced == 9)
         precondition(live.copies[0].totals.potential == 0 && live.copies[0].totals.shared == 180_000)
+        // The next launch shows these numbers and measures nothing.
+        let again = Store(native: Native(tool: tool, environment: environment), defaults: fresh)
+        await again.start()
+        precondition(again.copies.count == 1 && again.copies[0].totals.shared == 180_000 && again.copies[0].totals.potential == 0)
+        precondition(again.copiesChecked == live.copiesChecked && again.searchedEveryFolder && again.overview[0].copies.count == 1)
+        // A copy deleted since then is not shown.
+        try FileManager.default.removeItem(at: real.appendingPathComponent("shop"))
+        let after = Store(native: Native(tool: tool, environment: environment), defaults: fresh)
+        await after.start()
+        precondition(after.copies.isEmpty && after.copiesChecked != nil)
     }
 
     // Dependency folders shared without asking: which ones, when, and what is
@@ -1629,7 +1695,7 @@ struct Smoke {
 
         let dir = try tempDir("mac-apfs-tool-deps-")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let suite = "mac-apfs-tool-deps-" + UUID().uuidString
+        let suite = suiteName("deps")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         func install(_ project: String) throws {
@@ -1646,12 +1712,12 @@ struct Smoke {
         try install("admin")
         let store = Store(native: Native(tool: tool, environment: environment), defaults: defaults)
         await store.addFolders([dir.path])
-        await store.findCopies()
+        await store.scan()
         precondition(store.copyErrors.isEmpty, "\(store.copyErrors)")
         precondition(store.copies.map { $0.trees.map(\.name).sorted() } == [["admin/node_modules", "web/node_modules"]])
         precondition(store.copies[0].totals.potential == 180_000)
         func potential() async -> Int64 {
-            await store.findCopies()
+            await store.scan()
             return store.copies.map(\.totals.potential).reduce(0, +)
         }
         // Off by default: nothing is touched.
@@ -1775,7 +1841,7 @@ struct Smoke {
     }
 
     @MainActor static func freshStore(dir: URL, tool: URL) throws -> (store: Store, defaults: UserDefaults) {
-        let defaults = UserDefaults(suiteName: "mac-apfs-tool-cancel-" + UUID().uuidString)!
+        let defaults = UserDefaults(suiteName: suiteName("cancel"))!
         let store = Store(native: Native(tool: tool), defaults: defaults)
         store.repos = try ["atlas-web", "orbit-api"].map {
             try JSONDecoder.tool.decode(Repo.self, from: Data(
@@ -1788,7 +1854,7 @@ struct Smoke {
     // A controllable fake tool: logs each invocation, reports its pid, emits one
     // progress event and then sleeps (exec, so the pid is the sleeper itself).
     @MainActor static func cancelChecks(root: String) async throws {
-        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("mac-apfs-tool-fake-" + UUID().uuidString)
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(suiteName("fake"))
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let log = dir.appendingPathComponent("invocations.log"), pidFile = dir.appendingPathComponent("pid")
@@ -1800,7 +1866,7 @@ struct Smoke {
         echo '\(event)' >&2
         exec sleep 60
         """)
-        let suite = "mac-apfs-tool-cancel-" + UUID().uuidString
+        let suite = suiteName("cancel")
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = Store(native: Native(tool: tool), defaults: defaults)

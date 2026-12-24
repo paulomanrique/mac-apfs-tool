@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Các tệp trùng lặp khác";
-"Look again" = "Tìm lại";
-"can be shared using APFS clones" = "có thể được dùng chung bằng clone APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Các bản sao của dự án không phải là worktree của Git, chẳng hạn như một checkout Mercurial được sao chép sang thư mục khác, và các thư mục node_modules hoặc vendor được cài đặt nhiều lần.";
 "Share node_modules and vendor automatically" = "Tự động dùng chung node_modules và vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Khi ứng dụng đang mở, theo dõi bên trong các thư mục này và cho dùng chung các phần phụ thuộc mới hoặc được cập nhật sau 5 phút không có thay đổi. Tệp dự án không bao giờ được tự động dùng chung.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Cấu hình";
 "Folders" = "Thư mục";
-"Folders…" = "Thư mục…";
 "Add folders" = "Thêm thư mục";
 "Add folders…" = "Thêm thư mục…";
 "Choose folders" = "Chọn thư mục";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Đang tìm trong %@…";
 "Search canceled · %@" = "Đã hủy tìm kiếm · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Khi bạn thêm một kho lưu trữ nằm ngoài các thư mục của mình, node_modules và vendor trong đó cũng được tự động dùng chung.";
+
+/* Overview */
+"Analyze your folders" = "Phân tích các thư mục của bạn";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool đo xem các tệp giống hệt nhau có thể dùng chung bao nhiêu dung lượng. Việc phân tích chỉ đọc các tệp của bạn và chỉ chạy khi bạn yêu cầu.";
+"Unique data" = "Dữ liệu không trùng lặp";
+"Last analysis: %@" = "Lần phân tích gần nhất: %@";

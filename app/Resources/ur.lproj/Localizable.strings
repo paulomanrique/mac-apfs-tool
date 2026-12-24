@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "دیگر نقل فائلیں";
-"Look again" = "دوبارہ تلاش کریں";
-"can be shared using APFS clones" = "\U200FAPFS clones استعمال کر کے مشترکہ کیا جا سکتا ہے";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "کسی پروجیکٹ کی نقلیں جو Git worktrees نہیں ہیں، جیسے Mercurial checkout جو دوسرے فولڈر میں نقل ہو، اور node_modules یا vendor فولڈرز جو ایک سے زیادہ بار نصب ہوں۔";
 "Share node_modules and vendor automatically" = "\U200Fnode_modules اور vendor خودکار طور پر مشترکہ کریں";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "جب تک ایپ کھلی ہو، یہ ان فولڈرز کے اندر دیکھتی ہے اور 5 منٹ تک کوئی تبدیلی نہ ہونے پر نئی یا اپ ڈیٹ شدہ dependencies مشترکہ کرتی ہے۔ پروجیکٹ فائلیں کبھی خودکار طور پر مشترکہ نہیں ہوتیں۔";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "ترتیب";
 "Folders" = "فولڈرز";
-"Folders…" = "فولڈرز…";
 "Add folders" = "فولڈرز شامل کریں";
 "Add folders…" = "فولڈرز شامل کریں…";
 "Choose folders" = "فولڈرز منتخب کریں";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "\U200F%@ میں تلاش…";
 "Search canceled · %@" = "تلاش منسوخ · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "آپ کے فولڈرز سے باہر سے کوئی شامل کرنے سے اس کے node_modules اور vendor بھی خودکار طور پر مشترکہ ہو جاتے ہیں۔";
+
+/* Overview */
+"Analyze your folders" = "اپنے فولڈرز کا تجزیہ کریں";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "\U200Fmac-apfs-tool ناپتا ہے کہ یکساں فائلیں کتنی جگہ مشترکہ کر سکتی ہیں۔ تجزیہ آپ کی فائلوں کو صرف پڑھتا ہے اور تبھی چلتا ہے جب آپ کہیں۔";
+"Unique data" = "غیر نقل شدہ ڈیٹا";
+"Last analysis: %@" = "آخری تجزیہ: %@";

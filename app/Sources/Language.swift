@@ -17,10 +17,16 @@ enum LanguageChoice: Hashable {
     }
 
     // Every language the app has an .lproj folder for, by its own name.
-    static let available: [(code: String, name: String)] = Bundle.main.localizations
-        .filter { $0 != "Base" }
-        .map { ($0, name(of: $0)) }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    static let available = choices(Bundle.main.localizations)
+
+    // The bundle lists a language once for its folder and once more for the
+    // Info.plist entry: each one is offered once.
+    static func choices(_ codes: [String]) -> [(code: String, name: String)] {
+        var seen: Set<String> = []
+        return codes.filter { $0 != "Base" && seen.insert($0).inserted }
+            .map { ($0, name(of: $0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
     // A language is named in itself, so its readers can find it in any list.
     static func name(of code: String) -> String {

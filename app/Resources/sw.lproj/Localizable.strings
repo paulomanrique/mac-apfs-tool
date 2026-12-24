@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Faili nyingine rudufu";
-"Look again" = "Tafuta tena";
-"can be shared using APFS clones" = "zinaweza kushirikiwa kwa kutumia clone za APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Nakili za mradi ambazo si worktree za Git, kama vile checkout ya Mercurial iliyonakiliwa kwenye folda nyingine, na folda za node_modules au vendor zilizosakinishwa zaidi ya mara moja.";
 "Share node_modules and vendor automatically" = "Shiriki node_modules na vendor kiotomatiki";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Programu ikiwa wazi, hutazama ndani ya folda hizi na kushiriki tegemezi mpya au zilizosasishwa baada ya dakika 5 bila mabadiliko. Faili za mradi kamwe hazishirikiwi kiotomatiki.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Usanidi";
 "Folders" = "Folda";
-"Folders…" = "Folda…";
 "Add folders" = "Ongeza folda";
 "Add folders…" = "Ongeza folda…";
 "Choose folders" = "Chagua folda";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Inatafuta katika %@…";
 "Search canceled · %@" = "Utafutaji umeghairiwa · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Kuongeza moja kutoka nje ya folda zako pia hushiriki node_modules na vendor yake kiotomatiki.";
+
+/* Overview */
+"Analyze your folders" = "Chambua folda zako";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool hupima ni nafasi kiasi gani faili zinazofanana zinaweza kushiriki. Uchambuzi husoma tu faili zako, na huendeshwa unapoomba.";
+"Unique data" = "Data isiyo rudufu";
+"Last analysis: %@" = "Uchambuzi wa mwisho: %@";

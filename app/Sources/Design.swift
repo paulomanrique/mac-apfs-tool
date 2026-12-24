@@ -36,16 +36,19 @@ func plural(_ key: String, _ arguments: CVarArg...) -> String {
 
 struct ActionStyle: ButtonStyle {
     var primary = false
+    // The one action a screen asks for.
+    var large = false
     @Environment(\.isEnabled) var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: .semibold))
+        let radius: CGFloat = large ? 15 : 10
+        return configuration.label
+            .font(.system(size: large ? 18 : 13, weight: large ? .bold : .semibold))
             // The height is fixed: a long translation shrinks a little, never wraps.
             .lineLimit(1).minimumScaleFactor(0.8)
             .foregroundStyle(primary ? Color.ink : Color.white)
-            .padding(.horizontal, 13).frame(height: 35)
-            .background(primary ? Color.aqua : Color.white.opacity(0.07), in: .rect(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(.white.opacity(0.13)))
+            .padding(.horizontal, large ? 38 : 13).frame(height: large ? 54 : 35)
+            .background(primary ? Color.aqua : Color.white.opacity(0.07), in: .rect(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(.white.opacity(0.13)))
             .opacity(!enabled ? 0.38 : configuration.isPressed ? 0.65 : 1)
             .contentShape(Rectangle())
     }
@@ -105,25 +108,107 @@ struct Layers: View {
     }
 }
 
-struct Hero: View {
+// The three parts of a measured size, in the order they are drawn.
+struct ShareParts {
+    let shared: Int64
+    let potential: Int64
+    let unique: Int64
+
+    // Estimates may overlap by a little: no part is drawn past the size.
+    init(_ totals: Totals) {
+        let size = max(totals.size, 0)
+        shared = min(max(totals.shared, 0), size)
+        potential = min(max(totals.potential, 0), size - shared)
+        unique = size - shared - potential
+    }
+
+    static let neutral = Color.white.opacity(0.3)
+    var items: [(name: String, value: Int64, color: Color)] {
+        [(String(localized: "Savings"), shared, .aqua),
+         (String(localized: "Potential"), potential, .amber),
+         (String(localized: "Unique data"), unique, Self.neutral)]
+    }
+}
+
+// A size as one bar: what is already shared, what could be, and the rest. A
+// bar as wide as its track stands for `scale` bytes, so bars drawn with the
+// same scale compare sizes too.
+struct ShareBar: View {
+    let totals: Totals
+    var scale: Int64?
+    var height: CGFloat = 10
+
+    var body: some View {
+        let parts = ShareParts(totals).items.filter { $0.value > 0 }
+        let size = parts.map(\.value).reduce(0, +)
+        GeometryReader { geo in
+            let length = geo.size.width * min(1, Double(size) / Double(max(scale ?? size, 1)))
+            let usable = max(length - CGFloat(max(parts.count - 1, 0)) * 2, 0)
+            HStack(spacing: 2) {
+                ForEach(parts, id: \.name) { part in
+                    // The smallest part stays visible.
+                    part.color.frame(width: max(usable * Double(part.value) / Double(max(size, 1)), 2))
+                }
+            }.clipShape(.rect(cornerRadius: min(4, height / 2)))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.06), in: .rect(cornerRadius: min(4, height / 2)))
+        }.frame(height: height)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: ShareParts(totals).items.map { "\($0.name) \(bytes($0.value))" }.joined(separator: ", ")))
+    }
+}
+
+// Names the parts of the bars, each with its value.
+struct ShareLegend: View {
     let totals: Totals
     var body: some View {
-        ZStack(alignment: .leading) {
+        HStack(spacing: 18) {
+            ForEach(ShareParts(totals).items, id: \.name) { part in
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 3).fill(part.color).frame(width: 10, height: 10)
+                    Text(verbatim: part.name).foregroundStyle(Color.muted)
+                    Text(bytes(part.value)).fontWeight(.semibold).monospacedDigit()
+                }
+            }
+        }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.75)
+    }
+}
+
+// The consolidated numbers of everything on screen.
+struct Hero: View {
+    let totals: Totals
+    // When the oldest of these numbers was measured.
+    var since: Date?
+    var body: some View {
+        ZStack(alignment: .topLeading) {
             LinearGradient(colors: [.aqua.opacity(0.115), .ink, .indigo.opacity(0.17)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            HStack { Spacer(); Layers().frame(width: 336).padding(.trailing, 10) }
+            HStack { Spacer(); Layers().frame(width: 300, height: 150).padding(.trailing, 10) }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Estimated APFS savings").foregroundStyle(Color.muted).font(.system(size: 16, weight: .medium))
-                Text(bytes(totals.shared)).font(.system(size: 52, weight: .bold, design: .rounded)).foregroundStyle(Color.aqua)
-                    .minimumScaleFactor(0.7).lineLimit(1)
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.down.right.circle.fill").foregroundStyle(Color.amber)
-                    Text(bytes(totals.potential)).bold().foregroundStyle(Color.amber)
-                    Text("in duplicates").foregroundStyle(Color.muted)
-                    Text("·  \(bytes(totals.size)) logical").foregroundStyle(Color.muted)
-                }.font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
-            }.padding(.leading, 25).padding(.trailing, 288)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Estimated APFS savings").foregroundStyle(Color.muted).font(.system(size: 16, weight: .medium))
+                    Text(bytes(totals.shared)).font(.system(size: 52, weight: .bold, design: .rounded)).foregroundStyle(Color.aqua)
+                        .minimumScaleFactor(0.7).lineLimit(1)
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.right.circle.fill").foregroundStyle(Color.amber)
+                        Text(bytes(totals.potential)).bold().foregroundStyle(Color.amber)
+                        Text("in duplicates").foregroundStyle(Color.muted)
+                        Text("·  \(bytes(totals.size)) logical").foregroundStyle(Color.muted)
+                    }.font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
+                }.padding(.trailing, 288)
+                Spacer(minLength: 10)
+                ShareBar(totals: totals, height: 16)
+                HStack(spacing: 12) {
+                    ShareLegend(totals: totals)
+                    Spacer(minLength: 8)
+                    if let since {
+                        Text("Last analysis: \(since.formatted(.relative(presentation: .named)))")
+                            .font(.system(size: 12)).foregroundStyle(Color.muted).lineLimit(1)
+                            .help(since.formatted(date: .abbreviated, time: .shortened))
+                    }
+                }.padding(.top, 3)
+            }.padding(.horizontal, 25).padding(.top, 20).padding(.bottom, 16)
         }
-        .frame(height: 166)
+        .frame(height: 222)
         .clipShape(.rect(cornerRadius: 19))
         .overlay(RoundedRectangle(cornerRadius: 19).stroke(LinearGradient(colors: [.aqua.opacity(0.33),.lilac.opacity(0.28)],startPoint:.leading,endPoint:.trailing)))
         .help("Logical bytes shared between the analyzed files. Physical savings and the eligible total may differ.")

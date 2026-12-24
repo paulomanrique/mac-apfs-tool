@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "קבצים כפולים נוספים";
-"Look again" = "חיפוש חוזר";
-"can be shared using APFS clones" = "ניתנים לאחסון פעם אחת באמצעות שיבוטי APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "עותקים של פרויקט שאינם עצי עבודה של Git, למשל checkout של Mercurial שהועתק לתיקייה אחרת, וכן תיקיות node_modules או vendor שהותקנו יותר מפעם אחת.";
 "Share node_modules and vendor automatically" = "איחוד כפילויות אוטומטי ב־node_modules וב־vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "כל עוד היישום פתוח, הוא עוקב אחר תוכן התיקיות האלה ומאחד כפילויות בתלויות חדשות או מעודכנות לאחר 5 דקות ללא שינויים. כפילויות בקובצי הפרויקט לעולם אינן מאוחדות אוטומטית.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "תצורה";
 "Folders" = "תיקיות";
-"Folders…" = "תיקיות…";
 "Add folders" = "הוספת תיקיות";
 "Add folders…" = "הוספת תיקיות…";
 "Choose folders" = "בחירת תיקיות";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "מתבצע חיפוש ב־%@…";
 "Search canceled · %@" = "החיפוש בוטל · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "הוספת מאגר מחוץ לתיקיות שלך תפעיל איחוד כפילויות אוטומטי גם בתיקיות node_modules ו־vendor שלו.";
+
+/* Overview */
+"Analyze your folders" = "ניתוח התיקיות שלך";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "היישום mac-apfs-tool מודד כמה נפח קבצים זהים יכולים לחלוק. הניתוח רק קורא את הקבצים שלך, והוא פועל רק לפי בקשתך.";
+"Unique data" = "נתונים ייחודיים";
+"Last analysis: %@" = "הניתוח האחרון: %@";

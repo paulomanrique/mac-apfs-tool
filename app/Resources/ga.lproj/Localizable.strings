@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Comhaid dhúblacha eile";
-"Look again" = "Cuardaigh arís";
-"can be shared using APFS clones" = "is féidir stóráil a roinnt ag baint úsáide as clóin APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Cóipeanna de thionscadal nach worktrees Git iad, amhail checkout Mercurial a cóipeáladh chuig fillteán eile, agus fillteáin node_modules nó vendor a suiteáladh níos mó ná uair amháin.";
 "Share node_modules and vendor automatically" = "Roinn node_modules agus vendor go huathoibríoch";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Fad is atá an aip ar oscailt, féachann sí isteach sna fillteáin seo agus roinneann sí spleáchais nua nó nuashonraithe tar éis 5 nóiméad gan athruithe. Ní roinntear comhaid tionscadail go huathoibríoch riamh.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Cumraíocht";
 "Folders" = "Fillteáin";
-"Folders…" = "Fillteáin…";
 "Add folders" = "Cuir fillteáin leis";
 "Add folders…" = "Cuir fillteáin leis…";
 "Choose folders" = "Roghnaigh fillteáin";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Ag breathnú i %@…";
 "Search canceled · %@" = "Cuardach cealaithe · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Má chuireann tú ceann ó lasmuigh de d'fhillteáin leis, roinnfear a node_modules agus a vendor go huathoibríoch freisin.";
+
+/* Overview */
+"Analyze your folders" = "Anailísigh d'fhillteáin";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "Tomhaiseann mac-apfs-tool an méid spáis is féidir le comhaid chomhionanna a roinnt. Ní dhéanann an anailís ach do chomhaid a léamh, agus ní ritheann sí ach nuair a iarrann tú í.";
+"Unique data" = "Sonraí uathúla";
+"Last analysis: %@" = "An anailís is déanaí: %@";

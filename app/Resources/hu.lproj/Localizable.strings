@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Egyéb ismétlődő fájlok";
-"Look again" = "Újabb keresés";
-"can be shared using APFS clones" = "tárolható közös lemezterületen APFS-klónokkal";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Olyan projektmásolatok, amelyek nem Git-worktree-k, például egy másik mappába másolt Mercurial-checkout, valamint többször telepített node_modules vagy vendor mappák.";
 "Share node_modules and vendor automatically" = "Közös tárhely automatikus használata a node_modules és vendor mappákhoz";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Amíg az app nyitva van, figyeli ezeket a mappákat. Ha 5 percig nincs változás, az új vagy frissített függőségeket közös lemezterületre helyezi. A projektfájlokkal ezt soha nem teszi meg automatikusan.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Beállítások";
 "Folders" = "Mappák";
-"Folders…" = "Mappák…";
 "Add folders" = "Mappák hozzáadása";
 "Add folders…" = "Mappák hozzáadása…";
 "Choose folders" = "Mappák kiválasztása";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Keresés itt: %@…";
 "Search canceled · %@" = "Keresés megszakítva · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Ha a mappáin kívülről ad hozzá tárolót, annak node_modules és vendor mappái is automatikusan közös tárhelyet használnak.";
+
+/* Overview */
+"Analyze your folders" = "Mappák elemzése";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "A mac-apfs-tool megméri, mennyi helyen osztozhatnak az azonos fájlok. Az elemzés csak olvassa a fájlokat, és csak kérésre indul el.";
+"Unique data" = "Egyedi adat";
+"Last analysis: %@" = "Legutóbbi elemzés: %@";

@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Ffeiliau dyblyg eraill";
-"Look again" = "Chwilio eto";
-"can be shared using APFS clones" = "gellir eu rhannu gan ddefnyddio clonau APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Copïau o brosiect nad ydynt yn worktrees Git, megis checkout Mercurial a gopïwyd i ffolder arall, a ffolderi node_modules neu vendor a osodwyd fwy nag unwaith.";
 "Share node_modules and vendor automatically" = "Rhannu node_modules a vendor yn awtomatig";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Tra bydd yr ap ar agor, mae'n edrych yn y ffolderi hyn ac yn rhannu dibyniaethau newydd neu wedi'u diweddaru ar ôl 5 munud heb newidiadau. Ni rennir ffeiliau prosiect yn awtomatig byth.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Cyfluniad";
 "Folders" = "Ffolderi";
-"Folders…" = "Ffolderi…";
 "Add folders" = "Ychwanegu ffolderi";
 "Add folders…" = "Ychwanegu ffolderi…";
 "Choose folders" = "Dewis ffolderi";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Yn edrych yn %@…";
 "Search canceled · %@" = "Chwiliad wedi'i ganslo · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Mae ychwanegu un o'r tu allan i'ch ffolderi hefyd yn rhannu ei node_modules a'i vendor yn awtomatig.";
+
+/* Overview */
+"Analyze your folders" = "Dadansoddwch eich ffolderi";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "Mae mac-apfs-tool yn mesur faint o le y gall ffeiliau unfath ei rannu. Dim ond darllen eich ffeiliau y mae'r dadansoddiad, ac mae'n rhedeg pan fyddwch yn gofyn.";
+"Unique data" = "Data unigryw";
+"Last analysis: %@" = "Dadansoddiad diwethaf: %@";

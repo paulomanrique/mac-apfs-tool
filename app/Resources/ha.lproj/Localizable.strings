@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Sauran fayilolin kwafi";
-"Look again" = "Sake nema";
-"can be shared using APFS clones" = "ana iya raba su ta amfani da clone na APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kwafin wani aiki da ba worktree na Git ba ne, kamar checkout na Mercurial da aka kwafa zuwa wani babban fayil, da manyan fayilolin node_modules ko vendor da aka shigar fiye da sau ɗaya.";
 "Share node_modules and vendor automatically" = "Raba node_modules da vendor ta atomatik";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Yayin da app ɗin ke buɗe, yana duba cikin waɗannan manyan fayilolin kuma yana raba sababbin dogaro ko waɗanda aka sabunta bayan minti 5 ba tare da canji ba. Ba a taɓa raba fayilolin aikin ta atomatik ba.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Saiti";
 "Folders" = "Manyan fayiloli";
-"Folders…" = "Manyan fayiloli…";
 "Add folders" = "Ƙara manyan fayiloli";
 "Add folders…" = "Ƙara manyan fayiloli…";
 "Choose folders" = "Zaɓi manyan fayiloli";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Ana nema a %@…";
 "Search canceled · %@" = "An soke neman · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Ƙara ɗaya daga wajen manyan fayilolinka yana kuma raba node_modules da vendor ɗinta ta atomatik.";
+
+/* Overview */
+"Analyze your folders" = "Yi nazarin manyan fayilolinka";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool yana auna yawan filin da fayiloli iri ɗaya za su iya rabawa. Nazarin yana karanta fayilolinka ne kawai, kuma yana gudana ne idan ka nema.";
+"Unique data" = "Bayanai marasa kwafi";
+"Last analysis: %@" = "Nazari na ƙarshe: %@";

@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Andere doppelte Dateien";
-"Look again" = "Erneut suchen";
-"can be shared using APFS clones" = "können mit APFS-Clones gemeinsam genutzt werden";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Kopien eines Projekts, die keine Git-Worktrees sind – etwa ein in einen anderen Ordner kopierter Mercurial-Checkout – sowie node_modules- oder vendor-Ordner, die mehr als einmal installiert wurden.";
 "Share node_modules and vendor automatically" = "node_modules und vendor automatisch teilen";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Solange die App geöffnet ist, schaut sie in diese Ordner und teilt neue oder aktualisierte Abhängigkeiten nach 5 Minuten ohne Änderungen. Projektdateien werden nie automatisch geteilt.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfiguration";
 "Folders" = "Ordner";
-"Folders…" = "Ordner…";
 "Add folders" = "Ordner hinzufügen";
 "Add folders…" = "Ordner hinzufügen…";
 "Choose folders" = "Ordner auswählen";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Suche in %@…";
 "Search canceled · %@" = "Suche abgebrochen · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Wenn du eines von außerhalb deiner Ordner hinzufügst, werden auch seine node_modules- und vendor-Ordner automatisch geteilt.";
+
+/* Overview */
+"Analyze your folders" = "Ordner analysieren";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool misst, wie viel Speicherplatz identische Dateien gemeinsam nutzen können. Die Analyse liest deine Dateien nur und läuft erst, wenn du sie startest.";
+"Unique data" = "Einmalige Daten";
+"Last analysis: %@" = "Letzte Analyse: %@";

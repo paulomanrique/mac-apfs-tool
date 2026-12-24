@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "অন্যান্য ডুপ্লিকেট ফাইল";
-"Look again" = "আবার খুঁজুন";
-"can be shared using APFS clones" = "APFS ক্লোন দিয়ে ডিস্কে একবারই রাখা যায়";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "প্রজেক্টের যেসব কপি Git worktree নয়, যেমন অন্য ফোল্ডারে কপি করা Mercurial checkout, আর একাধিকবার ইনস্টল করা node_modules বা vendor ফোল্ডার।";
 "Share node_modules and vendor automatically" = "node_modules ও vendor-এর জন্য স্বয়ংক্রিয়ভাবে ডিস্কের জায়গা ভাগ করুন";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "অ্যাপ খোলা থাকলে এই ফোল্ডারগুলোর ওপর নজর রাখে। ৫ মিনিট কোনো পরিবর্তন না হলে নতুন বা হালনাগাদ করা ডিপেন্ডেন্সিগুলো ডিস্কে একই জায়গা ভাগ করে নেয়। প্রজেক্টের ফাইলের জন্য কখনোই স্বয়ংক্রিয়ভাবে জায়গা ভাগ করা হয় না।";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "কনফিগারেশন";
 "Folders" = "ফোল্ডার";
-"Folders…" = "ফোল্ডার…";
 "Add folders" = "ফোল্ডার যোগ করুন";
 "Add folders…" = "ফোল্ডার যোগ করুন…";
 "Choose folders" = "ফোল্ডার বেছে নিন";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "%@-এ খোঁজা হচ্ছে…";
 "Search canceled · %@" = "অনুসন্ধান বাতিল হয়েছে · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "আপনার ফোল্ডারগুলোর বাইরে থেকে কোনো রিপোজিটরি যোগ করলে সেটির node_modules ও vendor-এর জন্যও স্বয়ংক্রিয়ভাবে ডিস্কের জায়গা ভাগ করা হয়।";
+
+/* Overview */
+"Analyze your folders" = "আপনার ফোল্ডারগুলো বিশ্লেষণ করুন";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "হুবহু একই ফাইলগুলো কতটা জায়গা ভাগাভাগি করতে পারে, mac-apfs-tool তা মাপে। বিশ্লেষণ শুধু আপনার ফাইল পড়ে, এবং আপনি চাইলে তবেই চলে।";
+"Unique data" = "ডুপ্লিকেট নয় এমন ডেটা";
+"Last analysis: %@" = "সর্বশেষ বিশ্লেষণ: %@";

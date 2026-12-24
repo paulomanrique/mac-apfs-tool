@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Citi failu dublikāti";
-"Look again" = "Meklēt vēlreiz";
-"can be shared using APFS clones" = "var glabāt kopīgā diska vietā, izmantojot APFS klonus";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Projektu kopijas, kas nav Git worktree, piemēram, citā mapē pārkopēts Mercurial checkout, kā arī vairākkārt instalētas node_modules vai vendor mapes.";
 "Share node_modules and vendor automatically" = "Automātiski koplietot diska vietu mapēm node_modules un vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Kamēr lietotne ir atvērta, tā uzrauga šīs mapes. Ja 5 minūtes nav izmaiņu, jaunās vai atjauninātās atkarības sāk kopīgi izmantot diska vietu. Projektu failiem diska vietas koplietošana nekad netiek ieslēgta automātiski.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Konfigurācija";
 "Folders" = "Mapes";
-"Folders…" = "Mapes…";
 "Add folders" = "Pievienot mapes";
 "Add folders…" = "Pievienot mapes…";
 "Choose folders" = "Izvēlēties mapes";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Meklē mapē %@…";
 "Search canceled · %@" = "Meklēšana atcelta · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Pievienojot repozitoriju ārpus izvēlētajām mapēm, arī tā mapes node_modules un vendor automātiski koplietos diska vietu.";
+
+/* Overview */
+"Analyze your folders" = "Analizējiet savas mapes";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool izmēra, cik daudz vietas var koplietot identiski faili. Analīze jūsu failus tikai nolasa un tiek palaista tad, kad to pieprasāt.";
+"Unique data" = "Unikāli dati";
+"Last analysis: %@" = "Pēdējā analīze: %@";

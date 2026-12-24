@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "سایر فایل‌های تکراری";
-"Look again" = "جستجوی دوباره";
-"can be shared using APFS clones" = "را می‌توان با کلون‌های APFS در فضای مشترک ذخیره کرد";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "کپی‌هایی از پروژه که worktree در Git نیستند، مانند یک checkout از Mercurial که در پوشه‌ای دیگر کپی شده، و پوشه‌های node_modules یا vendor که بیش از یک بار نصب شده‌اند.";
 "Share node_modules and vendor automatically" = "استفادهٔ خودکار از فضای مشترک برای node_modules و vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "تا وقتی برنامه باز است، این پوشه‌ها را زیر نظر می‌گیرد و اگر ۵ دقیقه تغییری رخ ندهد، وابستگی‌های جدید یا به‌روزشده را در فضای مشترک ذخیره می‌کند. فایل‌های پروژه هرگز به‌طور خودکار در فضای مشترک ذخیره نمی‌شوند.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "پیکربندی";
 "Folders" = "پوشه‌ها";
-"Folders…" = "پوشه‌ها…";
 "Add folders" = "افزودن پوشه‌ها";
 "Add folders…" = "افزودن پوشه‌ها…";
 "Choose folders" = "انتخاب پوشه‌ها";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "در حال جستجو در %@…";
 "Search canceled · %@" = "جستجو لغو شد · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "اگر مخزنی خارج از پوشه‌هایتان اضافه کنید، node_modules و vendor آن هم به‌طور خودکار در فضای مشترک ذخیره می‌شوند.";
+
+/* Overview */
+"Analyze your folders" = "پوشه‌هایتان را تحلیل کنید";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "\U200Fmac-apfs-tool اندازه می‌گیرد که فایل‌های یکسان چه مقدار فضا را می‌توانند به اشتراک بگذارند. تحلیل فقط فایل‌های شما را می‌خواند و هر وقت بخواهید اجرا می‌شود.";
+"Unique data" = "دادهٔ غیرتکراری";
+"Last analysis: %@" = "آخرین تحلیل: %@";

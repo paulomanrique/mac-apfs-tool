@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Другие дубликаты файлов";
-"Look again" = "Повторить поиск";
-"can be shared using APFS clones" = "можно хранить в одном экземпляре с помощью клонов APFS";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Копии проекта, не являющиеся рабочими деревьями Git, например результат checkout в Mercurial, скопированный в другую папку, а также папки node_modules или vendor с повторно установленными зависимостями.";
 "Share node_modules and vendor automatically" = "Автодедупликация node_modules и vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Пока приложение открыто, оно отслеживает содержимое этих папок. Если в течение 5 минут изменений нет, выполняется дедупликация новых и обновлённых зависимостей. Дедупликация файлов проекта никогда не выполняется автоматически.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Настройка";
 "Folders" = "Папки";
-"Folders…" = "Папки…";
 "Add folders" = "Добавить папки";
 "Add folders…" = "Добавить папки…";
 "Choose folders" = "Выбрать папки";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Поиск в %@…";
 "Search canceled · %@" = "Поиск отменён · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Если добавить репозиторий за пределами выбранных папок, дедупликация его папок node_modules и vendor тоже будет выполняться автоматически.";
+
+/* Overview */
+"Analyze your folders" = "Проанализируйте свои папки";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "mac-apfs-tool измеряет, сколько места могут совместно использовать одинаковые файлы. Анализ только читает ваши файлы и запускается, когда вы об этом просите.";
+"Unique data" = "Уникальные данные";
+"Last analysis: %@" = "Последний анализ: %@";

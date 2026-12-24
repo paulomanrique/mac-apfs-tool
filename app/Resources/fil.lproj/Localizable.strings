@@ -193,8 +193,6 @@
 
 /* Copies outside Git */
 "Other duplicated files" = "Iba pang duplicate na file";
-"Look again" = "Maghanap ulit";
-"can be shared using APFS clones" = "ay maibabahagi gamit ang mga APFS clone";
 "Copies of a project that aren't Git worktrees, such as a Mercurial checkout copied to another folder, and node_modules or vendor folders installed more than once." = "Mga kopya ng project na hindi Git worktree, tulad ng Mercurial checkout na kinopya sa ibang folder, at mga node_modules o vendor folder na na-install nang higit sa isang beses.";
 "Share node_modules and vendor automatically" = "Awtomatikong ibahagi ang node_modules at vendor";
 "While the app is open, looks inside these folders and shares new or updated dependencies after 5 minutes without changes. Project files are never shared automatically." = "Habang bukas ang app, titingin ito sa mga folder na ito at ibabahagi ang bago o na-update na dependencies pagkatapos ng 5 minutong walang pagbabago. Hindi kailanman awtomatikong ibinabahagi ang mga file ng project.";
@@ -209,7 +207,6 @@
 /* Folders to look in */
 "Configuration" = "Configuration";
 "Folders" = "Mga folder";
-"Folders…" = "Mga folder…";
 "Add folders" = "Magdagdag ng mga folder";
 "Add folders…" = "Magdagdag ng mga folder…";
 "Choose folders" = "Pumili ng mga folder";
@@ -232,3 +229,9 @@
 "Looking in %@…" = "Tinitingnan ang %@…";
 "Search canceled · %@" = "Nakansela ang paghahanap · %@";
 "Adding one from outside your folders also shares its node_modules and vendor automatically." = "Kapag nagdagdag ka ng isa mula sa labas ng iyong mga folder, awtomatiko rin nitong ibabahagi ang node_modules at vendor nito.";
+
+/* Overview */
+"Analyze your folders" = "Suriin ang mga folder mo";
+"mac-apfs-tool measures how much space identical files can share. The analysis only reads your files, and it runs when you ask." = "Sinusukat ng mac-apfs-tool kung gaano kalaking space ang maaaring paghatian ng magkakaparehong file. Binabasa lang ng pagsusuri ang mga file mo, at tumatakbo ito kapag hiniling mo.";
+"Unique data" = "Natatanging data";
+"Last analysis: %@" = "Huling pagsusuri: %@";
