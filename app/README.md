@@ -286,10 +286,13 @@ is reported, and cancelling a search keeps the previous results. See
 While the app is open, it then follows the system's file events for the chosen
 folders and shares a new or updated dependency folder after 5 minutes without
 changes, edits inside a package included, with a copy already shared. It also
-looks 5 minutes after the app starts and every 30 minutes. Turning it off stops a look at
-once; files already being exchanged are finished first, and quitting the app
-waits for them. There is no background service. Project copies are never
-shared without a confirmation.
+looks 5 minutes after the app starts and every 30 minutes. Right before an
+exchange it asks the system for the events still held back, and shares nothing
+without that answer: it starts following the folders again, and after three
+unanswered attempts in a row it waits until the folders or the switch change.
+Turning it off stops a look at once; files already being exchanged are finished
+first, and quitting the app waits for them. There is no background service.
+Project copies are never shared without a confirmation.
 
 ## Languages
 

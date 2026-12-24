@@ -92,7 +92,12 @@ enum DependencyPlan {
 final class FolderWatch {
     // Seconds the system gathers events before telling; tests shorten it.
     @MainActor static var latency = 10.0
+    // Seconds a catch-up waits for the system's answer; tests shorten it.
+    @MainActor static var patience = 5.0
     private let events: Events
+    // The system did not answer in time. Nothing more is asked of this watch:
+    // whatever is asked next would wait behind the question still open.
+    @MainActor private(set) var stalled = false
 
     @MainActor init?(_ folders: [String], changed: @escaping @MainActor @Sendable (Set<String>) -> Void) {
         guard !folders.isEmpty, let events = Events(folders, latency: Self.latency, changed: changed) else { return nil }
@@ -111,33 +116,34 @@ final class FolderWatch {
 
     // Whether what happened before the call was reported. The system needs a
     // moment to learn of a change, and holds it back for `latency` unless
-    // asked; what it then sends takes one more moment to reach the callback.
-    // False when the answer did not come or the task was canceled: nothing
-    // tells then that the folders are quiet.
+    // asked; what it then sends takes one more moment to reach the callback,
+    // and whatever the callback started is told before this returns. False
+    // when the answer did not come, the watch was stopped or the task was
+    // canceled: nothing tells then that the folders are quiet.
     @MainActor func catchUp() async -> Bool {
-        guard await Self.pause(300), await flushed(within: 5), await Self.pause(200) else { return false }
-        // Whatever the callback had started is told before this returns.
-        await withCheckedContinuation { (told: CheckedContinuation<Void, Never>) in
-            events.afterCallbacks { told.resume() }
-        }
-        return !Task.isCancelled
-    }
-
-    @MainActor private static func pause(_ milliseconds: Int) async -> Bool {
-        (try? await Task.sleep(for: .milliseconds(milliseconds))) != nil
-    }
-
-    @MainActor private func flushed(within seconds: Double) async -> Bool {
-        await withCheckedContinuation { (answer: CheckedContinuation<Bool, Never>) in
+        guard !stalled, events.watching, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return false }
+        let events = events
+        let patience = Self.patience
+        let answer = await withCheckedContinuation { (answer: CheckedContinuation<Bool?, Never>) in
             let once = Once(answer)
-            flush { DispatchQueue.main.async { MainActor.assumeIsolated { once.finish(true) } } }
-            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated { once.finish(false) } }
+            events.flush { flushed in
+                if flushed {
+                    events.afterCallbacks(in: 0.2) { MainActor.assumeIsolated { once.finish(true) } }
+                } else {
+                    DispatchQueue.main.async { MainActor.assumeIsolated { once.finish(false) } }
+                }
+            }
+            // One limit for the whole answer.
+            DispatchQueue.main.asyncAfter(deadline: .now() + patience) { MainActor.assumeIsolated { once.finish(nil) } }
         }
+        if answer == nil { stalled = true }
+        return answer == true && events.watching && !Task.isCancelled
     }
 
     // Asks for what the system holds back. `done` runs off the main thread
-    // once it was handed over; none of it waits for the main queue.
-    func flush(_ done: @escaping @Sendable () -> Void) { events.flush(done) }
+    // once it was handed over, with false when the watch was stopped; none of
+    // it waits for the main queue.
+    func flush(_ done: @escaping @Sendable (Bool) -> Void) { events.flush(done) }
 
     // Nothing is told from here on.
     @MainActor func stop() { events.close() }
@@ -146,11 +152,11 @@ final class FolderWatch {
     deinit { events.release() }
 }
 
-// The first of two answers wins.
+// The first of two answers wins; none is the limit reached.
 @MainActor private final class Once {
-    private var answer: CheckedContinuation<Bool, Never>?
-    init(_ answer: CheckedContinuation<Bool, Never>) { self.answer = answer }
-    func finish(_ value: Bool) {
+    private var answer: CheckedContinuation<Bool?, Never>?
+    init(_ answer: CheckedContinuation<Bool?, Never>) { self.answer = answer }
+    func finish(_ value: Bool?) {
         answer?.resume(returning: value)
         answer = nil
     }
@@ -168,7 +174,7 @@ private final class Events: @unchecked Sendable {
     private let queue = DispatchQueue(label: "mac-apfs-tool.folder-watch.events")
     private let control = DispatchQueue(label: "mac-apfs-tool.folder-watch.control")
     private let changed: @MainActor @Sendable (Set<String>) -> Void
-    @MainActor private var open = true
+    @MainActor private(set) var watching = true
 
     init?(_ folders: [String], latency: Double, changed: @escaping @MainActor @Sendable (Set<String>) -> Void) {
         self.changed = changed
@@ -196,25 +202,26 @@ private final class Events: @unchecked Sendable {
     }
 
     @MainActor private func report(_ roots: Set<String>) {
-        if open { changed(roots) }
+        if watching { changed(roots) }
     }
 
     @MainActor func close() {
-        open = false
+        watching = false
         release()
     }
 
-    func flush(_ done: @escaping @Sendable () -> Void) {
+    func flush(_ done: @escaping @Sendable (Bool) -> Void) {
         control.async { [self] in
-            if let stream { FSEventStreamFlushSync(stream) }
-            done()
+            guard let stream else { return done(false) }
+            FSEventStreamFlushSync(stream)
+            done(true)
         }
     }
 
-    // `done` runs on the main queue after everything a callback that already
-    // started has put there.
-    func afterCallbacks(_ done: @escaping @Sendable () -> Void) {
-        queue.async { DispatchQueue.main.async(execute: done) }
+    // `done` runs on the main queue after everything a callback that started
+    // within these seconds has put there.
+    func afterCallbacks(in seconds: Double, _ done: @escaping @Sendable () -> Void) {
+        queue.asyncAfter(deadline: .now() + seconds) { DispatchQueue.main.async(execute: done) }
     }
 
     // After a flush still running, and kept alive until it is done.

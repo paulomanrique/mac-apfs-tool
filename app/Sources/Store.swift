@@ -772,6 +772,8 @@ final class Store: ObservableObject {
     // When to look at the dependency folders again. An event pushes it back, but
     // never past the periodic look: one busy folder must not hold up the others.
     private(set) var nextLook = Date.distantFuture
+    // Watches in a row that stopped answering.
+    private var stalls = 0
     private var periodicLook = Date.distantFuture
     private var folderEvents = DependencyPlan.Events()
     // The running automatic look, which turning the switch off stops.
@@ -1798,7 +1800,8 @@ final class Store: ObservableObject {
 
     // Also looks once soon: folders may have changed while the app was closed.
     // Not right away, because an edit in progress shows only in the events.
-    private func startWatching() {
+    private func startWatching(stalled: Bool = false) {
+        if !stalled { stalls = 0 }
         watch?.stop()
         watch = nil
         folderEvents = DependencyPlan.Events(since: Int(Date().timeIntervalSince1970), dirty: folderEvents.dirty)
@@ -1871,8 +1874,27 @@ final class Store: ObservableObject {
                         }
                         // Someone started changing them during the analysis. Without
                         // the answer of the watch nothing says they are quiet.
-                        let known = scan.totals.potential == 0 ? true : await watch?.catchUp() ?? false
+                        var known = true
+                        if scan.totals.potential > 0 {
+                            known = await watch?.catchUp() ?? false
+                            if known { stalls = 0 }
+                        }
                         if token.isCancelled || Task.isCancelled { throw ScanCancelled() }
+                        if watch?.stalled == true {
+                            // The system stopped answering this watch, so the
+                            // look ends here. Another watch starts the quiet
+                            // time again; after three in a row the looks stop
+                            // until the folders or the switch change.
+                            stalls += 1
+                            if stalls < 3 { startWatching(stalled: true) } else {
+                                watch?.stop()
+                                watch = nil
+                                nextLook = .distantFuture
+                                periodicLook = .distantFuture
+                            }
+                            retry = false
+                            break search
+                        }
                         if !known || !roots.allSatisfy({ folderEvents.unchanged($0, since: before) }) {
                             retry = true
                             continue
