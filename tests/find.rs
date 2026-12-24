@@ -66,7 +66,15 @@ impl Env {
     }
 
     fn git(&self, dir: &Path, args: &[&str]) {
-        let out = self.cmd("git", dir).args(args).output().unwrap();
+        // No background maintenance: it would still be writing to the fixture
+        // while a test looks at it.
+        let quiet = ["-c", "maintenance.auto=false", "-c", "gc.auto=0"];
+        let out = self
+            .cmd("git", dir)
+            .args(quiet)
+            .args(args)
+            .output()
+            .unwrap();
         assert!(
             out.status.success(),
             "git {args:?}: {}",

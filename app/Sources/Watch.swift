@@ -35,6 +35,14 @@ enum DependencyPlan {
         private var losses = 0
         private var counts: [String: Int] = [:]
 
+        // Written out: with the private counters above, compilers before
+        // Swift 6.4 keep the memberwise initializer private to this file.
+        init(since: Int = 0, touched: [String: Int] = [:], dirty: Set<String> = []) {
+            self.since = since
+            self.touched = touched
+            self.dirty = dirty
+        }
+
         // An empty set: something changed, but the system could not tell where.
         mutating func record(_ roots: Set<String>, known: some Sequence<String>, at second: Int) {
             if roots.isEmpty {
