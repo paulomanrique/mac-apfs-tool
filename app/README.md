@@ -96,17 +96,23 @@ too. A group lists the repositories and the [other duplicated
 files](#other-duplicated-files) found in that folder; an item inside two chosen
 folders is listed under the inner one. A repository counts with all its
 worktrees, wherever they are, and one in none of the folders goes to a last
-group, **Repositories**. A copy inside a worktree is already in the
-repository's numbers and is not added twice.
+group, **Repositories**. Bytes count once in the totals: a copy inside a
+worktree, or inside a copy of another group, adds no size, and of what it could
+share only the part outside that repository or copy is added, since the rest is
+already in its numbers. The rows of each group keep their own figures.
 
 The numbers of the last analysis are kept in the app's preferences, so the next
 launch shows them at once, with **Last analysis** saying how old the oldest one
-is, and measures nothing. A worktree created since then waits for the next
-analysis. **Analyze** in the header runs it again.
+is, and measures nothing. They come back only for what is still the same: a
+repository whose worktrees were added, removed or replaced since then, and a
+copy with a folder that is another directory now, wait for the next analysis.
+**Analyze** in the header runs it again.
 
 Only two things run without a click: a repository whose numbers are on screen
-is measured again when its Git hook signals a checkout or merge, and the opt-in
-[automatic sharing](#other-duplicated-files) of dependency folders.
+is measured again when its Git hook signals a checkout or merge, or when the app
+itself shared files inside one of its worktrees (a group of copies or of
+dependencies), and the opt-in [automatic sharing](#other-duplicated-files) of
+dependency folders.
 
 ## Upgrading from Grove
 

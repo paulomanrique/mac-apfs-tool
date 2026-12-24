@@ -206,6 +206,9 @@ struct Smoke {
         defer { try? FileManager.default.removeItem(at: lone) }
         await store.addFolders([root, lone.path])
         precondition(store.repos.count == 2 && store.repos.map(\.trees.count) == [3, 2])
+        // The preferences of the test are a file under the temporary folder.
+        defaults.synchronize()
+        precondition(FileManager.default.fileExists(atPath: suite + ".plist"), "the test preferences are not in the temporary folder")
         precondition(store.folders == [canonicalPath(root), lone.path] && defaults.stringArray(forKey: "folders") == store.folders)
         precondition(store.repositories(in: canonicalPath(root)) == (2, 0) && store.findings[lone.path]?.empty == true)
         precondition(store.errors.isEmpty && store.needsAnalysis)
@@ -1464,6 +1467,37 @@ struct Smoke {
         // An emptied list stays empty.
         kept.removeFolder(work)
         precondition(Store(native: native, defaults: same).folders.isEmpty)
+
+        // The kept numbers describe exactly what was measured: a repository
+        // whose worktrees changed while the app was closed waits to be analyzed.
+        let late = dir.appendingPathComponent("late").path, linked = dir.appendingPathComponent("linked").path
+        let five = try repository("late/five"), six = try repository("late/six"), seven = try repository("apart/seven")
+        try git(seven, ["worktree", "add", "-q", "--detach", linked + "/seven-fix"], environment: environment)
+        let latest = preferences()
+        let before = Store(native: native, defaults: latest)
+        before.autoloadSetup = false
+        await before.addFolders([late, linked])
+        await before.scan()
+        precondition(before.repos.count == 3 && before.lastScan.count == 3 && before.errors.isEmpty)
+        try git(five, ["worktree", "add", "-q", "--detach", dir.path + "/apart/five-fix"], environment: environment)
+        let changed = Store(native: native, defaults: latest)
+        changed.autoloadSetup = false
+        await changed.start()
+        precondition(changed.repos.count == 3 && Set(changed.repos.filter(\.measured).map(\.path)) == [six, seven],
+                     "numbers measured with other worktrees were shown")
+        precondition(changed.repos.first { $0.path == five }?.trees.count == 2 && changed.findings.isEmpty)
+        // Before any search, a repository tied to a folder only by a linked
+        // worktree still leaves with that folder, and its numbers with it.
+        changed.removeFolder(linked)
+        precondition(changed.repos.map(\.path).sorted() == [five, six].sorted() && changed.folders == [late])
+        let without = Store(native: native, defaults: latest)
+        without.autoloadSetup = false
+        await without.start()
+        precondition(without.repos.map(\.path).sorted() == [five, six].sorted() && without.lastScan.count == 1)
+        // The guide's last step also looks in a folder whose search never ended.
+        precondition(without.findings.isEmpty)
+        await without.analyzeFound()
+        precondition(without.findings[late] != nil && without.lastScan.count == 2 && without.repos.allSatisfy(\.measured))
     }
 
     // Copies outside Git: the search over several folders, what it keeps when it
@@ -1555,6 +1589,27 @@ struct Smoke {
         overview = store.overview
         precondition(overview[0].totals.size == 2 * 482_000_000 + 2 * 940_000_000
                      && overview[0].totals.potential == 2 * 156_000_000 + 1_540_000_000)
+        // Two repositories with one copy each: what the second could share
+        // with the first is in neither repository's numbers, so it is added.
+        store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("atlas-web", trees: ["/projects/atlas-web", "/projects/shop"]).utf8)),
+                       try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("orbit-api", trees: ["/projects/orbit-api", "/projects/tickets/SHOP-101"]).utf8))]
+        store.lastScan = [store.repos[0].id: Date(), store.repos[1].id: Date()]
+        overview = store.overview
+        precondition(overview[0].totals.size == 4 * 482_000_000 + 940_000_000
+                     && overview[0].totals.potential == 4 * 156_000_000 + 1_540_000_000)
+        // Under one repository only the copy outside it adds.
+        store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("atlas-web", trees: ["/projects/atlas-web", "/projects/shop", "/projects/tickets/SHOP-101"]).utf8))]
+        overview = store.overview
+        precondition(overview[0].totals.size == 3 * 482_000_000 + 940_000_000
+                     && overview[0].totals.potential == 3 * 156_000_000 + Int64(trees[2].potential))
+        // A bar never grows past its length, however small a part is.
+        for (values, length) in [([Int64(1), 1_000_000, 1], CGFloat(5)), ([1, 999], 100), ([7], 0.5), ([1, 1, 1], 3)] {
+            let widths = ShareBar.widths(values, length: length)
+            precondition(widths.allSatisfy { $0 >= 0 } && widths.count == values.count)
+            precondition(widths.reduce(0, +) + CGFloat(values.count - 1) * ShareBar.gap <= max(length, CGFloat(values.count - 1) * ShareBar.gap) + 0.001,
+                         "\(values) in \(length): \(widths)")
+        }
+        precondition(ShareBar.widths([1, 999], length: 100) == [2, 96])
         // A repository in none of the folders has a group of its own.
         store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("far", trees: ["/elsewhere/far"]).utf8))]
         store.lastScan = [store.repos[0].id: Date()]
@@ -1612,11 +1667,22 @@ struct Smoke {
         precondition(store.copies[0].totals.potential == 0 && store.copies[0].totals.shared == 1_540_000_000)
         precondition(store.result?.failed == false && store.result?.detail.contains(tr("%lld files replaced", 5)) == true)
         precondition(store.busy == nil && store.activeCopies == nil && !store.deduplicating)
-        // A failed one drops the measurements and says where it stopped.
+        // A failed one drops the measurements and says where it stopped. A
+        // repository with a worktree in those folders is measured again: its
+        // numbers were from before the exchange.
         try file("fail", "")
+        store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("atlas-web", trees: ["/projects/atlas-web", "/projects/shop"]).utf8)),
+                       try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("orbit-api").utf8))]
+        store.lastScan = [store.repos[0].id: Date(), store.repos[1].id: Date()]
         await store.deduplicateCopies(store.copies[0])
         precondition(store.result?.failedPath == "/projects/shop" && store.result?.detail.contains("stopped") == true)
         precondition(store.copies.isEmpty && store.copyErrors["/projects/shop"] != nil && store.busy == nil)
+        let measuredAgain = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").last
+        precondition(measuredAgain == "repo scan /projects/atlas-web", "\(measuredAgain ?? "")")
+        precondition(Array(store.lastScan.keys) == [store.repos[1].id] && !store.repos[0].measured && store.repos[1].measured)
+        store.repos = []
+        store.lastScan = [:]
+        store.errors = [:]
         store.removeFolder("/projects")
         precondition(store.folders == ["/projects/tickets"] && store.copyErrors.isEmpty)
         precondition(Store(native: Native(tool: fake), defaults: defaults).folders == ["/projects/tickets"])
@@ -1645,8 +1711,9 @@ struct Smoke {
         await again.start()
         precondition(again.copies.count == 1 && again.copies[0].totals.shared == 180_000 && again.copies[0].totals.potential == 0)
         precondition(again.copiesChecked == live.copiesChecked && again.searchedEveryFolder && again.overview[0].copies.count == 1)
-        // A copy deleted since then is not shown.
-        try FileManager.default.removeItem(at: real.appendingPathComponent("shop"))
+        // A copy that is another directory now is not shown.
+        try FileManager.default.moveItem(at: real.appendingPathComponent("shop"), to: real.appendingPathComponent("shop-before"))
+        try FileManager.default.createDirectory(at: real.appendingPathComponent("shop"), withIntermediateDirectories: true)
         let after = Store(native: Native(tool: tool, environment: environment), defaults: fresh)
         await after.start()
         precondition(after.copies.isEmpty && after.copiesChecked != nil)

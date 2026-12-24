@@ -5,7 +5,10 @@ import SwiftUI
 struct AnalyzeCall: View {
     @ObservedObject var store: Store
     // The last analysis looked in every folder and found nothing to show.
-    private var nothing: Bool { store.searchedEveryFolder && store.repos.isEmpty && store.copies.isEmpty }
+    private var nothing: Bool {
+        store.searchedEveryFolder && store.repos.isEmpty && store.copies.isEmpty
+            && store.copyErrors.isEmpty && store.errors.isEmpty
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -72,7 +75,7 @@ struct FolderGroupView: View {
                                 }
                             }
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).disabled(empty)
+                    }.buttonStyle(.plain).allowsHitTesting(!empty)
                     Spacer(minLength: 0)
                     if group.measured {
                         let totals = group.totals

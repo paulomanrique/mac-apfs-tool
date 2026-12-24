@@ -251,11 +251,16 @@ struct KeptAnalysis: Codable {
     struct Measured: Codable {
         var date: Date
         var omitted: Int
+        // What was measured, as the CLI names it: the repository, its
+        // worktrees and the directory each of them was.
+        var scope: String
         var trees: [String: Totals]
     }
     // By common directory.
     var repos: [String: Measured] = [:]
     var copies: [CopyGroup] = []
+    // The directory each root of a copy was when it was measured.
+    var roots: [String: DirectoryStamp] = [:]
     var copyErrors: [String: String] = [:]
     var copiesChecked: Date?
     var copiesSearched: [String] = []
@@ -311,7 +316,7 @@ struct WorktreeOffer: Identifiable, Equatable {
 // Which directory a path was when the app saw it: the device and the file
 // system number. A worktree deleted and created again at the same path is a
 // different directory.
-struct DirectoryStamp: Equatable {
+struct DirectoryStamp: Equatable, Codable {
     let device: UInt64
     let node: UInt64
 
@@ -719,6 +724,14 @@ final class Store: ObservableObject {
     @Published var deduplicating = false
     @Published var lastScan: [String: Date] = [:]
     private var events: [String: Date] = [:]
+    // When this launch began: a hook signal older than it starts nothing.
+    private var launched = Date()
+    // The directory each root of a measured copy was, to tell one replaced since.
+    private var copyRoots: [String: DirectoryStamp] = [:]
+    // Repositories whose files the app itself exchanged after measuring them:
+    // their numbers are not kept, and `touched` are those to measure again now.
+    private var stale: Set<String> = []
+    private var touched: Set<String> = []
     // Global Git hook. A failed status is an error, never "missing"; a failed
     // action keeps the last known status and reports its error here too.
     @Published var globalHook: GlobalHook?
@@ -871,6 +884,7 @@ final class Store: ObservableObject {
     }
 
     func start() async {
+        launched = Date()
         if folders.isEmpty {
             panel = .welcome
             // The first folders are added in the wizard: know the status by then.
@@ -902,44 +916,71 @@ final class Store: ObservableObject {
     private func keepAnalysis() {
         var kept = KeptAnalysis()
         for repo in repos {
-            guard let date = lastScan[repo.id] else { continue }
+            guard let date = lastScan[repo.id], !stale.contains(repo.id) else { continue }
             var trees: [String: Totals] = [:]
             for tree in repo.trees { if let totals = tree.totals { trees[tree.path] = totals } }
-            kept.repos[repo.id] = .init(date: date, omitted: repo.omitted, trees: trees)
+            kept.repos[repo.id] = .init(date: date, omitted: repo.omitted, scope: repo.scope, trees: trees)
         }
         kept.copies = copies
+        kept.roots = copyRoots.filter { root in copies.contains { $0.roots.contains(root.key) } }
         kept.copyErrors = copyErrors
         kept.copiesChecked = copiesChecked
         kept.copiesSearched = copiesSearched.sorted()
         if let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: Self.keptKey) }
     }
 
-    // Puts the kept numbers on the repositories and copies that still exist.
-    // A worktree created since then has none and waits for the next analysis.
+    // Puts the kept numbers on the repositories and copies that are still what
+    // was measured. A repository whose worktrees were added, removed or
+    // replaced since then waits for the next analysis, and so does a copy with a
+    // folder that is another directory now.
     private func restoreAnalysis() {
         guard let data = defaults.data(forKey: Self.keptKey),
               let kept = try? JSONDecoder().decode(KeptAnalysis.self, from: data) else { return }
         for i in repos.indices {
             let repo = repos[i]
-            guard lastScan[repo.id] == nil, let old = kept.repos[repo.id],
+            guard lastScan[repo.id] == nil, let old = kept.repos[repo.id], old.scope == repo.scope,
                   repo.trees.first.map({ old.trees[$0.path] != nil }) == true else { continue }
             repos[i].trees = repo.trees.map {
                 Tree(path: $0.path, branch: $0.branch, totals: $0.totals ?? old.trees[$0.path])
             }
             repos[i].omitted = old.omitted
             lastScan[repo.id] = old.date
-            // What Git did while the app was closed starts no measurement.
-            events[repo.id] = repo.event
+            // What Git did while the app was closed starts no measurement. A
+            // signal that arrived during this launch stays pending.
+            events[repo.id] = repo.event.flatMap { $0 <= launched ? $0 : nil }
         }
         guard copies.isEmpty, copiesChecked == nil else { return }
         func chosen(_ path: String) -> Bool { folders.contains { Self.inside(path, $0) } }
         copies = kept.copies.filter { group in
-            !group.roots.isEmpty && group.roots.allSatisfy { !Self.missing($0) }
+            !group.roots.isEmpty
+                && group.roots.allSatisfy { root in kept.roots[root].map { $0 == DirectoryStamp(path: root) } == true }
                 && folders.contains { folder in group.roots.allSatisfy { Self.inside($0, folder) } }
         }
+        copyRoots = kept.roots.filter { root in copies.contains { $0.roots.contains(root.key) } }
         copyErrors = kept.copyErrors.filter { chosen($0.key) }
         copiesChecked = kept.copiesChecked
         copiesSearched = Set(kept.copiesSearched).intersection(folders)
+    }
+
+    private func stamp(_ group: CopyGroup) {
+        for root in group.roots { copyRoots[root] = DirectoryStamp(path: root) }
+    }
+
+    // The app is about to exchange files in these folders: the repositories
+    // with a worktree there no longer have the numbers on screen.
+    private func touching(_ roots: some Sequence<String>) {
+        for repo in repos where lastScan[repo.id] != nil
+            && repo.trees.contains(where: { tree in roots.contains { Self.overlap(tree.path, $0) } }) {
+            stale.insert(repo.id)
+            touched.insert(repo.id)
+        }
+    }
+
+    // Measures again the repositories the exchange that just ended changed.
+    private func refreshTouched() async {
+        let list = repos.filter { touched.contains($0.id) }
+        touched = []
+        if !list.isEmpty { await refresh(list) }
     }
 
     // When the numbers on screen were measured: the oldest of them.
@@ -950,9 +991,9 @@ final class Store: ObservableObject {
     // MARK: Overview
 
     // Everything shown, under the innermost chosen folder that holds it. A
-    // repository counts with all its worktrees, wherever they are. A copy that
-    // is inside a worktree is already in the repository's numbers, so only the
-    // others add to the totals.
+    // repository counts with all its worktrees, wherever they are. Bytes count
+    // once: a copy inside a worktree, or inside a copy of another group, adds no
+    // size, and only what it could share outside that owner adds to the rest.
     var overview: [FolderGroup] {
         var groups = folders.map { FolderGroup(folder: $0) }
         var outside = FolderGroup(folder: nil)
@@ -964,7 +1005,8 @@ final class Store: ObservableObject {
             let found = groups.indices.first { i in
                 findings[folders[i]]?.repositories.contains { $0.common == repo.common } == true
             }
-            let index = home([repo.path]) ?? found ?? repo.trees.lazy.compactMap { home([$0.path]) }.first
+            let linked = repo.trees.compactMap { home([$0.path]) }.max { folders[$0].utf8.count < folders[$1].utf8.count }
+            let index = home([repo.path]) ?? linked ?? found
             let measured = lastScan[repo.id] != nil
             func place(_ group: inout FolderGroup) {
                 group.repos.append(repo)
@@ -975,13 +1017,30 @@ final class Store: ObservableObject {
             }
             if let index { place(&groups[index]) } else { place(&outside) }
         }
-        let trees = repos.flatMap { $0.trees.map(\.path) }
+        let trees = repos.flatMap { repo in repo.trees.map { (path: $0.path, owner: repo.id) } }
         for group in copies {
             guard let index = home(group.roots) ?? group.roots.first.flatMap({ home([$0]) }) else { continue }
             groups[index].copies.append(group)
             groups[index].measured = true
-            for copy in group.trees where !trees.contains(where: { Self.inside(copy.path, $0) }) {
-                groups[index].totals = groups[index].totals + copy.totals
+            var owners: Set<String> = []
+            for copy in group.trees {
+                let owner = trees.first { Self.inside(copy.path, $0.path) }?.owner
+                    ?? copies.first { other in
+                        other.id != group.id && other.trees.contains { Self.inside(copy.path, $0.path) }
+                    }?.id
+                var part = copy.totals
+                if let owner {
+                    part.size = 0
+                    part.files = 0
+                    // The owner's own analysis compares what is inside it: what
+                    // this copy shares with the ones before it is new only for
+                    // the first copy of each owner.
+                    if !owners.insert(owner).inserted {
+                        part.shared = 0
+                        part.potential = 0
+                    }
+                }
+                groups[index].totals = groups[index].totals + part
             }
         }
         for key in copyErrors.keys.sorted() {
@@ -1000,6 +1059,14 @@ final class Store: ObservableObject {
         await refresh(list ?? repos.filter { lastScan[$0.id] == nil })
         guard !lastActivityCancelled else { return }
         await measureCopies()
+    }
+
+    // The last step of the guide: looks in the folders whose search did not
+    // end, then measures what was found.
+    func analyzeFound() async {
+        let unsearched = folders.filter { findings[$0] == nil }
+        if !unsearched.isEmpty { guard await search(unsearched) else { return } }
+        await analyze()
     }
 
     // Discoveries the app has not dealt with: neither a tracked repository nor
@@ -1060,8 +1127,10 @@ final class Store: ObservableObject {
         startWatching()
         let others = Set(findings.values.flatMap { $0.repositories.map(\.common) })
         func kept(_ path: String) -> Bool { folders.contains { Self.inside(path, $0) } }
-        for repo in repos where found.contains(repo.common) || Self.inside(repo.path, folder) {
-            if !others.contains(repo.common) && !kept(repo.path) { release(repo.path) }
+        // Before a search nothing says where each repository was found: any
+        // worktree inside a folder ties the repository to it.
+        for repo in repos where found.contains(repo.common) || repo.trees.contains(where: { Self.inside($0.path, folder) }) {
+            if !others.contains(repo.common) && !repo.trees.contains(where: { kept($0.path) }) { release(repo.path) }
         }
         // Repositories that could not be read are only known by their path.
         for path in paths where !repos.contains(where: { $0.path == path }) && Self.inside(path, folder) && !kept(path) {
@@ -1201,6 +1270,8 @@ final class Store: ObservableObject {
                 release(repo.path)
             }
         }
+        // What the search no longer vouches for is not kept either.
+        keepAnalysis()
         return true
     }
 
@@ -1353,6 +1424,8 @@ final class Store: ObservableObject {
             if selected == repo.id { selected = nil }
             events[repo.id] = nil
             lastScan[repo.id] = nil
+            stale.remove(repo.id)
+            touched.remove(repo.id)
             repos.removeAll { $0.id == repo.id }
             offers.removeAll { $0.repo == repo.id }
             knownTrees[repo.id] = nil
@@ -1733,6 +1806,11 @@ final class Store: ObservableObject {
     // again. Folders still changing are looked at again once they can be quiet;
     // a failure is shown and waits for the next event or the periodic look.
     func shareDependencies(now: Date = Date()) async {
+        await shareQuietDependencies(now: now)
+        await refreshTouched()
+    }
+
+    private func shareQuietDependencies(now: Date) async {
         guard autoShare, !quitting, busy == nil, panel == nil, now >= nextLook else { return }
         // Without the events nothing tells whether a folder is quiet. Try to
         // watch again, which also starts the five minutes again.
@@ -1792,6 +1870,7 @@ final class Store: ObservableObject {
                                 deduplicating = false
                             }
                             written.formUnion(roots)
+                            touching(roots)
                             let done = try await native.request(["copies", "dedup", "--offline", scan.scope] + roots,
                                                                 as: CopyGroup.self) { self.progress = $0 }
                             freed += max(0, scan.totals.potential - done.totals.potential)
@@ -1838,7 +1917,10 @@ final class Store: ObservableObject {
                 self.progress = $0
             }
             guard let i = copies.firstIndex(where: { $0.id == group.id }) else { continue }
-            if let fresh { copies[i] = fresh } else { copies.remove(at: i) }
+            if let fresh {
+                copies[i] = fresh
+                stamp(fresh)
+            } else { copies.remove(at: i) }
         }
         if !written.isEmpty { keepAnalysis() }
     }
@@ -1901,7 +1983,10 @@ final class Store: ObservableObject {
                 if stopped() { return cancelled() }
                 // Folders with the same names but no equal files are not copies.
                 // A partial analysis can't tell, so it stays visible.
-                if group.totals.potential > 0 || group.totals.shared > 0 || group.omitted > 0 { measured.append(group) }
+                if group.totals.potential > 0 || group.totals.shared > 0 || group.omitted > 0 {
+                    measured.append(group)
+                    stamp(group)
+                }
             } catch {
                 if error is ScanCancelled || stopped() { return cancelled() }
                 failures[roots[0]] = error.localizedDescription
@@ -1936,6 +2021,12 @@ final class Store: ObservableObject {
     // cancellable. The scope pins the folders the user saw.
     func deduplicateCopies(_ group: CopyGroup) async {
         guard busy == nil else { return }
+        await exchange(group)
+        await refreshTouched()
+    }
+
+    private func exchange(_ group: CopyGroup) async {
+        touching(group.roots)
         lastActivity = nil
         lastActivityCancelled = false
         result = nil
@@ -1957,6 +2048,7 @@ final class Store: ObservableObject {
                 if event.replacing { self.replacement = event }
             }
             if let i = copies.firstIndex(where: { $0.id == group.id }) { copies[i] = response }
+            stamp(response)
             copyErrors[group.roots[0]] = nil
             result = completed(group.name, replaced: response.replaced,
                                reviewed: replacement?.reviewed ?? response.replaced)
@@ -2082,6 +2174,7 @@ final class Store: ObservableObject {
                 // A consolidation that ran settles the repository's offer.
                 reconcileWorktrees(response, consolidated: dedup)
                 lastScan[repo.id] = Date()
+                stale.remove(repo.id)
                 replacements += response.replaced
                 reviewed += replacement?.reviewed ?? response.replaced
                 errors[repo.path] = nil

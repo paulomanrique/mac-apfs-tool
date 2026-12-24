@@ -138,16 +138,30 @@ struct ShareBar: View {
     var scale: Int64?
     var height: CGFloat = 10
 
+    static let gap: CGFloat = 2
+
+    // The width of each part of a bar `length` wide, gaps left out. The
+    // smallest part stays visible, at the cost of the others, and the bar
+    // never grows past its length.
+    static func widths(_ values: [Int64], length: CGFloat) -> [CGFloat] {
+        let usable = max(length - CGFloat(max(values.count - 1, 0)) * gap, 0)
+        let floor = min(2, usable / CGFloat(max(values.count, 1)))
+        let size = Double(max(values.reduce(0, +), 1))
+        let small = values.map { usable * Double($0) / size < floor }
+        let rest = max(usable - floor * CGFloat(small.filter { $0 }.count), 0)
+        let large = Double(max(zip(values, small).filter { !$0.1 }.map(\.0).reduce(0, +), 1))
+        return zip(values, small).map { $1 ? floor : rest * Double($0) / large }
+    }
+
     var body: some View {
         let parts = ShareParts(totals).items.filter { $0.value > 0 }
         let size = parts.map(\.value).reduce(0, +)
         GeometryReader { geo in
             let length = geo.size.width * min(1, Double(size) / Double(max(scale ?? size, 1)))
-            let usable = max(length - CGFloat(max(parts.count - 1, 0)) * 2, 0)
-            HStack(spacing: 2) {
-                ForEach(parts, id: \.name) { part in
-                    // The smallest part stays visible.
-                    part.color.frame(width: max(usable * Double(part.value) / Double(max(size, 1)), 2))
+            let widths = Self.widths(parts.map(\.value), length: max(length, min(geo.size.width, 2)))
+            HStack(spacing: Self.gap) {
+                ForEach(Array(parts.enumerated()), id: \.element.name) { index, part in
+                    part.color.frame(width: widths[index])
                 }
             }.clipShape(.rect(cornerRadius: min(4, height / 2)))
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -276,7 +276,7 @@ struct Setup: View {
     // configuration starts nothing: what is new waits on the Overview.
     private func finish(analyze: Bool = false) {
         store.panel = nil
-        if analyze { Task { await store.analyze() } }
+        if analyze { Task { await store.analyzeFound() } }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
