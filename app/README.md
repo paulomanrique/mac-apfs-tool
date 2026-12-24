@@ -99,7 +99,8 @@ worktrees, wherever they are, and one in none of the folders goes to a last
 group, **Repositories**. Bytes count once in the totals: a copy inside a
 worktree, or inside a copy of another group, adds no size, and of what it could
 share only the part outside that repository or copy is added, since the rest is
-already in its numbers. The rows of each group keep their own figures.
+already in its numbers. Where copies and repositories overlap the totals are an
+estimate; the rows of each group keep their own figures.
 
 The numbers of the last analysis are kept in the app's preferences, so the next
 launch shows them at once, with **Last analysis** saying how old the oldest one
@@ -111,8 +112,8 @@ copy with a folder that is another directory now, wait for the next analysis.
 Only two things run without a click: a repository whose numbers are on screen
 is measured again when its Git hook signals a checkout or merge, or when the app
 itself shared files inside one of its worktrees (a group of copies or of
-dependencies), and the opt-in [automatic sharing](#other-duplicated-files) of
-dependency folders.
+dependencies; it waits while another operation or a panel is open), and the
+opt-in [automatic sharing](#other-duplicated-files) of dependency folders.
 
 ## Upgrading from Grove
 

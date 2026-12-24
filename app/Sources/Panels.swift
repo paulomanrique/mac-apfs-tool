@@ -275,8 +275,7 @@ struct Setup: View {
     // Only the guide's Analyze button measures. Closing it or leaving the
     // configuration starts nothing: what is new waits on the Overview.
     private func finish(analyze: Bool = false) {
-        store.panel = nil
-        if analyze { Task { await store.analyzeFound() } }
+        if analyze { Task { await store.finishGuide() } } else { store.panel = nil }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {

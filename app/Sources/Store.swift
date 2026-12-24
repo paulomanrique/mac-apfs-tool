@@ -959,7 +959,8 @@ final class Store: ObservableObject {
         copyRoots = kept.roots.filter { root in copies.contains { $0.roots.contains(root.key) } }
         copyErrors = kept.copyErrors.filter { chosen($0.key) }
         copiesChecked = kept.copiesChecked
-        copiesSearched = Set(kept.copiesSearched).intersection(folders)
+        // With a group left out, what the folders hold is no longer known.
+        copiesSearched = copies.count == kept.copies.count ? Set(kept.copiesSearched).intersection(folders) : []
     }
 
     private func stamp(_ group: CopyGroup) {
@@ -977,10 +978,16 @@ final class Store: ObservableObject {
     }
 
     // Measures again the repositories the exchange that just ended changed.
+    // While something else runs or a panel is open they wait for the next tick.
     private func refreshTouched() async {
+        guard busy == nil, panel == nil, !quitting, !touched.isEmpty else { return }
         let list = repos.filter { touched.contains($0.id) }
         touched = []
-        if !list.isEmpty { await refresh(list) }
+        guard !list.isEmpty else { return }
+        let note = lastActivity
+        await refresh(list)
+        // What was shared stays on screen, unless the analysis has news.
+        if let note, !lastActivityCancelled, list.allSatisfy({ errors[$0.path] == nil }) { lastActivity = note }
     }
 
     // When the numbers on screen were measured: the oldest of them.
@@ -1017,7 +1024,8 @@ final class Store: ObservableObject {
             }
             if let index { place(&groups[index]) } else { place(&outside) }
         }
-        let trees = repos.flatMap { repo in repo.trees.map { (path: $0.path, owner: repo.id) } }
+        // Only a repository with numbers has counted what is inside it.
+        let trees = repos.filter { lastScan[$0.id] != nil }.flatMap { repo in repo.trees.map { (path: $0.path, owner: repo.id) } }
         for group in copies {
             guard let index = home(group.roots) ?? group.roots.first.flatMap({ home([$0]) }) else { continue }
             groups[index].copies.append(group)
@@ -1059,6 +1067,13 @@ final class Store: ObservableObject {
         await refresh(list ?? repos.filter { lastScan[$0.id] == nil })
         guard !lastActivityCancelled else { return }
         await measureCopies()
+    }
+
+    // The guide closes and its analysis starts in one step, so nothing
+    // automatic gets in between.
+    func finishGuide() async {
+        panel = nil
+        await analyzeFound()
     }
 
     // The last step of the guide: looks in the folders whose search did not
@@ -1971,6 +1986,8 @@ final class Store: ObservableObject {
             }
         }.filter { $0.count > 1 })
         var measured: [CopyGroup] = []
+        // Kept with the results: a canceled analysis changes neither.
+        var stamps: [String: DirectoryStamp] = [:]
         for (index, roots) in groups.enumerated() {
             if stopped() { return cancelled() }
             progress = nil
@@ -1985,7 +2002,7 @@ final class Store: ObservableObject {
                 // A partial analysis can't tell, so it stays visible.
                 if group.totals.potential > 0 || group.totals.shared > 0 || group.omitted > 0 {
                     measured.append(group)
-                    stamp(group)
+                    for root in group.roots { stamps[root] = DirectoryStamp(path: root) }
                 }
             } catch {
                 if error is ScanCancelled || stopped() { return cancelled() }
@@ -1993,6 +2010,7 @@ final class Store: ObservableObject {
             }
         }
         copies = measured.sorted { $0.totals.potential > $1.totals.potential }
+        copyRoots = stamps
         copyErrors = failures
         copiesChecked = Date()
         copiesSearched = Set(folders.filter { findings[$0] != nil })

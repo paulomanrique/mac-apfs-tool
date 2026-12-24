@@ -1540,6 +1540,7 @@ struct Smoke {
                  groups([["/projects/partial-a", "/projects/partial-b"]]))
         try file("find-/empty".replacingOccurrences(of: "/", with: "_"), groups([]))
         try file("deduped", copiesJSON(done, replaced: 5))
+        try file("repo", repoJSON("atlas-web", trees: ["/projects/atlas-web", "/projects/shop"], potential: 1))
         try script(fake, """
         cd '\(dir.path)'
         echo "$@" >> log
@@ -1550,6 +1551,7 @@ struct Smoke {
         "copies scan /projects/shop") test -e hang && { echo ready > hanging; exec sleep 60; }; cat shop ;;
         "copies scan /projects/icons-a"|"copies scan /projects/shop/vendor") cat icons ;;
         "copies scan /projects/partial-a") cat partial ;;
+        "repo scan /projects/atlas-web") cat repo ;;
         "copies dedup --offline") test -e fail && { echo "error: stopped" >&2; exit 1; }; cat deduped ;;
         *) echo "error: unreadable copy" >&2; exit 1 ;;
         esac
@@ -1668,8 +1670,8 @@ struct Smoke {
         precondition(store.result?.failed == false && store.result?.detail.contains(tr("%lld files replaced", 5)) == true)
         precondition(store.busy == nil && store.activeCopies == nil && !store.deduplicating)
         // A failed one drops the measurements and says where it stopped. A
-        // repository with a worktree in those folders is measured again: its
-        // numbers were from before the exchange.
+        // repository with a worktree in those folders is measured again, since
+        // its numbers were from before the exchange, and only then kept.
         try file("fail", "")
         store.repos = [try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("atlas-web", trees: ["/projects/atlas-web", "/projects/shop"]).utf8)),
                        try JSONDecoder.tool.decode(Repo.self, from: Data(repoJSON("orbit-api").utf8))]
@@ -1679,7 +1681,9 @@ struct Smoke {
         precondition(store.copies.isEmpty && store.copyErrors["/projects/shop"] != nil && store.busy == nil)
         let measuredAgain = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").last
         precondition(measuredAgain == "repo scan /projects/atlas-web", "\(measuredAgain ?? "")")
-        precondition(Array(store.lastScan.keys) == [store.repos[1].id] && !store.repos[0].measured && store.repos[1].measured)
+        precondition(store.lastScan.count == 2 && store.repos[0].totals.potential == 2 && store.errors.isEmpty)
+        let keptNow = try JSONDecoder().decode(KeptAnalysis.self, from: defaults.data(forKey: "lastAnalysis") ?? Data())
+        precondition(Set(keptNow.repos.keys) == Set(store.repos.map(\.id)) && keptNow.repos[store.repos[0].id]?.scope == "scope-atlas-web")
         store.repos = []
         store.lastScan = [:]
         store.errors = [:]
@@ -1716,7 +1720,7 @@ struct Smoke {
         try FileManager.default.createDirectory(at: real.appendingPathComponent("shop"), withIntermediateDirectories: true)
         let after = Store(native: Native(tool: tool, environment: environment), defaults: fresh)
         await after.start()
-        precondition(after.copies.isEmpty && after.copiesChecked != nil)
+        precondition(after.copies.isEmpty && after.copiesChecked != nil && !after.searchedEveryFolder)
     }
 
     // Dependency folders shared without asking: which ones, when, and what is

@@ -158,12 +158,14 @@ struct ShareBar: View {
         let size = parts.map(\.value).reduce(0, +)
         GeometryReader { geo in
             let length = geo.size.width * min(1, Double(size) / Double(max(scale ?? size, 1)))
-            let widths = Self.widths(parts.map(\.value), length: max(length, min(geo.size.width, 2)))
+            let drawn = max(length, min(geo.size.width, 2))
+            let widths = Self.widths(parts.map(\.value), length: drawn)
             HStack(spacing: Self.gap) {
                 ForEach(Array(parts.enumerated()), id: \.element.name) { index, part in
                     part.color.frame(width: widths[index])
                 }
-            }.clipShape(.rect(cornerRadius: min(4, height / 2)))
+            }.frame(width: drawn, alignment: .leading).clipped()
+                .clipShape(.rect(cornerRadius: min(4, height / 2)))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.white.opacity(0.06), in: .rect(cornerRadius: min(4, height / 2)))
         }.frame(height: height)
