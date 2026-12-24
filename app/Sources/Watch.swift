@@ -92,34 +92,11 @@ enum DependencyPlan {
 final class FolderWatch {
     // Seconds the system gathers events before telling; tests shorten it.
     @MainActor static var latency = 10.0
-    private var stream: FSEventStreamRef?
-    private let changed: @MainActor @Sendable (Set<String>) -> Void
+    private let events: Events
 
     @MainActor init?(_ folders: [String], changed: @escaping @MainActor @Sendable (Set<String>) -> Void) {
-        self.changed = changed
-        guard !folders.isEmpty else { return nil }
-        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
-                                           retain: nil, release: nil, copyDescription: nil)
-        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes)
-        stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, _ in
-            guard let info, let list = unsafeBitCast(paths, to: NSArray.self) as? [String] else { return }
-            let roots = Set(list.compactMap(FolderWatch.dependencyRoot))
-            // Too many events to list: anything below may have changed.
-            let lost = (0..<count).contains { flags[$0] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 }
-            guard lost || !roots.isEmpty else { return }
-            let watch = Unmanaged<FolderWatch>.fromOpaque(info).takeUnretainedValue()
-            MainActor.assumeIsolated { watch.changed(lost ? [] : roots) }
-        }, &context, folders as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), Self.latency, flags)
-        guard let stream else { return nil }
-        // The callback runs on the main queue, where the stream is also stopped,
-        // so it can't outlive this object.
-        FSEventStreamSetDispatchQueue(stream, .main)
-        guard FSEventStreamStart(stream) else {
-            FSEventStreamInvalidate(stream)
-            FSEventStreamRelease(stream)
-            self.stream = nil
-            return nil
-        }
+        guard !folders.isEmpty, let events = Events(folders, latency: Self.latency, changed: changed) else { return nil }
+        self.events = events
     }
 
     // The outermost dependency folder of a changed directory, as `copies deps`
@@ -134,21 +111,87 @@ final class FolderWatch {
 
     // Returns once what happened before the call was reported. The system needs
     // a moment to learn of a change, and holds it back for `latency` unless
-    // asked; the answer then comes through the main queue.
+    // asked; what it then sends takes one more moment to reach the main queue.
     @MainActor func catchUp() async {
         try? await Task.sleep(for: .milliseconds(300))
-        guard let stream else { return }
-        FSEventStreamFlushSync(stream)
+        let events = events
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            // Never on the main thread: see `Events`.
+            DispatchQueue.global(qos: .userInitiated).async {
+                events.flush()
+                done.resume()
+            }
+        }
         try? await Task.sleep(for: .milliseconds(200))
     }
 
+    func stop() { events.stop() }
+
+    deinit { stop() }
+}
+
+// The stream and what its callback reaches. The events arrive on a queue of
+// their own and are passed on to the main one. A flush waits for an answer that
+// comes through the stream's queue, so with the main queue there a flush from
+// the main thread never returned once something was pending.
+private final class Events: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stream: FSEventStreamRef?
+    private let queue = DispatchQueue(label: "mac-apfs-tool.folder-watch")
+    private let changed: @MainActor @Sendable (Set<String>) -> Void
+
+    init?(_ folders: [String], latency: Double, changed: @escaping @MainActor @Sendable (Set<String>) -> Void) {
+        self.changed = changed
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                                           retain: nil, release: nil, copyDescription: nil)
+        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes)
+        let stream = FSEventStreamCreate(nil, { _, info, count, paths, flags, _ in
+            guard let info, let list = unsafeBitCast(paths, to: NSArray.self) as? [String] else { return }
+            let roots = Set(list.compactMap(FolderWatch.dependencyRoot))
+            // Too many events to list: anything below may have changed.
+            let lost = (0..<count).contains { flags[$0] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 }
+            guard lost || !roots.isEmpty else { return }
+            // Held from here on: `stop` waits for this callback before the
+            // object can go.
+            let events = Unmanaged<Events>.fromOpaque(info).takeUnretainedValue()
+            DispatchQueue.main.async { MainActor.assumeIsolated { events.report(lost ? [] : roots) } }
+        }, &context, folders as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), latency, flags)
+        guard let stream else { return nil }
+        FSEventStreamSetDispatchQueue(stream, queue)
+        guard FSEventStreamStart(stream) else {
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+            return nil
+        }
+        self.stream = stream
+    }
+
+    // Nothing is told once the watch was stopped.
+    @MainActor private func report(_ roots: Set<String>) {
+        lock.lock()
+        let watching = stream != nil
+        lock.unlock()
+        if watching { changed(roots) }
+    }
+
+    // Blocks until the system handed over what it knows. Not for the main
+    // thread, nor for the stream's queue.
+    func flush() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let stream { FSEventStreamFlushSync(stream) }
+    }
+
     func stop() {
+        lock.lock()
+        let stream = self.stream
+        self.stream = nil
+        lock.unlock()
         guard let stream else { return }
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
+        // A callback already running ends here.
+        queue.sync {}
         FSEventStreamRelease(stream)
-        self.stream = nil
     }
-
-    deinit { stop() }
 }

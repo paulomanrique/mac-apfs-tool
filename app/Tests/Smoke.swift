@@ -1861,6 +1861,21 @@ struct Smoke {
         precondition(again.lastActivity == nil, "shared a folder being changed")
         again.setAutoShare(false)
         try FileManager.default.removeItem(at: dir.appendingPathComponent("extra/node_modules/package0/late.js"))
+        // A change the system already knows of and still holds back is handed
+        // over when asked, without the main thread waiting for itself.
+        @MainActor final class Told { var roots: Set<String> = [] }
+        let told = Told()
+        let pending = FolderWatch([dir.path]) { told.roots.formUnion($0) }
+        try await Task.sleep(for: .seconds(1))
+        try Data("pending".utf8).write(to: dir.appendingPathComponent("extra/node_modules/package0/pending.js"))
+        try await Task.sleep(for: .seconds(1))
+        precondition(told.roots.isEmpty, "told before the latency passed")
+        await pending?.catchUp()
+        precondition(told.roots.contains { $0.hasSuffix("/extra/node_modules") }, "a pending change was not reported")
+        pending?.stop()
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("extra/node_modules/package0/pending.js"))
+        try await Task.sleep(for: .seconds(1))
+        precondition(told.roots.count == 1, "told after the watch was stopped")
         FolderWatch.latency = 0.2
         check(await potential() == 180_000, "shared a folder being changed")
         // The chosen folder replaced by a link is not followed.
